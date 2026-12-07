@@ -1,0 +1,14 @@
+/// The burglar. Place exactly one in each room; its top-left corner is the start position.
+/// The sprite is only the collision box - the character is drawn in the Draw event.
+move_speed = 4;      // pixels per frame
+pickup_range = 64;   // how close an item must be to steal it
+target = noone;      // the item currently in reach
+facing = 0;          // direction the character looks, in degrees
+depth = -20;         // drawn on top of everything in the room
+
+// Collision box is always 28x28, whatever size the instance has in the room editor.
+image_xscale = 28 / sprite_get_width(sprite_index);
+image_yscale = 28 / sprite_get_height(sprite_index);
+
+// Every room needs the game controller (HUD, timer). Create it if it is missing.
+if (!instance_exists(o_game)) instance_create_depth(0, 0, 0, o_game);
