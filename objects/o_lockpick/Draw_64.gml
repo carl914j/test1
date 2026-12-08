@@ -1,0 +1,14 @@
+if (!instance_exists(lock)) exit;
+var _x1 = 660;
+var _x2 = 1260;
+var _y = 540;
+var _w = _x2 - _x1;
+draw_panel(_x1 - 40, _y - 130, _x2 + 40, _y + 110, 20, HUD_DARK, 0.92);
+draw_box(_x1, _y - 12, _x2, _y + 12, make_color_rgb(60, 64, 76), 1);
+draw_box(_x1 + zone_x * _w, _y - 12, _x1 + (zone_x + zone_w) * _w, _y + 12, HUD_GREEN, 1);
+draw_box(_x1 + needle * _w - 3, _y - 26, _x1 + needle * _w + 3, _y + 26, (flash > 0) ? c_red : c_white, 1);
+draw_set_halign(fa_center);
+draw_set_valign(fa_top);
+ui_text(960, _y - 100, "Pin " + string(pin + 1) + " of " + string(lock.pins), 34, c_white, 1);
+ui_text(960, _y + 45, "E: set pin     Q: give up     Lockpicks: " + string(global.run.picks), 24, HUD_GOLD, 1);
+draw_set_halign(fa_left);

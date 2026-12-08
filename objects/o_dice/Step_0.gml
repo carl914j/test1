@@ -1,0 +1,23 @@
+bet = max(50, round(global.run.cash * 0.25));
+var _guess = 0;
+if (keyboard_check_pressed(ord("H"))) _guess = 1;
+if (keyboard_check_pressed(ord("L"))) _guess = -1;
+
+if (_guess != 0) {
+    if (global.run.cash < bet) {
+        result = "You can't cover the bet";
+    } else {
+        var _next = irandom_range(1, 10);
+        if (_next == card) {
+            result = "Same card: bet returned";
+        } else if (sign(_next - card) == _guess) {
+            global.run.cash += bet;
+            result = "You win " + money_string(bet);
+        } else {
+            global.run.cash -= bet;
+            result = "You lose " + money_string(bet);
+        }
+        card = _next;
+    }
+}
+if (keyboard_check_pressed(vk_enter)) room_goto(r_map);

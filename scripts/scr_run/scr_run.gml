@@ -26,7 +26,7 @@ function heist_complete() {
         run_end(true);
         global.escaped = true;   // shows the existing end screen; R then goes back to the hideout
     } else {
-        room_goto(r_map);
+        room_goto(map);
     }
 }
 
@@ -77,9 +77,9 @@ function map_enter(_i) {
     switch (_node.kind) {
         case "house":
         case "boss":  room_goto(_node.room); break;
-        case "shop":  room_goto(r_shop);     break;
-        case "den":   room_goto(r_den);      break;
-        case "event": room_goto(r_event);    break;
+        case "shop":  room_goto(shop);     break;
+        case "den":   room_goto(den);      break;
+        case "event": room_goto(event);    break;
     }
 }
 

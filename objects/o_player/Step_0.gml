@@ -1,6 +1,8 @@
 /// Movement, stealing and reaching the exit.
 if (global.escaped) exit;
 
+if (instance_exists(o_lockpick)) exit;   // stand still while picking a lock
+
 // --- Input: WASD or arrow keys
 var _dx = (keyboard_check(vk_right) || keyboard_check(ord("D"))) - (keyboard_check(vk_left) || keyboard_check(ord("A")));
 var _dy = (keyboard_check(vk_down) || keyboard_check(ord("S"))) - (keyboard_check(vk_up) || keyboard_check(ord("W")));
@@ -52,7 +54,16 @@ with (o_item) {
         _target_y = _iy;
     }
 }
+
 target = _target;
+
+// --- Locked boxes: E next to one starts the lockpick game (when no loot is in reach)
+if (target == noone && keyboard_check_pressed(ord("E"))) {
+    var _lock = collision_circle(_px, _py, pickup_range, o_safe, false, true);
+    if (_lock != noone && global.run.picks > 0) {
+        instance_create_depth(0, 0, -100, o_lockpick, { lock: _lock });
+    }
+}
 
 // --- Turn smoothly: towards the way we walk, or towards the loot when standing next to it
 var _look = facing;
