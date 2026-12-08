@@ -35,15 +35,15 @@ if (_my != 0) {
 }
 
 // --- Find the closest item within reach
-var _px = (bbox_left + bbox_right + 1) * 0.5;
-var _py = (bbox_top + bbox_bottom + 1) * 0.5;
+var _px = box_cx();
+var _py = box_cy();
 var _best = pickup_range;
 var _target = noone;
 var _target_x = _px;
 var _target_y = _py;
 with (o_item) {
-    var _ix = (bbox_left + bbox_right + 1) * 0.5;
-    var _iy = (bbox_top + bbox_bottom + 1) * 0.5;
+    var _ix = box_cx();
+    var _iy = box_cy();
     var _dist = point_distance(_px, _py, _ix, _iy);
     if (_dist < _best) {
         _best = _dist;

@@ -57,6 +57,7 @@ function ui_font_height(_font) {
 
 /// Selects the best font for text _px pixels tall and returns the scale to draw it at.
 function ui_font_for(_px) {
+    if (!variable_global_exists("fnt_ui")) art_init();   // a room with no o_player / o_game
     var _font = global.fnt_ui;
     var _font_px = global.fnt_ui_px;
     if (_px > global.fnt_ui_px * 1.2) {
@@ -104,6 +105,15 @@ function money_string(_value) {
 
 
 // ============================================================== drawing basics
+
+/// The far edges and the middle of a block instance. Everything in a level is the
+/// 32x32 block sprite stretched from its top-left corner, so its size is simply
+/// sprite_width x sprite_height. (bbox_right / bbox_bottom are not used for this:
+/// whether they include the last pixel depends on a project setting.)
+function box_x2() { return bbox_left + abs(sprite_width); }
+function box_y2() { return bbox_top + abs(sprite_height); }
+function box_cx() { return bbox_left + abs(sprite_width) * 0.5; }
+function box_cy() { return bbox_top + abs(sprite_height) * 0.5; }
 
 /// A solid rectangle with exact edges (x2 / y2 are NOT included, unlike draw_rectangle).
 function draw_box(_x1, _y1, _x2, _y2, _col, _alpha) {
@@ -202,8 +212,8 @@ function wall_setup() {
     var _me = id;
     var _x1 = bbox_left;
     var _y1 = bbox_top;
-    var _x2 = bbox_right + 1;
-    var _y2 = bbox_bottom + 1;
+    var _x2 = box_x2();
+    var _y2 = box_y2();
 
     for (var _side = 0; _side < 4; _side++) {   // 0 top, 1 bottom, 2 left, 3 right
         var _from = (_side < 2) ? _x1 : _y1;
@@ -214,8 +224,8 @@ function wall_setup() {
             if (id != _me && object_index == o_wall) {
                 var _ox1 = bbox_left;
                 var _oy1 = bbox_top;
-                var _ox2 = bbox_right + 1;
-                var _oy2 = bbox_bottom + 1;
+                var _ox2 = box_x2();
+                var _oy2 = box_y2();
                 // Does this other wall cover the strip just outside the edge?
                 if (_side == 0 && _oy1 < _y1 && _oy2 >= _y1) _open = interval_cut(_open, _ox1, _ox2);
                 if (_side == 1 && _oy2 > _y2 && _oy1 <= _y2) _open = interval_cut(_open, _ox1, _ox2);
@@ -238,8 +248,8 @@ function wall_draw() {
     if (!wall_ready) wall_setup();
     var _x1 = bbox_left;
     var _y1 = bbox_top;
-    var _x2 = bbox_right + 1;
-    var _y2 = bbox_bottom + 1;
+    var _x2 = box_x2();
+    var _y2 = box_y2();
 
     draw_box(_x1, _y1, _x2, _y2, WALL_CORE, 1);
 
@@ -273,7 +283,7 @@ function wall_draw() {
 function wall_touches(_x1, _y1, _x2, _y2) {
     var _hit = false;
     with (o_wall) {
-        if (object_index == o_wall && bbox_left < _x2 && bbox_right + 1 > _x1 && bbox_top < _y2 && bbox_bottom + 1 > _y1) {
+        if (object_index == o_wall && bbox_left < _x2 && box_x2() > _x1 && bbox_top < _y2 && box_y2() > _y1) {
             _hit = true;
         }
     }
@@ -295,25 +305,30 @@ function has_word(_text, _words) {
 function look_pick(_label) {
     var _s = string_lower(_label);
     if (_s == "") return "generic";
+    // The first match wins, so the order matters: a "BEDSIDE LAMP" must be found
+    // as a lamp before the word "bed" is looked for, a "KITCHEN TABLE" as a table.
+    if (has_word(_s, ["keyboard", "dishwasher", "washing"])) return "generic";
     if (has_word(_s, ["armchair"])) return "armchair";
     if (has_word(_s, ["sofa", "couch"])) return "sofa";
     if (has_word(_s, ["chair", "stool"])) return "chair";
+    if (has_word(_s, ["runner"])) return "rug_long";
+    if (has_word(_s, ["rug", "carpet"])) return "rug";
+    if (has_word(_s, ["plant", "flower"])) return "plant";
+    if (has_word(_s, ["lamp"])) return "lamp";
     if (has_word(_s, ["tv", "television"])) return "tvstand";
     if (has_word(_s, ["shelf", "book"])) return "shelf";
-    if (has_word(_s, ["counter", "kitchen"])) return "counter";
+    if (has_word(_s, ["counter"])) return "counter";
     if (has_word(_s, ["stove", "oven", "cooker"])) return "stove";
     if (has_word(_s, ["sink"])) return "sink";
     if (has_word(_s, ["fridge", "freezer", "refrigerator"])) return "fridge";
     if (has_word(_s, ["table"]) && has_word(_s, ["round"])) return "table_round";
     if (has_word(_s, ["table"]) && has_word(_s, ["coffee", "small"])) return "table_small";
-    if (has_word(_s, ["table", "desk", "cabinet", "dresser", "wardrobe", "drawer"])) return "table";
-    if (has_word(_s, ["bed"])) return "bed";
-    if (has_word(_s, ["runner"])) return "rug_long";
-    if (has_word(_s, ["rug", "carpet"])) return "rug";
-    if (has_word(_s, ["plant", "flower"])) return "plant";
-    if (has_word(_s, ["bush", "hedge", "tree", "shrub"])) return "bush";
+    if (has_word(_s, ["table", "desk", "cabinet", "dresser", "wardrobe", "drawer", "cupboard", "sideboard"])) return "table";
+    if (has_word(_s, ["bed", "mattress"])) return "bed";
+    if (has_word(_s, ["bush", "hedge", "shrub"])) return "bush";
+    if (string_pos(" tree", " " + _s) > 0) return "bush";   // "tree" as a word, not inside "street"
     if (has_word(_s, ["crate", "box"])) return "crate";
-    if (has_word(_s, ["lamp", "light"])) return "lamp";
+    if (has_word(_s, ["light"])) return "lamp";
     if (has_word(_s, ["rock", "stone"])) return "rock";
     if (has_word(_s, ["window"])) return "window";
     if (has_word(_s, ["plate", "dish"])) return "plate";
@@ -321,6 +336,7 @@ function look_pick(_label) {
     if (has_word(_s, ["toaster"])) return "toaster";
     if (has_word(_s, ["cup", "mug"])) return "cup";
     if (has_word(_s, ["mat"])) return "mat";
+    if (has_word(_s, ["kitchen"])) return "counter";
     return "generic";
 }
 
@@ -336,8 +352,9 @@ function look_variant(_label) {
 }
 
 /// Which way should a piece of furniture face? 0 right, 90 up, 180 left, 270 down.
-/// "auto" turns its back to the wall it stands against.
-function look_front(_face, _x1, _y1, _x2, _y2) {
+/// "auto" turns its back to the wall it stands against. Most furniture has its front
+/// on a long side (a sofa); _lengthwise is for things that face along their length (a bed).
+function look_front(_face, _x1, _y1, _x2, _y2, _lengthwise) {
     switch (string_lower(_face)) {
         case "right": return 0;
         case "up":    return 90;
@@ -351,12 +368,20 @@ function look_front(_face, _x1, _y1, _x2, _y2) {
     var _left = wall_touches(_x1 - 6, _y1 + 2, _x1, _y2 - 2);
     var _right = wall_touches(_x2, _y1 + 2, _x2 + 6, _y2 - 2);
 
-    if (_w >= _h * 1.3) {            // wide: faces up or down
+    var _wide = (_w >= _h * 1.3);
+    var _tall = (_h >= _w * 1.3);
+    if (_lengthwise) {               // a bed standing upright on screen faces up or down
+        var _swap = _wide;
+        _wide = _tall;
+        _tall = _swap;
+    }
+
+    if (_wide) {                     // faces up or down
         if (_up && !_down) return 270;
         if (_down && !_up) return 90;
         return ((_y1 + _y2) * 0.5 < room_height * 0.5) ? 270 : 90;
     }
-    if (_h >= _w * 1.3) {            // tall: faces left or right
+    if (_tall) {                     // faces left or right
         if (_left && !_right) return 0;
         if (_right && !_left) return 180;
         return ((_x1 + _x2) * 0.5 < room_width * 0.5) ? 0 : 180;
@@ -372,17 +397,31 @@ function look_front(_face, _x1, _y1, _x2, _y2) {
 function look_create() {
     look = look_pick(label);
     variant = look_variant(label);
-    front = -1;   // decided on the first draw, once every wall exists
+    front = -1;        // decided on the first draw, once every wall exists
+    tv_item = noone;   // for a TV stand: the TV loot standing on it, if there is one
 }
 
 /// Run by o_furniture / o_decor to draw themselves, optionally shifted (for shadows).
 function look_draw_self(_ox, _oy, _col, _alpha, _flat) {
     var _x1 = bbox_left;
     var _y1 = bbox_top;
-    var _x2 = bbox_right + 1;
-    var _y2 = bbox_bottom + 1;
-    if (front < 0) front = look_front(face, _x1, _y1, _x2, _y2);
-    look_draw(look, variant, label, _x1 + _ox, _y1 + _oy, _x2 + _ox, _y2 + _oy, front, _col, _alpha, _flat);
+    var _x2 = box_x2();
+    var _y2 = box_y2();
+    if (front < 0) {
+        front = look_front(face, _x1, _y1, _x2, _y2, look == "bed");
+        if (look == "tvstand") {
+            // Remember the TV item placed on this stand, so the drawn TV can
+            // disappear with it when it is stolen.
+            var _found = noone;
+            with (o_item) {
+                if (icon == 4 && bbox_left < _x2 && box_x2() > _x1 && bbox_top < _y2 && box_y2() > _y1) _found = id;
+            }
+            tv_item = _found;
+        }
+    }
+    var _bare = _flat;
+    if (tv_item != noone && !instance_exists(tv_item)) _bare = true;   // the TV was stolen
+    look_draw(look, variant, label, _x1 + _ox, _y1 + _oy, _x2 + _ox, _y2 + _oy, front, _col, _alpha, _bare);
 }
 
 /// Draws one look inside a rectangle. _flat leaves out the small details (used for shadows).
@@ -418,8 +457,8 @@ function look_draw(_look, _variant, _label, _x1, _y1, _x2, _y2, _front, _col, _a
             draw_fit(spr_counter, 1, _x1, _y1, _x2, _y2, _down, _col, _alpha);
             break;
         case "bed":
-            // roughly square beds become double beds
-            if (min(_w, _h) / max(_w, _h) > 0.45) {
+            // wider beds become double beds (a single is about a third as wide as it is long)
+            if (min(_w, _h) / max(_w, _h) > 0.52) {
                 draw_fit(spr_bed_double, (_variant == 1) ? 1 : 0, _x1, _y1, _x2, _y2, _up, _col, _alpha);
             } else {
                 draw_fit(spr_bed, (_variant == 1) ? 1 : 0, _x1, _y1, _x2, _y2, _up, _col, _alpha);
@@ -546,27 +585,29 @@ function loot_icon(_name) {
         ["cash", 2], ["money", 2], ["dollar", 2], ["bill", 2],
         ["laptop", 3], ["notebook", 3],
         ["tv", 4], ["television", 4], ["monitor", 4], ["screen", 4],
-        ["jewel", 5], ["diamond", 5], ["gem", 5], ["necklace", 5], ["ring", 5],
+        ["jewel", 5], ["diamond", 5], ["gem", 5], ["necklace", 5], ["earring", 5], [" ring", 5],
         ["silver", 6], ["cutlery", 6], ["fork", 6], ["spoon", 6],
         ["watch", 7], ["clock", 7],
-        ["headphone", 12], ["phone", 8], ["mobile", 8],
+        ["headphone", 12], ["microphone", 24], ["phone", 8], ["mobile", 8],
         ["tablet", 9], ["ipad", 9],
         ["camera", 10],
         ["console", 11], ["gamepad", 11], ["controller", 11], ["game", 11],
-        ["key", 13],
+        ["bottle", 15], ["wine", 15], ["whisk", 15],
+        ["keyboard", 17], ["computer", 17],
+        [" key", 13],
         ["coin", 14], ["gold", 14],
-        ["bottle", 15], ["wine", 15],
         ["book", 16],
-        ["computer", 17],
         ["passport", 19], ["document", 19],
         ["painting", 20], ["picture", 20],
-        ["drill", 21], ["tool", 21],
+        ["drill", 21], [" tool", 21],
         ["toaster", 22],
         ["coffee", 23],
         ["radio", 24],
         ["medkit", 25], ["medicine", 25], ["first aid", 25]
     ];
-    var _s = string_lower(_name);
+    // A space in front of the name lets a word in the table start with a space
+    // to mean "only at the start of a word": " key" finds "Car keys", not "Monkey".
+    var _s = " " + string_lower(_name);
     for (var _i = 0; _i < array_length(_table); _i++) {
         if (string_pos(_table[_i][0], _s) > 0) return _table[_i][1];
     }

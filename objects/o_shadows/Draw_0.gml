@@ -8,7 +8,7 @@ if (!surface_exists(surf)) {
 
     with (o_wall) {
         if (object_index == o_wall) {
-            draw_box(bbox_left + 6, bbox_top + 8, bbox_right + 7, bbox_bottom + 9, c_black, 1);
+            draw_box(bbox_left + 6, bbox_top + 8, box_x2() + 6, box_y2() + 8, c_black, 1);
         }
     }
     with (o_furniture) look_draw_self(4, 5, c_black, 1, true);

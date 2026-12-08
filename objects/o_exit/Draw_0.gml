@@ -1,8 +1,8 @@
 /// Glowing green zone with an EXIT label.
 var _x1 = bbox_left;
 var _y1 = bbox_top;
-var _x2 = bbox_right + 1;
-var _y2 = bbox_bottom + 1;
+var _x2 = box_x2();
+var _y2 = box_y2();
 var _cx = (_x1 + _x2) * 0.5;
 var _cy = (_y1 + _y2) * 0.5;
 var _pulse = 0.5 + 0.5 * sin(current_time / 320);

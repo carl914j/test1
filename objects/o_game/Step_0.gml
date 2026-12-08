@@ -14,6 +14,9 @@ banner_t = max(0, banner_t - 1);
 
 // R: start the whole heist again from the first level
 if (keyboard_check_pressed(ord("R"))) {
+    // The player must not act again this frame (stand on the exit, steal something)
+    // after the run has been reset. The new room creates a fresh one.
+    with (o_player) instance_destroy();
     game_reset();
     if (room == room_first) {
         room_restart();

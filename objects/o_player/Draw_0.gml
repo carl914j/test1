@@ -1,6 +1,6 @@
 /// Draw the burglar, plus the "steal" prompt over the item in reach.
-var _cx = (bbox_left + bbox_right + 1) * 0.5;
-var _cy = (bbox_top + bbox_bottom + 1) * 0.5;
+var _cx = box_cx();
+var _cy = box_cy();
 
 // Soft shadow under the feet
 draw_sprite_ext(spr_shadow, 0, _cx + 2, _cy + 3, 38 / 64, 38 / 64, 0, c_white, 0.55);
@@ -19,7 +19,7 @@ if (instance_exists(target)) {
     var _price_w = ui_text_width(_price, _text_px);
     var _w = 28 + _name_w + 8 + _price_w + 10;
 
-    var _mid_x = (target.bbox_left + target.bbox_right + 1) * 0.5;
+    var _mid_x = target.bbox_left + abs(target.sprite_width) * 0.5;
     var _mid_y = target.bbox_top - 26;
     var _x1 = clamp(_mid_x - _w * 0.5, 4, max(4, room_width - _w - 4));
 

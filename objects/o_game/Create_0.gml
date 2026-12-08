@@ -9,6 +9,7 @@ if (instance_number(o_game) > 1) {
 
 // First room of the game: start a fresh run. Later rooms keep the loot.
 if (!variable_global_exists("inventory")) game_reset();
+global.escaped = false;   // a room never starts on the end screen
 
 // Smooth scaling and fonts (see scr_art).
 art_init();

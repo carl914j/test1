@@ -1,7 +1,7 @@
 /// Loot icon with a pulsing glow so it stands out. It lights up when it is in reach.
-var _cx = (bbox_left + bbox_right + 1) * 0.5;
-var _cy = (bbox_top + bbox_bottom + 1) * 0.5;
-var _size = max(bbox_right - bbox_left, bbox_bottom - bbox_top) * 1.6;   // 32 for a 20x20 item
+var _cx = box_cx();
+var _cy = box_cy();
+var _size = max(abs(sprite_width), abs(sprite_height)) * 1.6;   // 32 for a 20x20 item
 
 var _in_reach = false;
 with (o_player) {
