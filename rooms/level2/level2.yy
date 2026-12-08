@@ -45,17 +45,6 @@
     {"name":"inst_A1000009_1","path":"rooms/level2/level2.yy",},
     {"name":"inst_A100000A1","path":"rooms/level2/level2.yy",},
     {"name":"inst_A100000B1","path":"rooms/level2/level2.yy",},
-    {"name":"inst_A100000C1","path":"rooms/level2/level2.yy",},
-    {"name":"inst_A100000D1","path":"rooms/level2/level2.yy",},
-    {"name":"inst_A100000E1","path":"rooms/level2/level2.yy",},
-    {"name":"inst_A100000F1","path":"rooms/level2/level2.yy",},
-    {"name":"inst_A1000010_1","path":"rooms/level2/level2.yy",},
-    {"name":"inst_A1000011_1","path":"rooms/level2/level2.yy",},
-    {"name":"inst_A1000012_1","path":"rooms/level2/level2.yy",},
-    {"name":"inst_A1000013_1","path":"rooms/level2/level2.yy",},
-    {"name":"inst_A1000014_1","path":"rooms/level2/level2.yy",},
-    {"name":"inst_A1000015_1","path":"rooms/level2/level2.yy",},
-    {"name":"inst_A1000016_1","path":"rooms/level2/level2.yy",},
     {"name":"inst_A1000017_1","path":"rooms/level2/level2.yy",},
     {"name":"inst_A1000018_1","path":"rooms/level2/level2.yy",},
     {"name":"inst_A1000019_1","path":"rooms/level2/level2.yy",},
@@ -199,39 +188,6 @@
         {"$GMRInstance":"v4","%Name":"inst_A100000B1","colour":4294630570,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A100000B1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
             {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"WINDOW",},
           ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":0.5,"scaleY":3.0,"x":1192.0,"y":240.0,},
-        {"$GMRInstance":"v4","%Name":"inst_A100000C1","colour":4284526119,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A100000C1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
-            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"BUSH",},
-          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":3.0,"scaleY":3.0,"x":48.0,"y":140.0,},
-        {"$GMRInstance":"v4","%Name":"inst_A100000D1","colour":4282613214,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A100000D1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
-            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"AUTUMN BUSH",},
-          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":2.625,"scaleY":2.625,"x":56.0,"y":500.0,},
-        {"$GMRInstance":"v4","%Name":"inst_A100000E1","colour":4284526119,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A100000E1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
-            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"BUSH",},
-          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":2.875,"scaleY":2.875,"x":1250.0,"y":130.0,},
-        {"$GMRInstance":"v4","%Name":"inst_A100000F1","colour":4284526119,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A100000F1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
-            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"BUSH",},
-          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":2.75,"scaleY":2.75,"x":1262.0,"y":610.0,},
-        {"$GMRInstance":"v4","%Name":"inst_A1000010_1","colour":4284526119,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A1000010_1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
-            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"BUSH",},
-          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":1.5,"scaleY":1.5,"x":96.0,"y":330.0,},
-        {"$GMRInstance":"v4","%Name":"inst_A1000011_1","colour":4284526119,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A1000011_1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
-            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"BUSH",},
-          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":1.6875,"scaleY":1.6875,"x":1000.0,"y":22.0,},
-        {"$GMRInstance":"v4","%Name":"inst_A1000012_1","colour":4284526119,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A1000012_1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
-            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"BUSH",},
-          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":2.0,"scaleY":2.0,"x":250.0,"y":690.0,},
-        {"$GMRInstance":"v4","%Name":"inst_A1000013_1","colour":4282613214,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A1000013_1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
-            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"AUTUMN BUSH",},
-          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":1.875,"scaleY":1.875,"x":1040.0,"y":688.0,},
-        {"$GMRInstance":"v4","%Name":"inst_A1000014_1","colour":4289045910,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A1000014_1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
-            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"ROCK",},
-          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":0.8125,"scaleY":0.75,"x":1296.0,"y":444.0,},
-        {"$GMRInstance":"v4","%Name":"inst_A1000015_1","colour":4289045910,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A1000015_1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
-            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"ROCK",},
-          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":0.6875,"scaleY":0.625,"x":1318.0,"y":590.0,},
-        {"$GMRInstance":"v4","%Name":"inst_A1000016_1","colour":4289045910,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A1000016_1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
-            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"ROCK",},
-          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":0.75,"scaleY":0.6875,"x":130.0,"y":440.0,},
         {"$GMRInstance":"v4","%Name":"inst_A1000017_1","colour":4279724776,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_A1000017_1","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"properties":[
             {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},"propertyId":{"name":"label","path":"objects/o_decor/o_decor.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"RUG",},
           ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":7.0,"scaleY":4.5,"x":208.0,"y":248.0,},
