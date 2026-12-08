@@ -1,5 +1,5 @@
 /// Run timer, HUD animation and global keys.
-if (!global.escaped) global.time_frames += 1;
+if (!global.escaped && room != hideout) global.time_frames += 1;
 
 // The loot counter rolls up to the new total and "pops" when something is stolen.
 if (global.loot_value != last_loot) {
@@ -17,6 +17,7 @@ if (keyboard_check_pressed(ord("R"))) {
     // The player must not act again this frame (stand on the exit, steal something)
     // after the run has been reset. The new room creates a fresh one.
     with (o_player) instance_destroy();
+	run_end(false);   // giving up mid-run still banks a quarter of the cash (does nothing if the run is over)
     game_reset();
     if (room == room_first) {
         room_restart();

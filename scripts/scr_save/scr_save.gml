@@ -1,0 +1,27 @@
+/// scr_save - what survives between runs, stored in a small JSON file.
+/// The file lives in %LOCALAPPDATA%\test1\ on Windows. Delete it to start over.
+#macro SAVE_FILE "save.json"
+
+function save_load() {
+    // Defaults. Add a new field here when you add a new upgrade.
+    global.save = { stash: 0, rep: 0, up_picks: 0, up_zone: 0, up_cut: 0 };
+    if (!file_exists(SAVE_FILE)) return;
+    try {
+        var _file = file_text_open_read(SAVE_FILE);
+        var _data = json_parse(file_text_read_string(_file));
+        file_text_close(_file);
+        // Copy over what the file has, so an old save still gets new default fields.
+        var _names = variable_struct_get_names(_data);
+        for (var _i = 0; _i < array_length(_names); _i++) {
+            variable_struct_set(global.save, _names[_i], variable_struct_get(_data, _names[_i]));
+        }
+    } catch (_error) {
+        show_debug_message("Save file unreadable, starting fresh: " + string(_error));
+    }
+}
+
+function save_write() {
+    var _file = file_text_open_write(SAVE_FILE);
+    file_text_write_string(_file, json_stringify(global.save));
+    file_text_close(_file);
+}

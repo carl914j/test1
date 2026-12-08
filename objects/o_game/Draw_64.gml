@@ -39,18 +39,17 @@ if (_shown < _count) {
 }
 
 // --- Level (top middle)
-var _level = "LEVEL " + string(level_number()) + " / " + string(level_total());
-var _level_w = ui_text_width(_level, 30) + 56;
-draw_panel(_gw * 0.5 - _level_w * 0.5, 28, _gw * 0.5 + _level_w * 0.5, 84, 18, HUD_DARK, 0.82);
-draw_set_halign(fa_center);
-ui_text(_gw * 0.5, 57, _level, 30, c_white, 1);
+var _level = "HEIST " + string(global.run.heists + 1) + "   " + money_string(global.run.cash);
 
-// --- Timer (top right)
-draw_panel(_gw - 254, 28, _gw - 24, 84, 18, HUD_DARK, 0.82);
-draw_set_halign(fa_left);
-ui_text(_gw - 230, 57, "TIME", 22, c_white, 0.6);
-draw_set_halign(fa_right);
-ui_text(_gw - 48, 57, format_time(global.time_frames), 30, c_white, 1);
+
+// --- Timer (top right), not shown in the hideout
+if (room != hideout) {
+    draw_panel(_gw - 254, 28, _gw - 24, 84, 18, HUD_DARK, 0.82);
+    draw_set_halign(fa_left);
+    ui_text(_gw - 230, 57, "TIME", 22, c_white, 0.6);
+    draw_set_halign(fa_right);
+    ui_text(_gw - 48, 57, format_time(global.time_frames), 30, c_white, 1);
+}
 
 // --- Controls (bottom middle): a key cap and what it does, four times
 var _keys = ["WASD", "E", "R", "ESC"];

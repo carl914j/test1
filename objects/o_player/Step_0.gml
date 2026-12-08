@@ -73,11 +73,9 @@ if (target != noone && (keyboard_check_pressed(ord("E")) || keyboard_check_press
 }
 
 // --- Extraction: the exit leads to the next room, or ends the run on the last one
+// --- Extraction: sell the loot and go back to the map (or finish the run at the boss)
 if (place_meeting(x, y, o_exit)) {
     target = noone;
-    if (room == room_last) {
-        global.escaped = true;
-    } else {
-        room_goto_next();
-    }
+    heist_complete();
+    exit;
 }
