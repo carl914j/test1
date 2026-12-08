@@ -4,9 +4,11 @@ if (global.escaped) exit;
 // --- Input: WASD or arrow keys
 var _dx = (keyboard_check(vk_right) || keyboard_check(ord("D"))) - (keyboard_check(vk_left) || keyboard_check(ord("A")));
 var _dy = (keyboard_check(vk_down) || keyboard_check(ord("S"))) - (keyboard_check(vk_up) || keyboard_check(ord("W")));
+var _moving = (_dx != 0 || _dy != 0);
 
-if (_dx != 0 || _dy != 0) {
+if (_moving) {
     facing = point_direction(0, 0, _dx, _dy);
+    walk_t += 1;
 }
 
 // Same speed on diagonals
@@ -33,23 +35,39 @@ if (_my != 0) {
 }
 
 // --- Find the closest item within reach
-var _px = (bbox_left + bbox_right) * 0.5;
-var _py = (bbox_top + bbox_bottom) * 0.5;
+var _px = (bbox_left + bbox_right + 1) * 0.5;
+var _py = (bbox_top + bbox_bottom + 1) * 0.5;
 var _best = pickup_range;
 var _target = noone;
+var _target_x = _px;
+var _target_y = _py;
 with (o_item) {
-    var _dist = point_distance(_px, _py, (bbox_left + bbox_right) * 0.5, (bbox_top + bbox_bottom) * 0.5);
+    var _ix = (bbox_left + bbox_right + 1) * 0.5;
+    var _iy = (bbox_top + bbox_bottom + 1) * 0.5;
+    var _dist = point_distance(_px, _py, _ix, _iy);
     if (_dist < _best) {
         _best = _dist;
         _target = id;
+        _target_x = _ix;
+        _target_y = _iy;
     }
 }
 target = _target;
 
+// --- Turn smoothly: towards the way we walk, or towards the loot when standing next to it
+var _look = facing;
+if (!_moving && target != noone) _look = point_direction(_px, _py, _target_x, _target_y);
+draw_angle += angle_difference(_look, draw_angle) * 0.3;
+
 // --- Steal it with E or Space
 if (target != noone && (keyboard_check_pressed(ord("E")) || keyboard_check_pressed(vk_space))) {
-    array_push(global.inventory, { item_name: target.item_name, item_value: target.item_value });
+    array_push(global.inventory, { item_name: target.item_name, item_value: target.item_value, item_icon: target.icon });
     global.loot_value += target.item_value;
+
+    // "+$650" floating up from where the item was
+    var _popup = instance_create_depth(_target_x, _target_y - 14, -30, o_popup);
+    _popup.text = "+" + money_string(target.item_value);
+
     instance_destroy(target);
     target = noone;
 }

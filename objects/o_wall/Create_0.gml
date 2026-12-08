@@ -1,5 +1,6 @@
 /// Solid block the player cannot walk through.
-/// Stretch it to any size in the room editor.
-
-// Default colour for instances that were not given one in the room editor.
-if (image_blend == c_white) image_blend = make_color_rgb(58, 52, 64);
+/// Stretch it to any size in the room editor. Walls that touch join up automatically
+/// when the game runs (see wall_setup in scr_art).
+depth = 0;            // above floors and furniture, below loot and the player
+wall_ready = false;   // the wooden trim is worked out on the first draw
+wall_runs = [];

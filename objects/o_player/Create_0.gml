@@ -3,7 +3,9 @@
 move_speed = 4;      // pixels per frame
 pickup_range = 64;   // how close an item must be to steal it
 target = noone;      // the item currently in reach
-facing = 0;          // direction the character looks, in degrees
+facing = 0;          // direction the character moves in, in degrees
+draw_angle = 0;      // direction the character is drawn at (turns smoothly towards facing)
+walk_t = 0;          // counts up while walking, for a small walking wobble
 depth = -20;         // drawn on top of everything in the room
 
 // Collision box is always 28x28, whatever size the instance has in the room editor.

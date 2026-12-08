@@ -1,77 +1,134 @@
-/// HUD: loot total, bag contents, level, timer, controls.
+/// HUD: loot total, bag, level, timer, controls.
 /// End screen once the exit of the last level is reached.
+/// Everything here is in HUD pixels: the HUD is always 1920 x 1080.
 var _gw = display_get_gui_width();
 var _gh = display_get_gui_height();
 var _count = array_length(global.inventory);
 
-draw_set_font(-1);
+// Dark corners pull the eye towards the middle of the screen.
+draw_sprite_stretched_ext(spr_vignette, 0, 0, 0, _gw, _gh, c_white, 0.5);
+
+draw_set_valign(fa_middle);
 draw_set_halign(fa_left);
-draw_set_valign(fa_top);
 
-// --- Top bar
-draw_set_color(c_black);
-draw_set_alpha(0.6);
-draw_rectangle(0, 0, _gw, 76, false);
-draw_set_alpha(1);
+// --- Loot total (top left)
+var _money = money_string(shown_loot);
+var _loot_x2 = 106 + ui_text_width(_money, 46) + 26;
+draw_panel(24, 20, _loot_x2, 92, 20, HUD_DARK, 0.82);
+draw_sprite_ext(spr_loot, 2, 68, 56, 0.875, 0.875, 0, c_white, 1);
+ui_text(106, 57, _money, 46 * (1 + 0.18 * pop), HUD_GOLD, 1);
 
-draw_set_color(c_yellow);
-draw_text_transformed(24, 12, "LOOT  $" + string(global.loot_value), 2, 2, 0);
-
-var _bag = "Bag (" + string(_count) + "): ";
-if (_count == 0) _bag += "empty";
-for (var _i = 0; _i < _count; _i++) {
-    _bag += global.inventory[_i].item_name;
-    if (_i < _count - 1) _bag += ", ";
+// --- Bag: one slot per stolen item, next to the total
+var _slot = 56;
+var _gap = 8;
+var _bag_x = _loot_x2 + 16;
+var _max_slots = max(1, floor((_gw * 0.5 - 190 - _bag_x) / (_slot + _gap)));
+var _shown = _count;
+if (_count > _max_slots) _shown = _max_slots - 1;   // keep one slot for "+3"
+for (var _i = 0; _i < _shown; _i++) {
+    var _sx = _bag_x + _i * (_slot + _gap);
+    draw_panel(_sx, 28, _sx + _slot, 84, 14, HUD_DARK, 0.82);
+    draw_sprite_ext(spr_loot, global.inventory[_i].item_icon, _sx + 28, 56, 0.7, 0.7, 0, c_white, 1);
 }
-draw_set_color(c_white);
-draw_text(24, 50, _bag);
+if (_shown < _count) {
+    var _more_x = _bag_x + _shown * (_slot + _gap);
+    draw_panel(_more_x, 28, _more_x + _slot, 84, 14, HUD_DARK, 0.82);
+    draw_set_halign(fa_center);
+    ui_text(_more_x + 28, 57, "+" + string(_count - _shown), 26, c_white, 0.9);
+    draw_set_halign(fa_left);
+}
 
+// --- Level (top middle)
+var _level = "LEVEL " + string(level_number()) + " / " + string(level_total());
+var _level_w = ui_text_width(_level, 30) + 56;
+draw_panel(_gw * 0.5 - _level_w * 0.5, 28, _gw * 0.5 + _level_w * 0.5, 84, 18, HUD_DARK, 0.82);
 draw_set_halign(fa_center);
-draw_text_transformed(_gw * 0.5, 12, "LEVEL " + string(level_number()) + " / " + string(level_total()), 2, 2, 0);
+ui_text(_gw * 0.5, 57, _level, 30, c_white, 1);
 
+// --- Timer (top right)
+draw_panel(_gw - 254, 28, _gw - 24, 84, 18, HUD_DARK, 0.82);
+draw_set_halign(fa_left);
+ui_text(_gw - 230, 57, "TIME", 22, c_white, 0.6);
 draw_set_halign(fa_right);
-draw_text_transformed(_gw - 24, 12, "TIME  " + format_time(global.time_frames), 2, 2, 0);
+ui_text(_gw - 48, 57, format_time(global.time_frames), 30, c_white, 1);
 
-// --- Bottom bar: controls
-draw_set_color(c_black);
-draw_set_alpha(0.6);
-draw_rectangle(0, _gh - 44, _gw, _gh, false);
-draw_set_alpha(1);
-draw_set_color(c_white);
-draw_set_halign(fa_center);
-draw_text_transformed(_gw * 0.5, _gh - 34, "WASD / Arrows: move     E or Space: steal     Reach the green EXIT     R: restart heist", 1.5, 1.5, 0);
+// --- Controls (bottom middle): a key cap and what it does, four times
+var _keys = ["WASD", "E", "R", "ESC"];
+var _acts = ["Move", "Steal", "Restart", "Quit"];
+var _hint_px = 20;
+var _total_w = 0;
+for (var _k = 0; _k < 4; _k++) {
+    _total_w += ui_text_width(_keys[_k], _hint_px) + 20 + 8 + ui_text_width(_acts[_k], _hint_px);
+    if (_k < 3) _total_w += 34;
+}
+var _hx = _gw * 0.5 - _total_w * 0.5;
+var _hy = _gh - 46;
+draw_panel(_hx - 22, _hy - 24, _hx + _total_w + 22, _hy + 24, 16, HUD_DARK, 0.7);
+for (var _k = 0; _k < 4; _k++) {
+    var _cap_w = ui_text_width(_keys[_k], _hint_px) + 20;
+    draw_panel(_hx, _hy - 15, _hx + _cap_w, _hy + 15, 7, c_white, 0.92);
+    draw_set_halign(fa_center);
+    ui_text(_hx + _cap_w * 0.5, _hy + 1, _keys[_k], _hint_px, HUD_DARK, 1);
+    draw_set_halign(fa_left);
+    ui_text(_hx + _cap_w + 8, _hy + 1, _acts[_k], _hint_px, c_white, 0.85);
+    _hx += _cap_w + 8 + ui_text_width(_acts[_k], _hint_px) + 34;
+}
+
+// --- Room name, shown for a moment when a level starts
+if (banner_t > 0 && !global.escaped) {
+    draw_set_halign(fa_center);
+    ui_text_shadow(_gw * 0.5, 170, string_upper(room_get_name(room)), 64, c_white, clamp(banner_t / 40, 0, 1));
+}
 
 // --- End screen
 if (global.escaped) {
-    draw_set_color(c_black);
-    draw_set_alpha(0.85);
-    draw_rectangle(0, 0, _gw, _gh, false);
-    draw_set_alpha(1);
+    draw_box(0, 0, _gw, _gh, c_black, 0.72);
 
-    draw_set_color(c_lime);
-    draw_text_transformed(_gw * 0.5, 120, "YOU ESCAPED!", 5, 5, 0);
+    var _rows = max(1, _count);
+    var _row_h = min(56, 460 / _rows);
+    var _panel_h = 150 + _rows * _row_h + 190;
+    var _px1 = _gw * 0.5 - 430;
+    var _px2 = _gw * 0.5 + 430;
+    var _py1 = (_gh - _panel_h) * 0.5;
+    draw_panel(_px1, _py1, _px2, _py1 + _panel_h, 28, HUD_DARK, 0.96);
 
-    draw_set_color(c_white);
-    var _line_y = 250;
+    draw_set_halign(fa_center);
+    ui_text_shadow(_gw * 0.5, _py1 + 78, "YOU ESCAPED!", 84, HUD_GREEN, 1);
+
+    // What was stolen
+    var _line_y = _py1 + 150 + _row_h * 0.5;
+    var _line_px = min(30, _row_h * 0.6);
     if (_count == 0) {
-        draw_text_transformed(_gw * 0.5, _line_y, "...but you left empty-handed.", 2, 2, 0);
-        _line_y += 36;
+        ui_text(_gw * 0.5, _line_y, "...but you left empty-handed.", 30, c_white, 0.8);
     }
     for (var _j = 0; _j < _count; _j++) {
         var _entry = global.inventory[_j];
-        draw_text_transformed(_gw * 0.5, _line_y, _entry.item_name + "   $" + string(_entry.item_value), 2, 2, 0);
-        _line_y += 36;
+        var _icon = min(44, _row_h - 6) / 64;
+        draw_sprite_ext(spr_loot, _entry.item_icon, _px1 + 84, _line_y, _icon, _icon, 0, c_white, 1);
+        draw_set_halign(fa_left);
+        ui_text(_px1 + 124, _line_y + 1, _entry.item_name, _line_px, c_white, 1);
+        draw_set_halign(fa_right);
+        ui_text(_px2 - 60, _line_y + 1, money_string(_entry.item_value), _line_px, HUD_GOLD, 1);
+        _line_y += _row_h;
     }
 
-    _line_y += 20;
-    draw_set_color(c_yellow);
-    draw_text_transformed(_gw * 0.5, _line_y, "TOTAL  $" + string(global.loot_value) + "      TIME  " + format_time(global.time_frames), 3, 3, 0);
-
-    draw_set_color(c_white);
-    draw_text_transformed(_gw * 0.5, _line_y + 80, "Press R to play again  -  Esc to quit", 1.5, 1.5, 0);
+    // Total and time
+    var _sum_y = _py1 + 150 + _rows * _row_h + 20;
+    draw_box(_px1 + 50, _sum_y, _px2 - 50, _sum_y + 2, c_white, 0.2);
+    draw_set_halign(fa_left);
+    ui_text(_px1 + 60, _sum_y + 46, "TOTAL", 34, c_white, 0.7);
+    draw_set_halign(fa_right);
+    ui_text(_px2 - 60, _sum_y + 46, money_string(global.loot_value), 46, HUD_GOLD, 1);
+    draw_set_halign(fa_center);
+    ui_text(_gw * 0.5, _sum_y + 100, "Time  " + format_time(global.time_frames), 26, c_white, 0.75);
+    ui_text(_gw * 0.5, _sum_y + 144, "Press R to play again   -   Esc to quit", 24, c_white, 0.6 + 0.3 * sin(current_time / 350));
 }
+
+// --- Fade in from black when a room starts
+if (fade > 0) draw_box(0, 0, _gw, _gh, c_black, fade);
 
 draw_set_halign(fa_left);
 draw_set_valign(fa_top);
 draw_set_color(c_white);
 draw_set_alpha(1);
+draw_set_font(-1);

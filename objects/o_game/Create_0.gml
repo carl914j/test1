@@ -10,6 +10,19 @@ if (instance_number(o_game) > 1) {
 // First room of the game: start a fresh run. Later rooms keep the loot.
 if (!variable_global_exists("inventory")) game_reset();
 
-// The window is 1920x1080 (set in each room's Viewport 0), but the HUD is laid out
-// for 1366x768. This scales the HUD up with the rest of the picture.
-display_set_gui_size(1366, 768);
+// Smooth scaling and fonts (see scr_art).
+art_init();
+
+// The HUD is laid out for a 1920x1080 screen and scales with the window.
+display_set_gui_size(1920, 1080);
+
+// Helpers that draw the grass under the level and the shadows on the floor.
+if (!instance_exists(o_ground)) instance_create_depth(0, 0, 75, o_ground);
+if (!instance_exists(o_shadows)) instance_create_depth(0, 0, 40, o_shadows);
+
+// HUD animation
+shown_loot = global.loot_value;   // the number on screen counts up towards the real total
+last_loot = global.loot_value;
+pop = 0;                          // 1 right after stealing something, fades to 0
+fade = 1;                         // black fade-in when a room starts
+banner_t = 150;                   // frames left to show the room name

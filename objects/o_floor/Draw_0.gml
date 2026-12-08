@@ -1,37 +1,41 @@
-/// Floor colour, an optional pattern, and an optional room name.
-draw_self();
+/// Floor texture picked by "style", plus an optional room name.
+var _x1 = bbox_left;
+var _y1 = bbox_top;
+var _x2 = bbox_right + 1;
+var _y2 = bbox_bottom + 1;
+var _style = string_lower(style);
 
-var _l = bbox_left;
-var _t = bbox_top;
-var _r = bbox_right;
-var _b = bbox_bottom;
-
-draw_set_color(c_black);
-draw_set_alpha(0.12);
-
-if (style == "wood") {
-    // Plank lines every 32 pixels
-    for (var _y = _t + 32; _y < _b; _y += 32) {
-        draw_line(_l, _y, _r, _y);
+if (string_pos("wood", _style) > 0) {
+    if (string_pos("dark", _style) > 0) {
+        draw_tiled_area(spr_floor_wood_dark, _x1, _y1, _x2, _y2);
+    } else {
+        draw_tiled_area(spr_floor_wood, _x1, _y1, _x2, _y2);
     }
-} else if (style == "tile") {
-    // Checkerboard of 32x32 tiles
-    for (var _tx = _l; _tx <= _r; _tx += 32) {
-        for (var _ty = _t; _ty <= _b; _ty += 32) {
-            if ((((_tx - _l) + (_ty - _t)) div 32) mod 2 == 0) {
-                draw_rectangle(_tx, _ty, min(_tx + 31, _r), min(_ty + 31, _b), false);
-            }
-        }
+} else if (string_pos("tile", _style) > 0) {
+    draw_tiled_area(spr_floor_tile, _x1, _y1, _x2, _y2);
+    // Thin grout lines every 24 pixels turn the stone texture into kitchen tiles.
+    var _grout = make_color_rgb(100, 133, 135);
+    for (var _gx = ceil(_x1 / 24) * 24; _gx < _x2; _gx += 24) {
+        draw_box(_gx - 0.5, _y1, _gx + 0.5, _y2, _grout, 0.35);
     }
+    for (var _gy = ceil(_y1 / 24) * 24; _gy < _y2; _gy += 24) {
+        draw_box(_x1, _gy - 0.5, _x2, _gy + 0.5, _grout, 0.35);
+    }
+} else if (string_pos("carpet", _style) > 0) {
+    draw_tiled_area(spr_floor_carpet, _x1, _y1, _x2, _y2);
+} else if (string_pos("clay", _style) > 0) {
+    draw_tiled_area(spr_floor_clay, _x1, _y1, _x2, _y2);
+} else if (string_pos("path", _style) > 0 || string_pos("dirt", _style) > 0) {
+    draw_tiled_area(spr_floor_dirt, _x1, _y1, _x2, _y2);
+} else if (string_pos("grass", _style) > 0) {
+    draw_tiled_area(spr_grass, _x1, _y1, _x2, _y2);
+} else {
+    draw_box(_x1, _y1, _x2, _y2, image_blend, 1);
 }
 
 if (label != "") {
-    draw_set_alpha(0.3);
     draw_set_halign(fa_left);
     draw_set_valign(fa_bottom);
-    draw_text_transformed(_l + 10, _b - 4, label, 2, 2, 0);
+    ui_text(_x1 + 10, _y2 - 6, label, 15, c_black, 0.28);
     draw_set_valign(fa_top);
 }
-
-draw_set_alpha(1);
-draw_set_color(c_white);
