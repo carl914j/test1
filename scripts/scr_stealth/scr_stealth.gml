@@ -21,6 +21,7 @@
 #macro STEALTH_STEP_RADIUS 120    // how far a footstep can be heard, in room pixels
 #macro STEALTH_STEP_LOUD   0.25   // how much one footstep fills a listener's "?" (1 = full)
 #macro STEALTH_DRAIN       0.003  // how fast the eye meter empties per step when nobody sees you
+#macro STEALTH_SNEAK_SEE   0.35   // sneaking multiplies the see rate by this (less than 0.5: see stealth_see_rate)
 #macro STEALTH_RED         make_color_rgb(235, 64, 52)
 #macro STEALTH_ORANGE      make_color_rgb(255, 146, 44)
 #macro STEALTH_YELLOW      make_color_rgb(255, 222, 96)
@@ -168,8 +169,10 @@ function stealth_sees_player(_x, _y, _dir) {
 }
 
 /// How much the eye meter fills per step while someone sees the burglar.
-/// _close is 0..1 from stealth_sees_player. Close up is quicker, sneaking halves it and
-/// darkness slows it down to about a third.
+/// _close is 0..1 from stealth_sees_player. Close up is quicker, darkness slows it down to
+/// about a third, and sneaking cuts it to STEALTH_SNEAK_SEE (about a third). Sneaking also
+/// halves your speed, so it must cut the rate by MORE than half: otherwise crossing a vision
+/// cone while sneaking would fill the meter exactly as much as walking across it.
 function stealth_see_rate(_close) {
     var _rate = 0.005 + 0.025 * _close;   // in full light: about 3 s at the far end, under 1 s up close
     var _sneak = false;
@@ -180,7 +183,7 @@ function stealth_see_rate(_close) {
         _px = box_cx();
         _py = box_cy();
     }
-    if (_sneak) _rate *= 0.5;
+    if (_sneak) _rate *= STEALTH_SNEAK_SEE;
     _rate *= 0.35 + 0.65 * style25_light_at(_px, _py);
     return _rate;
 }

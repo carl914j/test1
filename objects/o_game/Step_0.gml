@@ -29,8 +29,14 @@ if (keyboard_check_pressed(ord("R"))) {
     // The player must not act again this frame (stand on the exit, steal something)
     // after the run has been reset. The new room creates a fresh one.
     with (o_player) instance_destroy();
-	run_end(false);   // giving up mid-run still banks a quarter of the cash (does nothing if the run is over)
+    // Giving up mid-run still banks a quarter of the cash (does nothing if the run is over).
+    // On the boss house's results panel the run is already won if the big score was taken
+    // (run_boss_won): R there counts as a win, the same as Esc below.
+    run_end(run_boss_won());
     run_start();      // fresh run: empty bag, timer at zero, new map, rep counted from 0 (scr_run)
+    // run_start -> game_reset already sets global.escaped and global.busted back to false, so
+    // even if this frame's Draw GUI still runs before the room changes, it shows no end screen with
+    // the new, empty run's numbers.
     if (room == room_first) {
         room_restart();
     } else {
@@ -44,10 +50,9 @@ if (keyboard_check_pressed(ord("R"))) {
 // reputation earned so far are kept. run_end does nothing if the run is already over.
 if (keyboard_check_pressed(vk_escape) && !hideout_menu_is_open()) {
     if (variable_global_exists("run") && room != hideout) {
-        // Quitting on the boss house's results panel still counts as a won run.
-        var _won = variable_global_exists("results") && is_struct(global.results)
-            && variable_global_exists("map") && global.map[global.run.node].kind == "boss";
-        run_end(_won);
+        // Quitting on the boss house's results panel still counts as a won run
+        // when the big score was taken (run_boss_won in scr_run).
+        run_end(run_boss_won());
     }
     game_end();
 }

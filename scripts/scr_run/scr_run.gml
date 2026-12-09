@@ -1,5 +1,7 @@
 /// scr_run - one run: the route map, cash, lockpicks.
 
+#macro BOSS_WIN_SHARE 0.5   // share of the boss house's loot you must take for the run to count as won
+
 function run_start() {
     randomize();                 // without this, every run rolls the same "random" numbers
     if (!variable_global_exists("save")) save_load();
@@ -7,7 +9,7 @@ function run_start() {
     global.run = {
         cash: 0,
         banked: 0,               // how much of global.loot_value is already sold
-        cut: 0.8 + 0.05 * min(global.save.up_cut, 4),   // fence pays 80%, +5% per upgrade (max 4, so never over 100%)
+        cut: run_fence_cut(),    // fence pays 80%, +5% per upgrade (max 4, so never over 100%)
         picks: 3 + global.save.up_picks,
         heists: 0,
         node: 0,                 // where you are on the map
@@ -15,8 +17,26 @@ function run_start() {
         rep_gain: 0,             // reputation earned by the houses' ranks (scr_score), paid at run_end
         houses: 0,               // houses robbed (rated) in this run
         new_best: false,         // true once a won run beat the best time (scr_score)
+        won: false,              // true once the run ended as a win (run_end)
     };
     map_build();
+}
+
+/// The share of the loot's value the fence pays at the start of a run: 80%, +5% per "Better
+/// fence cut" upgrade, at most 4 of them (so never over 100%, even with an old save that has
+/// more). run_start and the hideout's planning panel both use this.
+function run_fence_cut() {
+    return 0.8 + 0.05 * min(global.save.up_cut, 4);
+}
+
+/// Did the burglar take the boss house's big score? True when the results panel of the boss
+/// house is up and at least BOSS_WIN_SHARE of its loot was stolen (in the mansion that means
+/// the vault). Walking in and straight out again is not a won run.
+function run_boss_won() {
+    if (!results_open()) return false;
+    if (!variable_global_exists("map")) return false;
+    if (global.map[global.run.node].kind != "boss") return false;
+    return global.results.loot_taken >= BOSS_WIN_SHARE * global.results.loot_total;
 }
 
 /// Called by o_player when it reaches the exit of a house.
@@ -38,9 +58,11 @@ function heist_complete() {
 
 /// Leaves a finished house: back to the map, or the end screen after the boss house.
 /// Run by heist_complete, or by results_step (scr_score) when the results panel is closed.
+/// The run only counts as won when the boss house's big score was taken (run_boss_won):
+/// otherwise you got away, but it ends like giving up (a quarter of the cash, no best time).
 function heist_leave() {
     if (global.map[global.run.node].kind == "boss") {
-        run_end(true);
+        run_end(run_boss_won());
         global.escaped = true;   // shows the existing end screen; R then goes back to the hideout
     } else {
         room_goto(map);
@@ -53,6 +75,7 @@ function heist_leave() {
 function run_end(_won) {
     if (global.run.over) return;
     global.run.over = true;
+    global.run.won = _won;
     var _keep = _won ? 1 : 0.25;         // giving up keeps a quarter
     global.save.stash += round(global.run.cash * _keep);
     global.save.rep += global.run.rep_gain;

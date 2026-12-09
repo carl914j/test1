@@ -16,7 +16,8 @@ play, and tell us whatever breaks.
 - **Stealth** - people live in the houses: sleepers, talkers and guards on patrol with fixed,
   learnable rhythms. Awake people have a vision cone on the floor. Being seen fills the **eye
   meter** at the top; full = **BUSTED** (the run is over). Walking makes footstep noise; hold
-  Shift to sneak. Darkness makes you harder to spot. No combat - being seen is failure.
+  Shift to sneak (half speed, and people fill the eye meter about 3x slower). Darkness makes
+  you harder to spot. No combat - being seen is failure.
 - **Doors** - E opens a door (quiet creak). Locked doors (padlock) start the **lockpick** game;
   F **kicks** a locked door in (very loud, wakes people, hurts your rating).
 - **Security** - sweeping **cameras** (blue cones), **lasers** (red beams, some blink), an
@@ -25,12 +26,24 @@ play, and tell us whatever breaks.
 - **Scoring** - a **speedrun timer** (m:ss.hh) for the whole run, a best time in the save file,
   and a **results panel** after each house with up to 4 badges: GHOST (never seen, no alarm, no
   kicks, nobody woken), SILENT (no alarm, no kicks), CLEAN (everything stolen), SPEEDY (under par
-  time). 4 badges = rank S ... 0 = D. Ranks give reputation and bonus cash.
+  time). SPEEDY also needs half the house's loot, GHOST and SILENT a quarter of it (a quick grab
+  by the door now earns rank D). 4 badges = rank S ... 0 = D. Ranks give reputation (S 5, A 3,
+  B 2, C 1) and bonus cash; the reputation is banked when the run ends, even if you are caught.
+- **Winning** - the run only counts as won (all cash kept, best time) if you leave the mansion
+  with at least half its loot - in practice the vault's Diamonds. Out without it = "NO BIG
+  SCORE": you keep 25%, like giving up.
 - **Four new houses** - `h_cottage` (easy), `h_townhouse` (medium), `h_apartment`
   (medium-hard) and `h_mansion` (the boss). The route map now uses them: first the tutorial or
   the cottage, then the townhouse OR the apartment (random per run), then the mansion.
 - **Hideout** - the den between runs is now a 2.5D room: a planning board (upgrades, start the
-  run), a stash safe (shows stash, reputation, best time) and a front door out.
+  run), a stash safe (shows stash, reputation, best time) and a front door out. Upgrades cost
+  more per level (base $200 / $300 / $500 x the next level), and each level after the first also
+  needs reputation: 4 x the levels of that upgrade you already own. Reputation is never spent.
+- **Route screens** - shop (3 lockpicks $150, better fence +10% $400, mystery bag $200; the
+  fence: once per visit, never above 100%; when less than +10% is left the row shows the real
+  gain and the price drops to match), event (options you can't pay for, like the $100 tip or
+  the $150 bribe, are greyed out and refused), dice den (one bet per visit, a quarter of your
+  cash; a tie gives the bet back and you may guess again).
 - Also: loot pixel art, house titles on arrival, footstep dust, "!" and "?" alert marks.
 
 ## 2. Controls
@@ -41,14 +54,15 @@ play, and tell us whatever breaks.
 | Shift (hold) | sneak: half speed, no footstep noise (2.5D rooms) |
 | E or Space | steal the item in reach |
 | E | open a door / pick a lock / pick a safe / use the planning board |
-| E (hold 2 s) | cut the power at a fuse box |
+| E (hold 2 s) | cut the power at a fuse box (the prompt says "Hold") |
 | F | kick a locked door in (loud!) |
 | Lockpick game | E or Space when the moving needle is in the green zone; Q gives up |
 | E / Space / Enter | close the results panel after a house |
 | Mouse click | choose the next stop on the route map |
-| 1-3 | buy in the shop / on the planning board; pick an option in an event |
-| H / L, Enter | dice den: bet higher / lower, Enter leaves |
-| R | give up and start a new run (goes back to the FIRST room in the Room Order) |
+| 1-3 | buy in the shop / on the planning board; 1-2 pick an option in an event |
+| Enter (or F) | leave the shop |
+| H / L, Enter | dice den: bet higher / lower (one bet per visit, a tie does not count), Enter leaves |
+| R | give up and start a new run (goes back to the FIRST room in the Room Order); you keep 25% of the cash |
 | Esc | quit the game (in the hideout's planning panel: closes the panel; Q does too) |
 
 ## 3. How to try it quickly
@@ -88,6 +102,7 @@ Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
 - [ ] Blinking laser across the front doorway (2 s on / 2 s off); camera in the kitchen.
 - [ ] Fuse box outside, right of the front door: hold E 2 s -> camera, lasers and lamps go off.
 - [ ] Touch a laser -> alarm, 10 s countdown; reach the exit in time = escaped but no SILENT badge.
+      The ALARM panel hides the house title banner while it is up (they used to overlap).
 
 ### h_cottage (easy, par 75 s) - Mum walks fridge <-> sofa (~17 s per trip), Dad sleeps
 - [ ] Route 1 (fast, lit): enter the front door while Mum is at the fridge, grab the TV from
@@ -131,10 +146,13 @@ Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
       turn back. Below the table is their blind spot.
 - [ ] Side loot: library, dining hall (guard 1's loop), master suite (lock, 2 pins, sleeper),
       guest room (sleeper, laptop).
-- [ ] Reached via the map: escaping ends the run with the win screen and can set a best time.
+- [ ] Reached via the map: escaping with the Diamonds ends the run with the win screen and can
+      set a best time. Escaping without them shows "NO BIG SCORE" (25% kept, no best time).
+- [ ] On the mansion's results panel, R and Esc both count as a win only if the Diamonds were taken.
 
 ### hideout
 - [ ] E at the planning board opens the panel; 1-3 buy upgrades from the stash; Enter starts a run.
+      Levels 2+ show "Needs N rep" until your reputation is high enough.
 - [ ] Standing next to the stash safe shows stash, reputation and best time.
 - [ ] Walking out of the front door also starts a run. No eye meter here.
 
@@ -145,7 +163,7 @@ checker, a project-file checker, a room renderer and a path-finding check (every
 fuse box and exit is reachable; patrol routes do not cross walls). So please check, in order:
 
 1. **Does it compile?** Look at the Output window for errors on the first Run. The checker still
-   reports 17 known warnings (false alarms in older code); real compile errors are possible.
+   reports 6 known warnings (false alarms in older code); real compile errors are possible.
 2. **The first frame of a 2.5D room**: the camera, lighting and art are built at room start
    (`o_world25`, `style25_assets()` paints sprites from pixel strings). Look for black screens,
    missing art, a camera not following the burglar, or a flash of wrong colours.
@@ -217,13 +235,14 @@ All `#macro` lines sit at the top of their script, each with a comment:
 
 | Script | What you can tune |
 |---|---|
-| `scr_stealth` | `STEALTH_VIEW_RANGE` 300 (how far people see), `STEALTH_VIEW_HALF` 35 (cone half-angle), `STEALTH_STEP_EVERY` 20, `STEALTH_STEP_RADIUS` 120, `STEALTH_STEP_LOUD` 0.25 (footsteps), `STEALTH_DRAIN` 0.003 (eye meter drain) |
+| `scr_stealth` | `STEALTH_VIEW_RANGE` 300 (how far people see), `STEALTH_VIEW_HALF` 35 (cone half-angle), `STEALTH_STEP_EVERY` 20, `STEALTH_STEP_RADIUS` 120, `STEALTH_STEP_LOUD` 0.25 (footsteps), `STEALTH_DRAIN` 0.003 (eye meter drain), `STEALTH_SNEAK_SEE` 0.35 (how fast you are spotted while sneaking) |
 | `scr_security` | `ALARM_TIME` 10 s, `CAMERA_VIEW_HALF` 28, `FUSE_HOLD_TIME` 2 s, `FUSE_NOISE_RADIUS` 200, `LASER_WARN_TIME` 0.3 s |
 | `scr_doors` | `DOOR_CREAK_RADIUS` 60, `DOOR_KICK_RADIUS` 400, `DOOR_KICK_LOUD` 1, `LOCK_MISS_RADIUS` 80, `LOCK_MISS_LOUD` 0.35 |
-| `scr_score` | `SCORE_SEEN_MIN` 0.02 (how much being seen counts), results panel timings; `house_par()` = par time per house |
-| `scr_hideout` | `LOCK_ZONE_MAX` 0.33 (widest lockpick green zone with upgrades) |
+| `scr_score` | `SCORE_SEEN_MIN` 0.02 (how much being seen counts), `SCORE_SPEEDY_SHARE` 0.5 / `SCORE_QUIET_SHARE` 0.25 (loot share the badges need), results panel timings; `house_par()` = par time per house |
+| `scr_hideout` | `LOCK_ZONE_MAX` 0.33 (widest lockpick green zone with upgrades), `HIDEOUT_REP_PER_LEVEL` 4 (upgrade prices are in `o_hideout`'s Create event) |
 | `scr_style25` | `S25` 2 (pixel size), `S25_WALL_H` 48 (wall height in art pixels), `S25_VIEW_W/H` 960x540 (camera), `S25_NIGHT` (night colour) |
-| `scr_run` | `run_start()` (lockpicks: 3 + upgrades, fence cut 80%), `map_build()` (which houses appear where) |
+| `scr_run` | `BOSS_WIN_SHARE` 0.5 (mansion loot needed to win), `run_start()` (lockpicks: 3 + upgrades), `run_fence_cut()` (80% + 5% per upgrade), `map_build()` (which houses appear where) |
+| `o_shop` Create | `FENCE_PRICE` 400 and the other shop prices; event costs are in `o_event`'s Create event |
 
 Per-object settings (a guard's route and waits, a camera's angles and sweep time, a laser's
 on/off times, a door's pins, a safe's value) are instance variables in the room - change them in

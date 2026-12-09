@@ -8,9 +8,12 @@ function save_load() {
     global.save = { stash: 0, rep: 0, up_picks: 0, up_zone: 0, up_cut: 0, best_time: 0 };
     if (!file_exists(SAVE_FILE)) return;
     try {
+        // Read and close the file first: if json_parse fails on a broken file, the file is
+        // already closed (an open file could stay locked and stop save_write).
         var _file = file_text_open_read(SAVE_FILE);
-        var _data = json_parse(file_text_read_string(_file));
+        var _text = file_text_read_string(_file);
         file_text_close(_file);
+        var _data = json_parse(_text);
         // Copy over what the file has, so an old save still gets new default fields.
         var _names = variable_struct_get_names(_data);
         for (var _i = 0; _i < array_length(_names); _i++) {

@@ -21,7 +21,9 @@
 ///       GHOST  - never seen, no alarm, no kicks, nobody woken up
 ///       SILENT - no alarm and no kicks
 ///       CLEAN  - everything in the house stolen
-///       SPEEDY - out within the par time
+///       SPEEDY - out within the par time, with at least half the loot (SCORE_SPEEDY_SHARE)
+///     GHOST and SILENT also need at least a quarter of the loot (SCORE_QUIET_SHARE): grabbing
+///     one thing by the door and leaving is not a professional job.
 ///     GHOST and SILENT are only given in 2.5D houses: the flat rooms have nobody who can
 ///     catch you, so there they are always missed (a flat house is rank B at best).
 ///     4 badges = rank S, 3 = A, 2 = B, 1 = C, 0 = D. The rank gives reputation (S 5, A 3,
@@ -32,6 +34,8 @@
 ///     the timer stops and nobody can catch you (stealth_paused in scr_stealth).
 
 #macro SCORE_SEEN_MIN    0.02   // eye meter added in total before "seen" counts (a few frames of being seen)
+#macro SCORE_SPEEDY_SHARE 0.5   // SPEEDY needs at least this share of the house's loot stolen
+#macro SCORE_QUIET_SHARE  0.25  // GHOST and SILENT need at least this share of the house's loot stolen
 #macro RESULTS_POP_FIRST 30     // frames before the first badge pops in
 #macro RESULTS_POP_EVERY 18     // frames between two badges popping in
 #macro RESULTS_MIN_WAIT  20     // frames before a key press counts (the key that was down at the exit)
@@ -262,6 +266,23 @@ function house_rate(_cash) {
         _silent = false;
         _ghost_why = "Nobody here to sneak past";
         _silent_why = "No alarm here to beat";
+    }
+
+    // A quick grab by the door is not a robbery: SPEEDY needs half of the loot, GHOST and
+    // SILENT a quarter of it (so a dash in and out can't earn rank A).
+    var _share = 1;
+    if (_h.loot_total > 0) _share = _h.loot_taken / _h.loot_total;
+    if (_speedy && _share < SCORE_SPEEDY_SHARE) {
+        _speedy = false;
+        _speedy_why = "Fast, but less than half the loot";
+    }
+    if (_ghost && _share < SCORE_QUIET_SHARE) {
+        _ghost = false;
+        _ghost_why = "Unseen, but less than a quarter of the loot";
+    }
+    if (_silent && _share < SCORE_QUIET_SHARE) {
+        _silent = false;
+        _silent_why = "Quiet, but less than a quarter of the loot";
     }
 
     // Left empty-handed: every badge is lost (rank D, no reputation, no bonus)

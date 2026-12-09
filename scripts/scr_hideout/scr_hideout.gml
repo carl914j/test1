@@ -4,7 +4,8 @@
 ///   - The burglar walks around the den. Nobody is there: no eye meter, no footstep sounds
 ///     (stealth_paused in scr_stealth says so for the hideout).
 ///   - PLANNING BOARD (o_board25, a cork board on a wall): E opens the planning panel. It is the
-///     old hideout screen: buy upgrades with 1-3 (paid from the stash), ENTER starts the run,
+///     old hideout screen: buy upgrades with 1-3 (paid from the stash; higher levels also need
+///     reputation, see hideout_rep_needed), ENTER starts the run,
 ///     Esc or Q closes the panel. The burglar stands still while it is open.
 ///   - STASH (o_stash25, a safe): standing next to it shows the stash, reputation and best time.
 ///   - The front door (o_exit): walking out of it starts the run too.
@@ -16,6 +17,7 @@
 
 
 #macro LOCK_ZONE_MAX 0.33   // the widest the lockpick's green zone gets (0.18 + 0.03 x 5 levels), see o_lockpick
+#macro HIDEOUT_REP_PER_LEVEL 4   // reputation needed per upgrade level already bought (level 1 needs none)
 
 /// Is the planning panel open? (The burglar stands still, Esc closes the panel instead of quitting.)
 function hideout_menu_is_open() {
@@ -38,16 +40,24 @@ function hideout_start_run() {
     room_goto(map);
 }
 
+/// The reputation needed to buy the next level of an upgrade that is at level _level now.
+/// The first level needs none; every level after it needs HIDEOUT_REP_PER_LEVEL more.
+/// Reputation is never spent: it only unlocks the higher levels.
+function hideout_rep_needed(_level) {
+    return HIDEOUT_REP_PER_LEVEL * _level;
+}
+
 /// Run by o_hideout in its Step event while the panel is open: keys 1, 2, 3 ... buy the next
-/// level of an upgrade if the stash has enough and the upgrade is not at its top level yet.
-/// Uses: upgrades.
+/// level of an upgrade if the stash has enough, the reputation is high enough and the upgrade
+/// is not at its top level yet. Uses: upgrades.
 function hideout_buy_step() {
     for (var _i = 0; _i < array_length(upgrades); _i++) {
         if (keyboard_check_pressed(ord(string(_i + 1)))) {
             var _up = upgrades[_i];
             var _level = variable_struct_get(global.save, _up.key);
             var _cost = _up.price * (_level + 1);
-            if (_level < _up.most && global.save.stash >= _cost) {
+            var _rep_ok = global.save.rep >= hideout_rep_needed(_level);
+            if (_level < _up.most && _rep_ok && global.save.stash >= _cost) {
                 global.save.stash -= _cost;
                 variable_struct_set(global.save, _up.key, _level + 1);
                 save_write();
@@ -94,12 +104,17 @@ function hideout_draw_menu() {
         draw_set_halign(fa_center);
         ui_text(_px1 + 96, _y + 1, string(_i + 1), 28, HUD_DARK, 1);
         draw_set_halign(fa_left);
-        ui_text(_px1 + 146, _y, _up.name + "   (level " + string(_level) + ")", 32, c_white, 1);
+        // An old save can hold more levels than the top one: show the top one (it is what counts)
+        ui_text(_px1 + 146, _y, _up.name + "   (level " + string(min(_level, _up.most)) + ")", 32, c_white, 1);
         draw_set_halign(fa_right);
         var _price_col = (global.save.stash >= _cost) ? HUD_GOLD : make_color_rgb(150, 150, 160);
         if (bought_t > 0 && bought_i == _i) _price_col = HUD_GREEN;
+        var _rep_need = hideout_rep_needed(_level);
         if (_level >= _up.most) {
             ui_text(_px2 - 80, _y, "MAX", 32, HUD_GREEN, 1);   // top level: nothing more to buy
+        } else if (global.save.rep < _rep_need) {
+            // Locked until the ranks have earned enough reputation
+            ui_text(_px2 - 80, _y, "Needs " + string(_rep_need) + " rep", 28, make_color_rgb(150, 150, 160), 1);
         } else {
             ui_text(_px2 - 80, _y, money_string(_cost), 32, _price_col, 1);
         }
@@ -108,7 +123,7 @@ function hideout_draw_menu() {
     // What the next run starts with (the same numbers run_start uses)
     var _info_y = _py1 + 230 + array_length(upgrades) * 96 + 20;
     draw_set_halign(fa_left);
-    var _cut = round((0.8 + 0.05 * global.save.up_cut) * 100);
+    var _cut = round(run_fence_cut() * 100);
     ui_text(_px1 + 60, _info_y, "Next run:  " + string(3 + global.save.up_picks) + " lockpicks,  the fence pays "
         + string(_cut) + "%", 28, c_white, 0.75);
 

@@ -572,7 +572,8 @@ function fusebox_draw_status() {
     }
 }
 
-/// Run by o_player (from player_draw_use_prompt) while a fuse box is in reach: "E Cut power".
+/// Run by o_player (from player_draw_use_prompt) while a fuse box is in reach: "E Hold: cut power".
+/// It says "Hold" because, unlike the other prompts, E must be held for FUSE_HOLD_TIME seconds.
 function fusebox_draw_prompt(_box) {
     var _mid_x = 0;
     var _mid_y = 0;
@@ -580,5 +581,5 @@ function fusebox_draw_prompt(_box) {
         _mid_x = box_cx();
         _mid_y = fusebox_panel_y1() - 16;
     }
-    prompt_draw(_mid_x, _mid_y, ["E"], ["Cut power"], [c_white]);
+    prompt_draw(_mid_x, _mid_y, ["E"], ["Hold: cut power"], [c_white]);
 }

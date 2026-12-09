@@ -257,7 +257,7 @@ function player_draw_use_prompt() {
     if (!instance_exists(use_target) || instance_exists(o_lockpick)) return;
     if (global.busted || global.escaped) return;   // the run is over
     if (use_target.object_index == o_fusebox25) {
-        if (!use_target.cut) fusebox_draw_prompt(use_target);   // "E Cut power" (scr_security)
+        if (!use_target.cut) fusebox_draw_prompt(use_target);   // "E Hold: cut power" (scr_security)
         return;
     }
     // The hideout (scr_hideout): "E Plan heist", or the stash's numbers.

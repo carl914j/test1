@@ -81,7 +81,9 @@ for (var _k = 0; _k < _key_count; _k++) {
 }
 
 // --- Room name, shown for a moment when a level starts ("THE COTTAGE", see house_title in scr_score)
-if (banner_t > 0 && !global.escaped && !global.busted && !results_open()) {
+// (Not while the alarm rings: the ALARM panel is drawn in the same place.)
+var _alarm_on = variable_global_exists("alarm") && global.alarm;
+if (banner_t > 0 && !global.escaped && !global.busted && !results_open() && !_alarm_on) {
     draw_set_halign(fa_center);
     ui_text_shadow(_gw * 0.5, 170, string_upper(house_title(room)), 64, c_white, clamp(banner_t / 40, 0, 1));
 }
@@ -99,7 +101,14 @@ if (global.escaped) {
     draw_panel(_px1, _py1, _px2, _py1 + _panel_h, 28, HUD_DARK, 0.96);
 
     draw_set_halign(fa_center);
-    ui_text_shadow(_gw * 0.5, _py1 + 78, "YOU ESCAPED!", 84, HUD_GREEN, 1);
+    if (global.run.won) {
+        ui_text_shadow(_gw * 0.5, _py1 + 78, "YOU ESCAPED!", 84, HUD_GREEN, 1);
+    } else {
+        // Out of the boss house without its big score (run_boss_won in scr_run): no win
+        ui_text_shadow(_gw * 0.5, _py1 + 60, "NO BIG SCORE", 72, HUD_GOLD, 1);
+        ui_text(_gw * 0.5, _py1 + 118, "Not a won run - you keep 25%: "
+            + money_string(round(global.run.cash * 0.25)), 24, c_white, 0.8);
+    }
 
     // What was stolen
     var _line_y = _py1 + 150 + _row_h * 0.5;

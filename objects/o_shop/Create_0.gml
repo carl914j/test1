@@ -1,12 +1,45 @@
 /// The shop on the route: a screen of its own (map_enter in scr_run). The shop room places one.
-/// Uses: items, message.
+/// Uses: items, message, fence_bought, fence_refresh.
 run_screen_setup();   // a run, and the game controller for the timer and the R / Esc keys (scr_run)
 depth = -100;         // its Draw GUI comes after o_game's HUD, so the shop covers the HUD
 
+#macro FENCE_PRICE 400   // price of the full +10% fence upgrade
+
+// "sold_out" says why an item can't be bought any more ("" = it can): the shop shows that
+// word instead of the price and takes no cash.
+// The fence can be bought once per visit, and never pays more than the loot is worth (100%).
+// Its name and price are set by fence_refresh (below): near 100% it gives less and costs less.
 items = [
-    { name: "3 lockpicks",              price: 150, buy: function() { global.run.picks += 3; } },
-    { name: "Better fence (+10% cash)", price: 400, buy: function() { global.run.cut += 0.1; } },
-    { name: "Mystery bag",              price: 200, buy: function() { global.run.cash += choose(0, 50, 150, 600); } },
+    { name: "3 lockpicks",              price: 150,
+      buy: function() { global.run.picks += 3; },
+      sold_out: function() { return ""; } },
+    { name: "Better fence (+10% cash)", price: FENCE_PRICE,
+      buy: function() { global.run.cut = min(1, global.run.cut + 0.1); o_shop.fence_bought = true; },
+      sold_out: function() {
+          if (global.run.cut >= 0.999) return "MAX";   // 0.999: a cut a hair under 1 is full too
+          if (o_shop.fence_bought) return "SOLD OUT";
+          return "";
+      } },
+    { name: "Mystery bag",              price: 200,
+      buy: function() { global.run.cash += choose(0, 50, 150, 600); },
+      sold_out: function() { return ""; } },
 ];
 
-message = "";   // what the last key press did ("Bought: ..." or "Not enough cash")
+message = "";          // what the last key press did ("Bought: ..." or "Not enough cash")
+fence_bought = false;  // true once the fence was bought on this visit (one per visit)
+
+/// Sets the fence row's name and price from the run's cut: normally +10% for FENCE_PRICE,
+/// but when less than 10% is left before 100%, only the real gain, at a price scaled down to
+/// match (e.g. at 95%: "+5% cash, to 100%" for half the price). Run by Create and by Step.
+fence_refresh = function() {
+    var _fence = items[1];
+    var _gain = min(0.1, 1 - global.run.cut);   // what buying would really add
+    if (_gain >= 0.1 || _gain <= 0.001) {
+        _fence.name = "Better fence (+10% cash)";   // full step (or MAX: the row shows MAX)
+        _fence.price = FENCE_PRICE;
+    } else {
+        _fence.name = "Better fence (+" + string(round(_gain * 100)) + "% cash, to 100%)";
+        _fence.price = round(FENCE_PRICE * _gain / 0.1);
+    }
+};
+fence_refresh();
