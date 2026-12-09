@@ -1,6 +1,7 @@
-/// Draw the burglar. The "steal" prompt is drawn in Draw End, on top of everything.
+/// Draw the burglar, plus the "steal" prompt over the item in reach.
 
-// 2.5D rooms (with an o_world25) draw the pixel-art burglar instead (see scr_style25).
+// 2.5D rooms (with an o_world25) draw the pixel-art burglar instead (see scr_style25),
+// and the prompt in Draw End.
 if (style25_active()) {
     style25_draw_player();
     exit;
@@ -16,3 +17,6 @@ draw_sprite_ext(spr_shadow, 0, _cx + 2, _cy + 3, 38 / 64, 38 / 64, 0, c_white, 0
 var _wobble = sin(walk_t * 0.45) * 0.04;
 var _frame = instance_exists(target) ? 1 : 0;
 draw_sprite_ext(spr_player, _frame, _cx, _cy, 0.8 * (1 + _wobble), 0.8 * (1 - _wobble), draw_angle, c_white, 1);
+
+// Prompt above the item that E would steal
+player_draw_prompt();

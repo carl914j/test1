@@ -385,7 +385,16 @@ function style25_wall_draw() {
     for (var _i = 0; _i < array_length(_runs); _i++) {
         var _s = _runs[_i][0];
         var _t = _runs[_i][1];
-        style25_tile(_face[0], _face[1], _face[2], _face[3], S25_WALL_H, _s, _y2 - _h, _t, _y2, fade);
+        // The face repeats left to right only, so its bottom row always sits on the floor line.
+        var _cw = _face[3] * S25;
+        for (var _c = floor(_s / _cw); _c * _cw < _t; _c++) {
+            var _a = max(_s, _c * _cw);
+            var _b = min(_t, (_c + 1) * _cw);
+            if (_b > _a) {
+                draw_sprite_part_ext(_face[0], 0, _face[1] + (_a - _c * _cw) / S25, _face[2], (_b - _a) / S25, S25_WALL_H,
+                    _a, _y2 - _h, S25, S25, c_white, fade);
+            }
+        }
         draw_box(_s, _y2 - _h, _t, _y2 - _h + _e, S25_CAP_EDGE, fade);   // under the top
         draw_box(_s, _y2 - _e, _t, _y2, S25_CAP_EDGE, 0.6 * fade);         // on the floor
         draw_box(_s, _y2 - _h, _s + _e, _y2, S25_CAP_EDGE, fade);           // left end
