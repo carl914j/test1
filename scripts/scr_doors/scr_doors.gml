@@ -8,6 +8,9 @@
 ///   - F next to a locked door kicks it in at once: VERY loud (the whole house can hear it
 ///     through the walls), the screen shakes, and it counts as a kick (global.run_kicks).
 ///   - E next to a safe starts the same lockpick game; when it opens, its loot appears.
+///   - With no lockpicks left, HOLD E next to a safe to crack it by ear: SAFE_CRACK_TIME
+///     seconds per pin, silent. Letting go keeps the pins already found (crack_progress on
+///     the safe). So a run that broke all its picks can still open the boss house's safe.
 ///   - People on patrol open closed doors on their way (they live there: they have the keys).
 ///
 /// An open door has no collision box at all: o_door25 removes its sprite and mask when it
@@ -20,6 +23,7 @@
 #macro DOOR_KICK_LOUD    1       // full "?" at once: sleepers wake up, everyone looks
 #macro LOCK_MISS_RADIUS  80      // a missed pin (the pick snaps) can be heard this far
 #macro LOCK_MISS_LOUD    0.35
+#macro SAFE_CRACK_TIME   3       // seconds of holding E per pin to crack a safe by ear (no picks left)
 
 #macro DOOR_WOOD       make_color_rgb(145, 80, 39)    // colours of the doors on the art sheet
 #macro DOOR_WOOD_LIGHT make_color_rgb(176, 108, 58)
@@ -210,8 +214,9 @@ function player_find_use() {
 }
 
 /// Run by o_player (2.5D rooms) when no loot is in reach: E opens a door or starts picking
-/// a lock, F kicks a locked door in, holding E at a fuse box cuts the power, E at the
-/// hideout's planning board opens the planning panel.
+/// a lock, F kicks a locked door in, holding E at a fuse box cuts the power, holding E at a
+/// safe with no lockpicks left cracks it by ear, E at the hideout's planning board opens the
+/// planning panel.
 /// Uses use_target (from player_find_use).
 function player_use_step() {
     if (use_target == noone) return;
@@ -231,6 +236,12 @@ function player_use_step() {
     var _press_f = keyboard_check_pressed(ord("F"));
     var _is_door = (use_target.object_index == o_door25);
 
+    // A safe with no lockpicks left: hold E to crack it by ear (see safe_crack_step).
+    if (!_is_door && global.run.picks <= 0) {
+        if (keyboard_check(ord("E"))) safe_crack_step(use_target);
+        return;
+    }
+
     if (_is_door && !use_target.locked) {
         if (_press_e) with (use_target) door_open_creak();
     } else {
@@ -244,6 +255,23 @@ function player_use_step() {
     }
 }
 
+/// Run by o_player (player_use_step) in every step E is held next to a safe while there
+/// are no lockpicks left: one more step of listening to the dial. After SAFE_CRACK_TIME
+/// seconds per pin the safe opens like a picked one. Silent; letting go keeps the progress.
+/// Uses the safe's crack_progress and pins.
+function safe_crack_step(_safe) {
+    if (stealth_paused()) return;
+    with (_safe) {
+        crack_progress += 1;
+        if (crack_progress >= safe_crack_full(id)) lock_open(id);
+    }
+}
+
+/// How many steps of holding E crack _safe by ear (SAFE_CRACK_TIME seconds per pin).
+function safe_crack_full(_safe) {
+    return SAFE_CRACK_TIME * _safe.pins * game_get_speed(gamespeed_fps);
+}
+
 /// "3 picks" / "1 pick"
 function picks_string() {
     var _n = global.run.picks;
@@ -252,7 +280,8 @@ function picks_string() {
 }
 
 /// Run by o_player in Draw End (2.5D rooms): the prompt over the door or safe in reach,
-/// e.g. "E Open", "E Pick lock (3 picks)  F Kick" or "No lockpicks - F Kick".
+/// e.g. "E Open", "E Pick lock (3 picks)  F Kick", "No lockpicks - F Kick" or, at a safe with
+/// no picks left, "E Hold: crack by ear (12 s)" with its progress bar.
 function player_draw_use_prompt() {
     if (!instance_exists(use_target) || instance_exists(o_lockpick)) return;
     if (global.busted || global.escaped) return;   // the run is over
@@ -312,12 +341,23 @@ function player_draw_use_prompt() {
             _texts = ["Pick lock (" + picks_string() + ")"];
             _cols = [c_white];
         } else {
-            _keys = [""];
-            _texts = ["No lockpicks"];
-            _cols = [c_ltgray];
+            // No picks left: crack it by ear (see safe_crack_step), with a progress bar under the prompt.
+            _keys = ["E"];
+            _texts = ["Hold: crack by ear (" + string(SAFE_CRACK_TIME * use_target.pins) + " s)"];
+            _cols = [c_white];
+            safe_draw_crack_bar(use_target, _mid_x, _mid_y + 18);
         }
     }
     prompt_draw(_mid_x, _mid_y, _keys, _texts, _cols);
+}
+
+/// Run by player_draw_use_prompt: the "crack by ear" progress bar of _safe, centred on _mid_x,
+/// at _y (room pixels). Nothing is drawn before E has been held.
+function safe_draw_crack_bar(_safe, _mid_x, _y) {
+    if (_safe.crack_progress <= 0) return;
+    var _part = min(1, _safe.crack_progress / safe_crack_full(_safe));
+    draw_box(_mid_x - 24, _y - 3, _mid_x + 24, _y + 3, HUD_DARK, 0.9);
+    draw_box(_mid_x - 23, _y - 2, _mid_x - 23 + 46 * _part, _y + 2, HUD_GOLD, 1);
 }
 
 /// A prompt panel like the "Steal Laptop $900" one: for each entry a key cap (skipped when

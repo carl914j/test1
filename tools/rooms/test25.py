@@ -93,7 +93,8 @@ r.stand('o_npc25', 390, 676, kind='sleeper', facing='down')
 # Two people chatting between the counter and the kitchen table, facing each other.
 # (The strip below the table is hidden behind the bathroom wall's face: people standing
 # there could not be seen, but the burglar can sneak there, shielded by the table.)
-# The left one glances at the doorway every 5 s, the right one down past the table every 7 s.
+# The left one chats 5 s, then glances at the doorway for 2 s (every 7 s); the right one chats
+# 7 s, then glances down past the table for 2 s (every 9 s).
 r.stand('o_npc25', 1086, 372, kind='talker', facing='right', look_every=5, look_dir='left', outfit='house')
 r.stand('o_npc25', 1214, 372, kind='talker', facing='left', look_every=7, look_dir='down', outfit='dress')
 # A guard walking a loop on the right side of the living room (clockwise, feet positions).

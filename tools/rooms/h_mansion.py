@@ -36,10 +36,12 @@ People and security
     kitchen door -> through the kitchen into the utility room (3 s, by the servants' door) ->
     back the same way. The two loops meet in the middle of the spine, right in front of the
     gallery archway: watch both before you go in.
-  * BUTLER and MAID talk at the kitchen table: the butler glances down every 6 s. The maid
-    faces the butler (left) and every 8 s glances right, over her shoulder at the utility-room
-    door: coming in from the servants' door, wait for her to turn back before you cross the
-    kitchen. Below the table is their blind spot.
+  * BUTLER and MAID talk at the kitchen table: the butler chats 6 s, then glances down for 2 s
+    (every 8 s). The maid faces the butler (left), chats 8 s, then glances right for 2 s (every
+    10 s), over her shoulder at the utility-room door: coming in from the servants' door, wait
+    for her to turn back before you cross the kitchen. Right against the table's top edge is
+    their blind spot: stand flush with the table and take the cash from there (a step further
+    up you are in their view over the table's corners). Below the table the butler sees you.
   * SLEEPERS in the master suite (double bed) and the guest room (single bed): sneak.
   * CAMERA 1 sweeps the gallery, CAMERA 2 the grand hall (from the spine wall left of the
     grand arch), CAMERA 3 the spine's east end (master suite and guest room doors).

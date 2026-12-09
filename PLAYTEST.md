@@ -19,7 +19,10 @@ play, and tell us whatever breaks.
   Shift to sneak (half speed, and people fill the eye meter about 3x slower). Darkness makes
   you harder to spot. No combat - being seen is failure.
 - **Doors** - E opens a door (quiet creak). Locked doors (padlock) start the **lockpick** game;
-  F **kicks** a locked door in (very loud, wakes people, hurts your rating).
+  F **kicks** a locked door in (very loud, wakes people, hurts your rating). With no picks, kicking
+  is the only way through a locked door.
+- **Safes** - E starts the lockpick game. In 2.5D houses with no lockpicks left, **hold E** to
+  crack a safe by ear instead (3 s per pin, silent, a gold bar shows progress, kept if you let go).
 - **Security** - sweeping **cameras** (blue cones), **lasers** (red beams, some blink), an
   **alarm** (10 s to reach the exit before the police arrive) and a **fuse box** (hold E for 2 s:
   cameras, lasers and lamps all switch off for good).
@@ -53,7 +56,8 @@ play, and tell us whatever breaks.
 | WASD / arrow keys | walk |
 | Shift (hold) | sneak: half speed, no footstep noise (2.5D rooms) |
 | E or Space | steal the item in reach |
-| E | open a door / pick a lock / pick a safe / use the planning board |
+| E | open a door / pick a lock or safe / use the planning board |
+| E (hold, no picks left) | crack a safe by ear (2.5D houses; 3 s per pin) |
 | E (hold 2 s) | cut the power at a fuse box (the prompt says "Hold") |
 | F | kick a locked door in (loud!) |
 | Lockpick game | E or Space when the moving needle is in the green zone; Q gives up |
@@ -67,9 +71,8 @@ play, and tell us whatever breaks.
 
 ## 3. How to try it quickly
 
-**Normal start:** press Run (F5). The first room is `hideout`. Walk to the cork board on the
-top wall and press E (or simply walk out of the front door at the bottom), then click a gold
-circle on the route map.
+**Normal start:** press Run (F5). The first room is `hideout`. Press E at the cork board on the
+top wall (or walk out of the front door), then click a gold circle on the route map.
 
 **Jump straight into one room** (any house, or the `test25` test house with one of everything):
 
@@ -94,15 +97,15 @@ Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
 
 ### test25 (test house, not on the map)
 - [ ] Sleeper by the sofa: walk near him -> "?" fills; sneak (Shift) -> he stays asleep.
-- [ ] Two talkers in the kitchen glance away on a fixed rhythm (every 5 s / 7 s).
+- [ ] Two talkers in the kitchen chat 5 s / 7 s, then glance away for 2 s (every 7 s / 9 s).
 - [ ] The guard patrols the living room; his cone is blocked by walls and furniture.
 - [ ] Kitchen door opens with E; the bathroom door is locked (3 pins): pick it, or kick it (F)
       and watch everyone react.
 - [ ] Safe in the bathroom (3 pins, Jewels $2500) behind a static laser: go round its end.
 - [ ] Blinking laser across the front doorway (2 s on / 2 s off); camera in the kitchen.
 - [ ] Fuse box outside, right of the front door: hold E 2 s -> camera, lasers and lamps go off.
-- [ ] Touch a laser -> alarm, 10 s countdown; reach the exit in time = escaped but no SILENT badge.
-      The ALARM panel hides the house title banner while it is up (they used to overlap).
+- [ ] Touch a laser -> alarm, 10 s countdown (its panel hides the house title); reach the exit in
+      time = escaped but no SILENT badge.
 
 ### h_cottage (easy, par 75 s) - Mum walks fridge <-> sofa (~17 s per trip), Dad sleeps
 - [ ] Route 1 (fast, lit): enter the front door while Mum is at the fridge, grab the TV from
@@ -120,12 +123,17 @@ Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
       **fuse box** in the kitchen's top-right corner (camera and lamps die) -> dark hall.
 - [ ] Route 3 (west): pick the bedroom lock (3 pins) in a gap of the guard's loop, OR go
       through the bathroom (open doorway at the far west) and its door into the bedroom.
-- [ ] Dining room: stand right **below the table** - a blind spot of both talkers - to take the silver.
+- [ ] Dining room: right **below the table** is a blind spot of both talkers (NOT of the guard) -
+      take the silver from there. The left talker glances down every 7 s, the right one right
+      every 9 s, each for 2 s. The guard checks the spot about every 33 s (walks up the dining
+      doorway and stands by the table for 2 s): go while he is in the west hall or living room.
 - [ ] Living room (TV, camera) is free while the guard is in the hall.
 
 ### h_apartment (medium-hard, par 140 s) - penthouse, guard (~77 s loop), 2 cameras, 2 lasers, sleeper
 - [ ] Entry corridor: two **blinking lasers** with offset rhythm - walk through the lower one the
-      moment it goes off and the upper one is off when you get there.
+      moment it goes off and the upper one is off when you get there. That only works walking up:
+      on the way out, go through the upper beam when it turns off, then **stop between the beams**
+      (or sneak down, going through the upper beam in the last second before it comes back on).
 - [ ] Route 1 (fast, lit): into the hall while the guard is in the living room, cross under
       cameras A and B in their ~1 s gap (every 10 s), **pick the office lock (3 pins)** while
       camera B looks west -> laptop + safe.
@@ -133,22 +141,26 @@ Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
       at the fuse box -> cameras and lasers dead, only the guard is left.
 - [ ] Route 3 (dark side): master bedroom door -> sneak past the sleeper -> balcony door ->
       snowy balcony -> the office's balcony door (no lock, no camera).
-- [ ] Small loot in the bedrooms and bathroom. Exit: front door, down the stairs on the landing.
+- [ ] Small loot in the bedrooms and bathroom. Exit: front door, down the stairs on the landing
+      (mind the corridor lasers on the way down, see above).
 
 ### h_mansion (boss, par 200 s) - 2 guards, butler + maid, 2 sleepers, 3 cameras, laser grid, vault
 - [ ] Route 1 (front, lit): grand hall under camera 2 -> grand arch in a gap of both guards ->
       gallery: weave the 3 lasers **right, left, right**, then left along the top -> **vault
       lock (4 pins)** under camera 1 -> safe (diamonds) + 3 gold items.
+- [ ] No lockpicks left (the cottage branch has no shop): kick the vault door (F, loud), then at
+      the safe the prompt says "E Hold: crack by ear (12 s)" - hold E until the gold bar fills.
 - [ ] Route 2 (servants' door, dark): round the right side in the snow -> utility room ->
       **fuse box** while guard 2 is away (he waits 3 s next to it each loop and hears the click)
       -> all cameras and gallery lasers dead -> kitchen behind the talkers, or the spine -> vault.
-- [ ] Kitchen: the maid glances right every 8 s (towards the utility door); wait for her to
-      turn back. Below the table is their blind spot.
+- [ ] Kitchen: the butler glances down every 8 s, the maid right (towards the utility door) every
+      10 s, each for 2 s. Their blind spot is flush against the table's **top edge** (a step further
+      up they see you over its corners): take the cash from there. Below the table the butler sees you.
 - [ ] Side loot: library, dining hall (guard 1's loop), master suite (lock, 2 pins, sleeper),
       guest room (sleeper, laptop).
 - [ ] Reached via the map: escaping with the Diamonds ends the run with the win screen and can
       set a best time. Escaping without them shows "NO BIG SCORE" (25% kept, no best time).
-- [ ] On the mansion's results panel, R and Esc both count as a win only if the Diamonds were taken.
+      On its results panel, R and Esc also count as a win only if the Diamonds were taken.
 
 ### hideout
 - [ ] E at the planning board opens the panel; 1-3 buy upgrades from the stash; Enter starts a run.
@@ -158,9 +170,8 @@ Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
 
 ## 5. Known limitations - check these first
 
-None of this has ever been compiled or run in GameMaker. It was checked with a GML syntax/name
-checker, a project-file checker, a room renderer and a path-finding check (every item, safe,
-fuse box and exit is reachable; patrol routes do not cross walls). So please check, in order:
+None of this has ever run in GameMaker. It was checked with a GML checker, a project-file checker,
+a room renderer and a path check (everything reachable, patrols clear of walls). Please check:
 
 1. **Does it compile?** Look at the Output window for errors on the first Run. The checker still
    reports 6 known warnings (false alarms in older code); real compile errors are possible.
@@ -205,10 +216,9 @@ tools/
                    h_mansion, hideout, screens (map, shop, den, event)
 ```
 
-The scripts are plain text with no GameMaker resources, so GameMaker ignores the folder. You need
-Python 3 (plus `numpy` and `Pillow` for `reach.py` / `render_room.py`: `pip install numpy pillow`).
-Run everything **from the project folder** (the one with `test1.yyp`), with GameMaker closed
-(or reload the project afterwards):
+GameMaker ignores the folder. You need Python 3 (plus `pip install numpy pillow` for `reach.py` /
+`render_room.py`). Run everything **from the project folder** (the one with `test1.yyp`), with
+GameMaker closed (or reload the project afterwards):
 
 ```
 python3 tools/rooms/h_cottage.py                 # rebuild one room from its script
@@ -224,9 +234,8 @@ taller upwards), `r.stand('o_prop25', x, y, kind='sofa')` places furniture by wh
 `o_camera25`, `o_laser25`, `o_fusebox25`, `o_door25` (`locked=True, pins=3`), `o_safe`, `o_item`
 set up security and loot. Change a number, re-run the script, re-run `reach.py`.
 
-**Important:** re-running a script **overwrites** that room. If you also edit the same room in the
-room editor, your editor changes are lost the next time the script runs. Pick one way per room
-(it is fine to stop using the script and edit a room only in the IDE from then on).
+**Important:** re-running a script **overwrites** that room, so changes made in the room editor are
+lost. Pick one way per room (it is fine to stop using the script and edit it only in the IDE).
 `tutorial` and `level1`-`level3` have no scripts - they are your friend's, edit them in the IDE.
 
 ## 7. Tuning numbers (where the macros are)
@@ -237,17 +246,16 @@ All `#macro` lines sit at the top of their script, each with a comment:
 |---|---|
 | `scr_stealth` | `STEALTH_VIEW_RANGE` 300 (how far people see), `STEALTH_VIEW_HALF` 35 (cone half-angle), `STEALTH_STEP_EVERY` 20, `STEALTH_STEP_RADIUS` 120, `STEALTH_STEP_LOUD` 0.25 (footsteps), `STEALTH_DRAIN` 0.003 (eye meter drain), `STEALTH_SNEAK_SEE` 0.35 (how fast you are spotted while sneaking) |
 | `scr_security` | `ALARM_TIME` 10 s, `CAMERA_VIEW_HALF` 28, `FUSE_HOLD_TIME` 2 s, `FUSE_NOISE_RADIUS` 200, `LASER_WARN_TIME` 0.3 s |
-| `scr_doors` | `DOOR_CREAK_RADIUS` 60, `DOOR_KICK_RADIUS` 400, `DOOR_KICK_LOUD` 1, `LOCK_MISS_RADIUS` 80, `LOCK_MISS_LOUD` 0.35 |
+| `scr_doors` | `DOOR_CREAK_RADIUS` 60, `DOOR_KICK_RADIUS` 400, `DOOR_KICK_LOUD` 1, `LOCK_MISS_RADIUS` 80, `LOCK_MISS_LOUD` 0.35, `SAFE_CRACK_TIME` 3 (seconds per pin to crack a safe by ear with no picks) |
 | `scr_score` | `SCORE_SEEN_MIN` 0.02 (how much being seen counts), `SCORE_SPEEDY_SHARE` 0.5 / `SCORE_QUIET_SHARE` 0.25 (loot share the badges need), results panel timings; `house_par()` = par time per house |
 | `scr_hideout` | `LOCK_ZONE_MAX` 0.33 (widest lockpick green zone with upgrades), `HIDEOUT_REP_PER_LEVEL` 4 (upgrade prices are in `o_hideout`'s Create event) |
 | `scr_style25` | `S25` 2 (pixel size), `S25_WALL_H` 48 (wall height in art pixels), `S25_VIEW_W/H` 960x540 (camera), `S25_NIGHT` (night colour) |
 | `scr_run` | `BOSS_WIN_SHARE` 0.5 (mansion loot needed to win), `run_start()` (lockpicks: 3 + upgrades), `run_fence_cut()` (80% + 5% per upgrade), `map_build()` (which houses appear where) |
 | `o_shop` Create | `FENCE_PRICE` 400 and the other shop prices; event costs are in `o_event`'s Create event |
 
-Per-object settings (a guard's route and waits, a camera's angles and sweep time, a laser's
-on/off times, a door's pins, a safe's value) are instance variables in the room - change them in
-the room script (or in the room editor's Variables / Creation Code if you edit a room by hand).
-Player speed is `move_speed` in `o_player`'s Create event; the 2.5D values are set in
-`style25_player_setup()` in `scr_style25`.
+Per-object settings (a guard's route and waits, a camera's sweep, a laser's on/off times, a door's
+pins, a safe's value) are instance variables in the room: change them in the room script (or the
+room editor's Variables / Creation Code). Player speed is `move_speed` in `o_player`'s Create
+event; the 2.5D values are set in `style25_player_setup()` in `scr_style25`.
 
 Have fun, and good luck staying unseen!

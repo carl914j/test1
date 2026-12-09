@@ -23,10 +23,13 @@ People and security
   * PATROL (guard): a loop through the west half, waits at each corner:
       hall west (2 s) -> hall middle (1 s) -> up into the dining room (2 s) -> across into the
       living room (3 s) -> back down into the hall. About 33 s per loop (at 60 fps). Facing the way he walks.
-  * TALKERS at the dining table, facing each other. The left one glances DOWN (towards the hall
-    doorway) every 5 s, the right one glances RIGHT (towards the kitchen doorway) every 7 s.
-    Right below the table is a blind spot: the table blocks both of them, and the silver is
-    in reach from there.
+  * TALKERS at the dining table, facing each other. The left one chats 5 s, then glances DOWN
+    (towards the hall doorway) for 2 s (every 7 s); the right one chats 7 s, then glances RIGHT
+    (towards the kitchen doorway) for 2 s (every 9 s).
+    Right below the table is a blind spot of the TALKERS only: the table blocks both of them,
+    and the silver is in reach from there. It is NOT safe from the guard: about every 33 s he
+    walks up the dining doorway, facing it, and stands at (1256,400) for 2 s. Take the silver
+    while he is in the west hall or the living room, and be gone before he comes up.
   * SLEEPER on the bed in the master bedroom. Sneak near the nightstands.
   * CAMERA on the hall's top wall next to the dining doorway, sweeping the hall around the
     entry (4 s per turn, 1 s pause). The FUSE BOX in the kitchen's top-right corner kills it

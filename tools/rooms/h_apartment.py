@@ -22,6 +22,10 @@ A HALLWAY SPINE runs across the middle. Par 140 s (house_par in scr_score).
   Entry corridor (the column under "E N"): two BLINKING LASERS across it with an offset rhythm
   (both 2 s on / 2 s off; the upper one is off from 1 s after the lower one goes off, so walk
   through the lower one the moment it goes off and the upper one is off when you get there).
+  That rhythm only works walking UP. On the way out (down) no walking timing passes both
+  beams in one go: go through the upper one when it turns off, then STOP between the beams
+  and wait for the lower one to turn off. Sneaking down in one go also works, but only if you
+  go through the upper beam in the last second before it comes back on.
   The locked CLOSET door (3 pins) is between the two lasers.
 
 People and security
@@ -48,7 +52,8 @@ Routes
      door, along the snowy balcony (dark, nobody looks there) and in through the office's
      balcony door - no lock to pick, no camera on the office door.
   The bedrooms and the bathroom hold small loot; the living room/kitchen is the guard's.
-  Leave through the front door and down the stairs (the exit on the landing).
+  Leave through the front door and down the stairs (the exit on the landing): stop between the
+  two corridor lasers on the way down (see above).
 
     python3 tools/rooms/h_apartment.py
 """
