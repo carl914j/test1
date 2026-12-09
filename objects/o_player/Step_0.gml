@@ -1,5 +1,6 @@
 /// Movement, sneaking, stealing, doors and locks, and reaching the exit.
 if (global.escaped || global.busted) exit;   // the run is over: stand still
+if (results_open()) exit;   // the house is done: stand still while its results are shown (scr_score)
 
 // Sneaking (2.5D rooms only): hold Shift to walk at half speed, without a sound.
 // Checked before the lockpick line, so holding Shift while picking still makes you harder to spot.
@@ -97,10 +98,10 @@ if (target != noone && (keyboard_check_pressed(ord("E")) || keyboard_check_press
     target = noone;
 }
 
-// --- Extraction: the exit leads to the next room, or ends the run on the last one
-// --- Extraction: sell the loot and go back to the map (or finish the run at the boss)
+// --- Extraction: sell the loot, rate the house (results panel), then back to the map or the end
 if (place_meeting(x, y, o_exit)) {
     target = noone;
+    use_target = noone;   // no "E Open" prompt left over while the results panel is up
     heist_complete();
     exit;
 }

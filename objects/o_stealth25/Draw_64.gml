@@ -6,9 +6,8 @@ if (stealth_paused()) exit;
 var _gw = display_get_gui_width();
 var _cx = _gw * 0.5;
 
-// Fade in with the room, like the rest of the HUD
+// Full strength: o_game's Draw GUI End already darkens the whole HUD while the room fades in
 var _a = 1;
-with (o_game) _a = 1 - fade;
 
 // The alarm's red flashing glow, under the panels
 security_draw_alarm_tint();

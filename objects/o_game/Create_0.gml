@@ -11,6 +11,9 @@ if (instance_number(o_game) > 1) {
 if (!variable_global_exists("inventory")) game_reset();
 if (!variable_global_exists("run")) run_start();   // lets you test a house room on its own
 global.escaped = false;   // a room never starts on the end screen
+global.results = undefined;   // ...nor on the results panel of the last house (scr_score)
+global.house = undefined;     // the house rating starts on the first Step (see Step)
+house_pending = house_is_room(room);   // true: start rating this house on the first Step
 
 // Smooth scaling and fonts (see scr_art).
 art_init();

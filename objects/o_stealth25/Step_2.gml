@@ -2,6 +2,7 @@
 /// Full = BUSTED. Also ages the sound rings. Runs after everyone has moved and looked.
 /// Also counts the alarm down (see scr_security).
 /// Uses: global.detect, rings, ring_life, and see_rate of every o_npc25 and o_camera25.
+/// Being seen is also noted for the house's rating (house_note_seen in scr_score).
 
 // Sound rings: keep the ones that are still showing
 var _keep = [];
@@ -20,6 +21,7 @@ with (o_npc25) _gain = max(_gain, see_rate);
 with (o_camera25) _gain = max(_gain, see_rate);
 
 if (_gain > 0) {
+    house_note_seen(_gain);   // the burglar was seen: counts against the GHOST badge (scr_score)
     global.detect = min(1, global.detect + _gain);
 } else {
     global.detect = max(0, global.detect - STEALTH_DRAIN);

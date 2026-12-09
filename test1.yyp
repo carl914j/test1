@@ -26,6 +26,7 @@
   },
   "name":"test1",
   "resources":[
+    {"id":{"name":"scr_score","path":"scripts/scr_score/scr_score.yy",},},
     {"id":{"name":"o_laser_post25","path":"objects/o_laser_post25/o_laser_post25.yy",},},
     {"id":{"name":"o_fusebox25","path":"objects/o_fusebox25/o_fusebox25.yy",},},
     {"id":{"name":"o_laser25","path":"objects/o_laser25/o_laser25.yy",},},

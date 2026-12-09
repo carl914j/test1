@@ -4,7 +4,8 @@
 
 function save_load() {
     // Defaults. Add a new field here when you add a new upgrade.
-    global.save = { stash: 0, rep: 0, up_picks: 0, up_zone: 0, up_cut: 0 };
+    // best_time: the quickest won run in seconds (0 = none yet, see scr_score).
+    global.save = { stash: 0, rep: 0, up_picks: 0, up_zone: 0, up_cut: 0, best_time: 0 };
     if (!file_exists(SAVE_FILE)) return;
     try {
         var _file = file_text_open_read(SAVE_FILE);

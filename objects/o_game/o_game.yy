@@ -2,6 +2,7 @@
   "$GMObject":"",
   "%Name":"o_game",
   "eventList":[
+    {"$GMEvent":"v1","%Name":"Draw_75","collisionObjectId":null,"eventNum":75,"eventType":8,"isDnD":false,"name":"Draw_75","resourceType":"GMEvent","resourceVersion":"2.0",},
     {"$GMEvent":"v1","%Name":"Create_0","collisionObjectId":null,"eventNum":0,"eventType":0,"isDnD":false,"name":"Create_0","resourceType":"GMEvent","resourceVersion":"2.0",},
     {"$GMEvent":"v1","%Name":"Step_0","collisionObjectId":null,"eventNum":0,"eventType":3,"isDnD":false,"name":"Step_0","resourceType":"GMEvent","resourceVersion":"2.0",},
     {"$GMEvent":"v1","%Name":"Draw_64","collisionObjectId":null,"eventNum":64,"eventType":8,"isDnD":false,"name":"Draw_64","resourceType":"GMEvent","resourceVersion":"2.0",},

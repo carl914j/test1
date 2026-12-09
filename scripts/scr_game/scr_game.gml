@@ -14,9 +14,11 @@ function game_reset() {
     global.alarm = false;      // true while the alarm rings (scr_security)
     global.alarm_timer = 0;    // seconds left before the police arrive
     global.run_alarm = false;  // did the alarm go off in this house?
+    global.house = undefined;    // the house being rated (scr_score)
+    global.results = undefined;  // the results panel of a finished house (scr_score)
 }
 
-/// Frames -> "m:ss"
+/// Frames -> "m:ss" (the speedrun timer uses score_time_text in scr_score: "m:ss.hh")
 function format_time(_frames) {
     var _total = floor(_frames / game_get_speed(gamespeed_fps));
     var _min = _total div 60;

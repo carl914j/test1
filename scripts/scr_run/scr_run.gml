@@ -12,16 +12,33 @@ function run_start() {
         heists: 0,
         node: 0,                 // where you are on the map
         over: false,
+        rep_gain: 0,             // reputation earned by the houses' ranks (scr_score), paid at run_end
+        houses: 0,               // houses robbed (rated) in this run
+        new_best: false,         // true once a won run beat the best time (scr_score)
     };
     map_build();
 }
 
 /// Called by o_player when it reaches the exit of a house.
+/// Sells the loot. In a house, the house is rated (scr_score) and the results panel opens:
+/// o_game leaves the house (heist_leave) when the player presses a key.
 function heist_complete() {
+    if (results_open()) return;   // already finished: the results panel is up
     var _gain = global.loot_value - global.run.banked;
     global.run.banked = global.loot_value;
-    global.run.cash += round(_gain * global.run.cut);
+    var _cash = round(_gain * global.run.cut);
+    global.run.cash += _cash;
     global.run.heists += 1;
+    if (house_is_room(room)) {
+        global.results = house_rate(_cash);   // bonus cash and reputation are added here
+        return;
+    }
+    heist_leave();
+}
+
+/// Leaves a finished house: back to the map, or the end screen after the boss house.
+/// Run by heist_complete, or by results_step (scr_score) when the results panel is closed.
+function heist_leave() {
     if (global.map[global.run.node].kind == "boss") {
         run_end(true);
         global.escaped = true;   // shows the existing end screen; R then goes back to the hideout
@@ -31,12 +48,15 @@ function heist_complete() {
 }
 
 /// Ends the run and moves part of the cash into the permanent stash.
+/// The reputation the houses' ranks earned is kept even when you are caught or give up.
+/// A won run (the boss house escaped) can set a new best time (scr_score).
 function run_end(_won) {
     if (global.run.over) return;
     global.run.over = true;
     var _keep = _won ? 1 : 0.25;         // giving up keeps a quarter
     global.save.stash += round(global.run.cash * _keep);
-    global.save.rep += global.run.heists;
+    global.save.rep += global.run.rep_gain;
+    if (_won) score_check_best();
     save_write();
 }
 

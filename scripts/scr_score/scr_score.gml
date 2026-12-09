@@ -1,0 +1,445 @@
+/// scr_score - the speedrun timer, the rating of each house, reputation and the results panel.
+///
+/// How it works:
+///   - SPEEDRUN TIMER: global.time_frames (see game_reset in scr_game) counts game frames while
+///     the run is going: not in the hideout, not on the results panel, not once you are BUSTED
+///     or have escaped. Counting frames (not real time) means a slow computer does not change
+///     your time. It is shown as m:ss.hh (hundredths). The best time of a WON run (the boss
+///     house escaped) is kept in global.save.best_time, in seconds (0 = no best time yet).
+///   - EACH HOUSE: when a house starts, house_start() fills global.house with what we track:
+///       start_time  - global.time_frames when the house started
+///       seen        - did any person or camera ever see the burglar? (see house_note_seen)
+///       seen_amount - how much eye meter they added in total (a tiny glimpse does not count)
+///       alarm       - did the alarm go off? (copied from global.run_alarm at the end)
+///       kicks       - doors kicked in (copied from global.run_kicks at the end)
+///       wakes       - sleepers woken up (see house_note_wake)
+///       loot_start  - global.loot_value when the house started
+///       loot_taken  - what was stolen in this house (worked out at the end)
+///       loot_total  - the value of every item and safe in the house at the start
+///       par         - the target time in seconds (house_par)
+///   - RATING: reaching the exit (heist_complete in scr_run) gives up to 4 badges:
+///       GHOST  - never seen, no alarm, no kicks, nobody woken up
+///       SILENT - no alarm and no kicks
+///       CLEAN  - everything in the house stolen
+///       SPEEDY - out within the par time
+///     4 badges = rank S, 3 = A, 2 = B, 1 = C, 0 = D. The rank gives reputation (S 5, A 3,
+///     B 2, C 1, D 0), paid into global.save.rep when the run ends, and bonus cash
+///     (S +20%, A +10% of what the house's loot sold for).
+///   - RESULTS PANEL: global.results holds the rating while the panel is up. o_game draws it
+///     (Draw GUI End) and waits for E / Space / Enter. While it is up the burglar stands still,
+///     the timer stops and nobody can catch you (stealth_paused in scr_stealth).
+
+#macro SCORE_SEEN_MIN    0.02   // eye meter added in total before "seen" counts (a few frames of being seen)
+#macro RESULTS_POP_FIRST 30     // frames before the first badge pops in
+#macro RESULTS_POP_EVERY 18     // frames between two badges popping in
+#macro RESULTS_MIN_WAIT  20     // frames before a key press counts (the key that was down at the exit)
+#macro SCORE_S_COLOUR    make_color_rgb(255, 214, 74)
+#macro SCORE_A_COLOUR    make_color_rgb(46, 204, 113)
+#macro SCORE_B_COLOUR    make_color_rgb(90, 200, 255)
+#macro SCORE_C_COLOUR    make_color_rgb(230, 230, 230)
+#macro SCORE_D_COLOUR    make_color_rgb(150, 150, 160)
+#macro SCORE_RED         make_color_rgb(235, 64, 52)
+
+
+// ============================================================== the speedrun timer
+
+/// Seconds -> "m:ss.hh" (minutes, seconds, hundredths). With _hundredths false: "m:ss".
+function score_time_text(_seconds, _hundredths = true) {
+    // Whole hundredths. The tiny extra stops 1.0 from showing as 0.99 (rounding errors).
+    var _hund = floor(max(0, _seconds) * 100 + 0.001);
+    var _min = _hund div 6000;
+    var _sec = (_hund div 100) mod 60;
+    var _text = string(_min) + ":";
+    if (_sec < 10) _text += "0";
+    _text += string(_sec);
+    if (_hundredths) {
+        var _hh = _hund mod 100;
+        _text += ".";
+        if (_hh < 10) _text += "0";
+        _text += string(_hh);
+    }
+    return _text;
+}
+
+/// The run's time so far, in seconds.
+function score_run_seconds() {
+    return global.time_frames / game_get_speed(gamespeed_fps);
+}
+
+/// Should the run timer count this frame? Run by o_game in its Step event.
+/// Not in the hideout, not while the results panel is up, and not once the run is over.
+function score_timer_running() {
+    if (room == hideout) return false;
+    if (global.escaped || global.busted) return false;
+    if (results_open()) return false;
+    if (global.run.over) return false;
+    return true;
+}
+
+/// Run by o_game in Draw GUI End: the timer in the top right corner, and the best time
+/// under it. Drawn last, so it stays on top on every screen (also on the route map).
+function score_draw_timer() {
+    if (room == hideout) return;
+    if (global.escaped || global.busted) return;   // the end screens show the time themselves
+    var _gw = display_get_gui_width();
+
+    draw_set_valign(fa_middle);
+    draw_panel(_gw - 330, 28, _gw - 24, 84, 18, HUD_DARK, 0.82);
+    draw_set_halign(fa_left);
+    ui_text(_gw - 306, 57, "TIME", 22, c_white, 0.6);
+    draw_set_halign(fa_right);
+    var _col = c_white;
+    if (!score_timer_running()) _col = HUD_GOLD;   // stopped (results panel): shown in gold
+    ui_text(_gw - 48, 57, score_time_text(score_run_seconds()), 30, _col, 1);
+
+    // Best full run so far (only once there is one)
+    if (global.save.best_time > 0) {
+        draw_panel(_gw - 330, 92, _gw - 24, 130, 14, HUD_DARK, 0.7);
+        draw_set_halign(fa_left);
+        ui_text(_gw - 306, 112, "BEST", 18, c_white, 0.6);
+        draw_set_halign(fa_right);
+        ui_text(_gw - 48, 112, score_time_text(global.save.best_time), 22, HUD_GOLD, 0.9);
+    }
+
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+}
+
+/// Run by run_end when the boss house was escaped: a new best time is saved.
+/// Sets global.run.new_best so the end screen can say "NEW BEST!".
+function score_check_best() {
+    var _time = score_run_seconds();
+    if (global.save.best_time <= 0 || _time < global.save.best_time) {
+        global.save.best_time = _time;
+        global.run.new_best = true;
+    }
+}
+
+
+// ============================================================== each house
+
+/// Is _room a house (somewhere you rob and get a rating)? The hideout, the route map,
+/// the shop, the dice den and the event room are not.
+function house_is_room(_room) {
+    if (_room == hideout) return false;
+    if (_room == map) return false;
+    if (_room == shop) return false;
+    if (_room == den) return false;
+    if (_room == event) return false;
+    return true;
+}
+
+/// The par time of a house, in seconds: beat it for the SPEEDY badge.
+/// Add a line here when you make a new house.
+function house_par(_room) {
+    switch (_room) {
+        case test25:   return 90;
+        case tutorial: return 60;
+        case level1:   return 60;
+        case level2:   return 60;
+        case level3:   return 60;
+    }
+    return 60;   // any other house
+}
+
+/// Run by o_game on the first Step of a house (by then every item and safe in the room exists).
+/// Starts tracking the house in global.house (see the top of this file).
+function house_start() {
+    // Everything there is to steal: the loose items, and what is locked in the safes.
+    var _total = 0;
+    with (o_item) _total += item_value;
+    with (o_safe) _total += item_value;
+
+    // Kicks and the alarm are counted per house (o_world25 also resets them in 2.5D rooms).
+    global.run_kicks = 0;
+    global.run_alarm = false;
+
+    global.house = {
+        start_time: global.time_frames,
+        seen: false,
+        seen_amount: 0,
+        alarm: false,
+        kicks: 0,
+        wakes: 0,
+        loot_start: global.loot_value,
+        loot_taken: 0,
+        loot_total: _total,
+        par: house_par(room),
+    };
+}
+
+/// Is a house being tracked right now?
+function house_active() {
+    return variable_global_exists("house") && is_struct(global.house);
+}
+
+/// Run by o_stealth25 every End Step while a person or a camera sees the burglar:
+/// _amount is how much they added to the eye meter this step.
+function house_note_seen(_amount) {
+    if (!house_active()) return;
+    global.house.seen_amount += _amount;
+    if (global.house.seen_amount >= SCORE_SEEN_MIN) global.house.seen = true;
+}
+
+/// Run by a sleeper (stealth_sleeper_step) when it starts to get up.
+function house_note_wake() {
+    if (!house_active()) return;
+    global.house.wakes += 1;
+}
+
+/// A badge for the results panel: its name, whether you got it, and a one-line reason.
+function house_badge(_name, _got, _why) {
+    return { name: _name, got: _got, why: _why };
+}
+
+/// Run by heist_complete: rates the house that was just finished.
+/// _cash is what the house's loot sold for (the bonus is a share of it).
+/// Pays the bonus cash and adds the reputation to global.run, and returns the results
+/// for the panel (stored in global.results by heist_complete).
+function house_rate(_cash) {
+    if (!house_active()) house_start();   // should not happen, but never crash
+    var _h = global.house;
+    _h.alarm = global.run_alarm;
+    _h.kicks = global.run_kicks;
+    _h.loot_taken = global.loot_value - _h.loot_start;
+    var _time = (global.time_frames - _h.start_time) / game_get_speed(gamespeed_fps);
+
+    // Walked in and straight out again without stealing anything? Then no badges at all:
+    // a rank is a reward for a real robbery, not for opening the door and leaving.
+    var _empty = (_h.loot_taken <= 0 && _h.loot_total > 0);
+
+    // --- GHOST: nobody saw or heard you
+    var _ghost_why = "Nobody saw or heard you";
+    if (_h.wakes > 0) _ghost_why = "You woke someone up";
+    if (_h.kicks > 0) _ghost_why = "You kicked a door in";
+    if (_h.alarm) _ghost_why = "The alarm went off";
+    if (_h.seen) _ghost_why = "Someone saw you";
+    var _ghost = !_h.seen && !_h.alarm && _h.kicks == 0 && _h.wakes == 0;
+
+    // --- SILENT: no alarm, no kicks
+    var _silent_why = "No alarm, no doors kicked in";
+    if (_h.kicks == 1) _silent_why = "You kicked a door in";
+    if (_h.kicks > 1) _silent_why = "You kicked " + string(_h.kicks) + " doors in";
+    if (_h.alarm) _silent_why = "The alarm went off";
+    var _silent = !_h.alarm && _h.kicks == 0;
+
+    // --- CLEAN: everything stolen
+    var _clean = (_h.loot_taken >= _h.loot_total);
+    var _clean_why = "You took every last thing";
+    if (!_clean) _clean_why = "You left " + money_string(_h.loot_total - _h.loot_taken) + " behind";
+
+    // --- SPEEDY: out within the par time
+    var _speedy = (_time <= _h.par);
+    var _speedy_why = "Out within par " + score_time_text(_h.par, false);
+    if (!_speedy) _speedy_why = "Slower than par " + score_time_text(_h.par, false);
+
+    // Left empty-handed: every badge is lost (rank D, no reputation, no bonus)
+    if (_empty) {
+        _ghost = false;
+        _silent = false;
+        _clean = false;
+        _speedy = false;
+        _ghost_why = "You left empty-handed";
+        _silent_why = "You left empty-handed";
+        _clean_why = "You left empty-handed";
+        _speedy_why = "You left empty-handed";
+    }
+
+    var _badges = [
+        house_badge("GHOST", _ghost, _ghost_why),
+        house_badge("SILENT", _silent, _silent_why),
+        house_badge("CLEAN", _clean, _clean_why),
+        house_badge("SPEEDY", _speedy, _speedy_why),
+    ];
+
+    // --- Rank: one letter per number of badges, and what it pays
+    var _count = 0;
+    for (var _i = 0; _i < array_length(_badges); _i++) {
+        if (_badges[_i].got) _count += 1;
+    }
+    var _ranks = ["D", "C", "B", "A", "S"];
+    var _reps = [0, 1, 2, 3, 5];
+    var _bonus_share = [0, 0, 0, 0.1, 0.2];
+    var _rep = _reps[_count];
+    var _bonus = round(_cash * _bonus_share[_count]);
+
+    global.run.cash += _bonus;
+    global.run.rep_gain += _rep;
+    // Only count the house as robbed when something was actually stolen
+    if (_h.loot_taken > 0) global.run.houses += 1;
+
+    return {
+        time: _time,
+        par: _h.par,
+        loot_taken: _h.loot_taken,
+        loot_total: _h.loot_total,
+        badges: _badges,
+        rank: _ranks[_count],
+        rep: _rep,
+        bonus: _bonus,
+        t: 0,          // frames since the panel opened (for the badges popping in)
+        done: false,   // true once the player pressed a key to leave
+    };
+}
+
+
+// ============================================================== the results panel
+
+/// Is the results panel up (or has it just been closed, while we leave the house)?
+function results_open() {
+    return variable_global_exists("results") && is_struct(global.results);
+}
+
+/// The frame (of the panel's own clock) at which badge _i pops in. The rank letter is _i = 4.
+function results_pop_time(_i) {
+    return RESULTS_POP_FIRST + _i * RESULTS_POP_EVERY;
+}
+
+/// Run by o_game every Step: the panel's clock, and E / Space / Enter.
+/// The first press shows everything at once; the next one leaves the house.
+function results_step() {
+    if (!results_open()) return;
+    var _r = global.results;
+    if (_r.done) return;
+    _r.t += 1;
+    if (_r.t < RESULTS_MIN_WAIT) return;
+    var _pressed = keyboard_check_pressed(ord("E")) || keyboard_check_pressed(vk_space) || keyboard_check_pressed(vk_enter);
+    if (!_pressed) return;
+    var _all_shown = results_pop_time(4) + 10;
+    if (_r.t < _all_shown) {
+        _r.t = _all_shown;   // skip the animation
+        return;
+    }
+    // Leave: the panel stays "open" (done) until the next room, so the burglar, who is still
+    // standing in the exit, cannot finish the house a second time this frame.
+    _r.done = true;
+    heist_leave();
+}
+
+/// How big something that pops in at frame _start is drawn: 0 before, a bounce, then 1.
+function results_pop_scale(_t, _start) {
+    if (_t < _start) return 0;
+    var _k = (_t - _start) / 10;
+    if (_k >= 1) return 1;
+    return 1 + 0.4 * sin(_k * pi);
+}
+
+/// A green tick or a red cross in a round badge, at (_x, _y), _scale 0..1.4.
+function results_draw_mark(_x, _y, _got, _scale) {
+    var _r = 22 * _scale;
+    var _col = _got ? HUD_GREEN : SCORE_RED;
+    draw_set_colour(_col);
+    draw_circle(_x, _y, _r, false);
+    draw_set_colour(c_white);
+    var _w = 5 * _scale;
+    if (_got) {
+        draw_line_width(_x - 10 * _scale, _y + 1 * _scale, _x - 3 * _scale, _y + 8 * _scale, _w);
+        draw_line_width(_x - 3 * _scale, _y + 8 * _scale, _x + 11 * _scale, _y - 8 * _scale, _w);
+    } else {
+        draw_line_width(_x - 8 * _scale, _y - 8 * _scale, _x + 8 * _scale, _y + 8 * _scale, _w);
+        draw_line_width(_x - 8 * _scale, _y + 8 * _scale, _x + 8 * _scale, _y - 8 * _scale, _w);
+    }
+    draw_set_colour(c_white);
+}
+
+/// The colour of a rank letter.
+function results_rank_colour(_rank) {
+    switch (_rank) {
+        case "S": return SCORE_S_COLOUR;
+        case "A": return SCORE_A_COLOUR;
+        case "B": return SCORE_B_COLOUR;
+        case "C": return SCORE_C_COLOUR;
+    }
+    return SCORE_D_COLOUR;
+}
+
+/// Run by o_game in Draw GUI End: the results panel of the house that was just finished.
+/// Time vs par, loot taken vs total, the four badges popping in one by one, then the big
+/// rank letter with the reputation and bonus cash it pays.
+function results_draw() {
+    if (!results_open()) return;
+    var _r = global.results;
+    if (_r.done) return;
+    if (global.escaped || global.busted) return;
+
+    var _gw = display_get_gui_width();
+    var _gh = display_get_gui_height();
+    draw_box(0, 0, _gw, _gh, c_black, 0.6);
+
+    var _px1 = _gw * 0.5 - 520;
+    var _px2 = _gw * 0.5 + 520;
+    var _py1 = _gh * 0.5 - 380;
+    var _py2 = _gh * 0.5 + 380;
+    draw_panel(_px1, _py1, _px2, _py2, 28, HUD_DARK, 0.96);
+
+    draw_set_valign(fa_middle);
+    draw_set_halign(fa_center);
+    ui_text_shadow(_gw * 0.5, _py1 + 70, "HOUSE CLEARED", 64, HUD_GREEN, 1);
+
+    // --- Time and loot (left column)
+    var _lx = _px1 + 60;
+    var _vx = _px1 + 620;   // right edge of the values
+    var _time_col = (_r.time <= _r.par) ? HUD_GREEN : c_white;
+    draw_set_halign(fa_left);
+    ui_text(_lx, _py1 + 160, "TIME", 28, c_white, 0.7);
+    ui_text(_lx, _py1 + 210, "LOOT", 28, c_white, 0.7);
+    draw_set_halign(fa_right);
+    ui_text(_vx, _py1 + 160, score_time_text(_r.time) + "   par " + score_time_text(_r.par, false), 30, _time_col, 1);
+    ui_text(_vx, _py1 + 210, money_string(_r.loot_taken) + " / " + money_string(_r.loot_total), 30, HUD_GOLD, 1);
+    draw_box(_lx, _py1 + 250, _vx, _py1 + 252, c_white, 0.2);
+
+    // --- The four badges, popping in one by one
+    for (var _i = 0; _i < array_length(_r.badges); _i++) {
+        var _badge = _r.badges[_i];
+        var _scale = results_pop_scale(_r.t, results_pop_time(_i));
+        if (_scale <= 0) continue;
+        var _by = _py1 + 310 + _i * 92;
+        results_draw_mark(_lx + 24, _by, _badge.got, _scale);
+        draw_set_halign(fa_left);
+        var _name_col = _badge.got ? c_white : make_color_rgb(150, 150, 160);
+        ui_text(_lx + 66, _by - 14, _badge.name, 32 * min(1.15, _scale), _name_col, 1);
+        ui_text(_lx + 66, _by + 20, _badge.why, 22, c_white, 0.65);
+    }
+
+    // --- The rank letter, with what it pays (right column)
+    var _rx = _px2 - 210;
+    var _rank_scale = results_pop_scale(_r.t, results_pop_time(4));
+    if (_rank_scale > 0) {
+        draw_set_halign(fa_center);
+        ui_text(_rx, _py1 + 170, "RANK", 30, c_white, 0.7);
+        ui_text_shadow(_rx, _py1 + 340, _r.rank, 230 * _rank_scale, results_rank_colour(_r.rank), 1);
+        ui_text(_rx, _py1 + 500, "+" + string(_r.rep) + " REP", 36, c_white, 1);
+        var _bonus_text = "No bonus";
+        if (_r.bonus > 0) _bonus_text = "Bonus +" + money_string(_r.bonus);
+        ui_text(_rx, _py1 + 550, _bonus_text, 30, HUD_GOLD, (_r.bonus > 0) ? 1 : 0.5);
+    }
+
+    // --- How to go on (once everything is shown)
+    if (_r.t >= results_pop_time(4) + 10) {
+        draw_set_halign(fa_center);
+        ui_text(_gw * 0.5, _py2 - 50, "Press E, Space or Enter to continue", 26, c_white, 0.6 + 0.3 * sin(current_time / 350));
+    }
+
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+    draw_set_colour(c_white);
+    draw_set_alpha(1);
+}
+
+
+// ============================================================== end screens
+
+/// Run by o_game's end screens (escaped and BUSTED): the run's time and the best time, the
+/// reputation earned and the houses robbed, and "NEW BEST!" when a won run beat the best time.
+/// Lines are centred on _x; the first one is at _y.
+function end_screen_stats(_x, _y) {
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_middle);
+    var _best = "Best  --";
+    if (global.save.best_time > 0) _best = "Best  " + score_time_text(global.save.best_time);
+    ui_text(_x, _y, "Time  " + score_time_text(score_run_seconds()) + "      " + _best, 28, c_white, 0.85);
+    ui_text(_x, _y + 44, "Reputation  +" + string(global.run.rep_gain) + "      Houses robbed  " + string(global.run.houses), 26, c_white, 0.75);
+    if (global.run.new_best) {
+        ui_text_shadow(_x, _y + 92, "NEW BEST!", 40 + 4 * sin(current_time / 150), HUD_GOLD, 1);
+    }
+}

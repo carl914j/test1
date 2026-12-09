@@ -28,10 +28,12 @@
 
 // ============================================================== basics
 
-/// True when nothing stealthy should happen: no burglar in the room, or the run is over.
+/// True when nothing stealthy should happen: no burglar in the room, the run is over, or the
+/// house is finished and its results panel is up (scr_score): nobody can catch you then.
 function stealth_paused() {
     if (!instance_exists(o_player)) return true;
     if (!variable_global_exists("busted")) return true;
+    if (results_open()) return true;
     return global.busted || global.escaped;
 }
 
@@ -229,6 +231,7 @@ function stealth_cone_draw(_x, _y, _dir, _col, _alpha, _range = STEALTH_VIEW_RAN
 /// R then goes back to the hideout.
 function stealth_bust(_reason) {
     if (global.busted || global.escaped) return;
+    if (results_open()) return;   // the house is finished: too late to catch you
     // Already standing in the exit this step: the burglar got away just in time.
     var _leaving = false;
     with (o_player) {
@@ -257,6 +260,7 @@ function stealth_sleeper_step() {
     switch (state) {
         case "sleep":
             if (heard >= 1) {
+                house_note_wake();   // someone woken up: no GHOST badge for this house (scr_score)
                 state = "wake";
                 state_t = round(0.5 * _fps);   // half a second to get up
                 look_x = heard_x;

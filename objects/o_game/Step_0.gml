@@ -1,5 +1,17 @@
-/// Run timer, HUD animation and global keys.
-if (!global.escaped && !global.busted && room != hideout) global.time_frames += 1;
+/// Run timer, the house rating and results panel, HUD animation and global keys.
+/// Uses: house_pending, shown_loot, last_loot, pop, fade, banner_t (see scr_score for the rating).
+
+// A house starts being rated on its first Step: by then every item and safe in the room exists.
+if (house_pending) {
+    house_pending = false;
+    house_start();
+}
+
+// The speedrun timer counts frames while the run is going (scr_score).
+if (score_timer_running()) global.time_frames += 1;
+
+// The results panel after a house: its animation, and E / Space / Enter to go on.
+results_step();
 
 // The loot counter rolls up to the new total and "pops" when something is stolen.
 if (global.loot_value != last_loot) {
@@ -12,13 +24,13 @@ pop = max(0, pop - 0.08);
 fade = max(0, fade - 0.06);
 banner_t = max(0, banner_t - 1);
 
-// R: start the whole heist again from the first level
+// R: give up and start a brand new run from the first room (new map, timer at zero)
 if (keyboard_check_pressed(ord("R"))) {
     // The player must not act again this frame (stand on the exit, steal something)
     // after the run has been reset. The new room creates a fresh one.
     with (o_player) instance_destroy();
 	run_end(false);   // giving up mid-run still banks a quarter of the cash (does nothing if the run is over)
-    game_reset();
+    run_start();      // fresh run: empty bag, timer at zero, new map, rep counted from 0 (scr_run)
     if (room == room_first) {
         room_restart();
     } else {
