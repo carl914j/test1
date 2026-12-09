@@ -28,9 +28,10 @@
 
 // ============================================================== basics
 
-/// True when nothing stealthy should happen: no burglar in the room, the run is over, or the
-/// house is finished and its results panel is up (scr_score): nobody can catch you then.
+/// True when nothing stealthy should happen: in the hideout, no burglar in the room, the run is
+/// over, or the house is finished and its results panel is up (scr_score): nobody can catch you then.
 function stealth_paused() {
+    if (room == hideout) return true;   // home: nobody to catch you, no eye meter (scr_hideout)
     if (!instance_exists(o_player)) return true;
     if (!variable_global_exists("busted")) return true;
     if (results_open()) return true;
@@ -90,14 +91,16 @@ function stealth_noise(_x, _y, _radius, _loudness, _through_walls = false, _igno
 }
 
 /// Run by o_player every step in a 2.5D room: walking makes a footstep sound every
-/// STEALTH_STEP_EVERY frames, sneaking (Shift) makes none.
+/// STEALTH_STEP_EVERY frames, sneaking (Shift) makes none. Each footstep also kicks up a
+/// little dust puff (style25_dust_add). In the hideout footsteps make no sound (nobody to hear).
 function stealth_footsteps() {
     var _moved = (x != xprevious || y != yprevious);
     if (!_moved || sneaking) return;
     step_noise_t += 1;
     if (step_noise_t >= STEALTH_STEP_EVERY) {
         step_noise_t = 0;
-        stealth_noise(box_cx(), box_cy(), STEALTH_STEP_RADIUS, STEALTH_STEP_LOUD);
+        style25_dust_add();
+        if (room != hideout) stealth_noise(box_cx(), box_cy(), STEALTH_STEP_RADIUS, STEALTH_STEP_LOUD);
     }
 }
 
@@ -409,7 +412,8 @@ function stealth_npc_draw_marks() {
     }
 
     if (seeing) {
-        ui_text_shadow(_cx, _head - 4, "!", 22, STEALTH_RED, 1);
+        // Pops in big the moment they spot the burglar (seen_pop, see o_npc25 Step), then settles.
+        ui_text_shadow(_cx, _head - 4 - 6 * seen_pop, "!", 22 * (1 + 0.8 * seen_pop), STEALTH_RED, 1);
     } else if (kind == "sleeper" && state == "wake") {
         ui_text_shadow(_cx, _head - 4, "!?", 18, STEALTH_ORANGE, 1);
     } else if (stealth_npc_eyes_open() && (alert_t > 0 || kind == "sleeper")) {

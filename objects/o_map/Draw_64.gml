@@ -22,6 +22,8 @@ for (var _i = 0; _i < array_length(global.map); _i++) {
     draw_set_colour(_col);
     draw_circle(_node.x, _node.y, (_i == hover) ? 50 : 42, false);
     ui_text(_node.x, _node.y, map_label(_node.kind), 20, HUD_DARK, 1);
+    // Houses show their name under the circle ("The Cottage", see house_title in scr_score)
+    if (_node.room != noone) ui_text(_node.x, _node.y + 70, house_title(_node.room), 22, c_white, 0.75);
 }
 
 draw_set_halign(fa_left);

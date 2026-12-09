@@ -26,6 +26,10 @@
   },
   "name":"test1",
   "resources":[
+    {"id":{"name":"o_stash25","path":"objects/o_stash25/o_stash25.yy",},},
+    {"id":{"name":"o_board25","path":"objects/o_board25/o_board25.yy",},},
+    {"id":{"name":"scr_hideout","path":"scripts/scr_hideout/scr_hideout.yy",},},
+    {"id":{"name":"scr_loot25","path":"scripts/scr_loot25/scr_loot25.yy",},},
     {"id":{"name":"h_mansion","path":"rooms/h_mansion/h_mansion.yy",},},
     {"id":{"name":"h_apartment","path":"rooms/h_apartment/h_apartment.yy",},},
     {"id":{"name":"h_townhouse","path":"rooms/h_townhouse/h_townhouse.yy",},},

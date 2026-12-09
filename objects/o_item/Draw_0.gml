@@ -1,4 +1,11 @@
 /// Loot icon with a pulsing glow so it stands out. It lights up when it is in reach.
+/// 2.5D rooms draw a small piece of pixel art standing on its spot instead (scr_loot25),
+/// and its glint in Draw End, after the night lighting.
+if (style25_active()) {
+    loot25_draw();
+    exit;
+}
+
 var _cx = box_cx();
 var _cy = box_cy();
 var _size = max(abs(sprite_width), abs(sprite_height)) * 1.6;   // 32 for a 20x20 item

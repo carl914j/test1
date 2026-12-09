@@ -470,7 +470,7 @@ function style25_hash(_x, _y) {
 }
 
 /// Builds the sprites this look makes from code: the burglar, the soft light, snow,
-/// the outside wall, a snowflake, the people living in the houses and the beds. Runs once per game, from o_world25's Draw Begin
+/// the outside wall, a snowflake, the people living in the houses, the beds and some loot. Runs once per game, from o_world25's Draw Begin
 /// (sprites can only be painted while drawing).
 function style25_assets() {
     if (variable_global_exists("s25_ready") && global.s25_ready) return;
@@ -602,6 +602,9 @@ function style25_assets() {
     surface_reset_target();
     global.s25_made = sprite_create_from_surface(_surf, 0, 0, 72, 46, false, false, 0, 0);
     surface_free(_surf);
+
+    // --- Loot that is not on the art sheets (cash, gold, a laptop ...): global.s25_loot (scr_loot25).
+    loot25_paint();
 }
 
 
@@ -896,6 +899,42 @@ function style25_draw_player() {
 
     draw_sprite_ext(spr_shadow, 0, _cx, _by - 2, 24 / 64, 9 / 64, 0, c_white, 0.45);
     draw_sprite_ext(global.s25_burglar, _frame, _cx, _by, _flip * S25, S25, 0, c_white, 1);
+}
+
+/// Run by o_player (stealth_footsteps) on every footstep while walking (not sneaking):
+/// a little puff of dust at the burglar's feet. Uses: dust.
+function style25_dust_add() {
+    array_push(dust, { x: box_cx() + random_range(-3, 3), y: box_y2() - 2, t: 0 });
+}
+
+/// Run by o_player at the start of its Step event (2.5D rooms): the puffs age and the old
+/// ones are dropped. Uses: dust.
+function style25_dust_step() {
+    var _keep = [];
+    for (var _i = 0; _i < array_length(dust); _i++) {
+        var _puff = dust[_i];
+        _puff.t += 1;
+        if (_puff.t < 18) array_push(_keep, _puff);
+    }
+    dust = _keep;
+}
+
+/// Run by o_player in its Draw event (2.5D rooms), before the burglar: each puff is three
+/// small pale squares that drift apart, rise a little and fade. Uses: dust.
+function style25_dust_draw() {
+    var _col = make_color_rgb(206, 200, 188);
+    for (var _i = 0; _i < array_length(dust); _i++) {
+        var _puff = dust[_i];
+        var _k = _puff.t / 18;           // 0 -> 1 over its life
+        var _a = 0.45 * (1 - _k);
+        var _spread = round(1 + 3 * _k) * S25;   // whole art pixels, so the puff stays crisp
+        var _rise = round(1.5 * _k) * S25;
+        var _px = round(_puff.x / S25) * S25;
+        var _py = round(_puff.y / S25) * S25;
+        draw_box(_px - _spread - S25, _py - _rise - S25, _px - _spread, _py - _rise, _col, _a);
+        draw_box(_px + _spread, _py - _rise - S25, _px + _spread + S25, _py - _rise, _col, _a);
+        draw_box(_px - S25, _py - 2 * _rise - S25, _px, _py - 2 * _rise, _col, _a * 0.8);
+    }
 }
 
 /// Light colours by name.

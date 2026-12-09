@@ -1,6 +1,8 @@
 /// Movement, sneaking, stealing, doors and locks, and reaching the exit.
+if (style25_active()) style25_dust_step();   // the dust puffs of earlier footsteps fade (scr_style25)
 if (global.escaped || global.busted) exit;   // the run is over: stand still
 if (results_open()) exit;   // the house is done: stand still while its results are shown (scr_score)
+if (hideout_menu_is_open()) exit;   // the hideout's planning panel is up (scr_hideout)
 
 // Sneaking (2.5D rooms only): hold Shift to walk at half speed, without a sound.
 // Checked before the lockpick line, so holding Shift while picking still makes you harder to spot.
@@ -98,10 +100,15 @@ if (target != noone && (keyboard_check_pressed(ord("E")) || keyboard_check_press
     target = noone;
 }
 
-// --- Extraction: sell the loot, rate the house (results panel), then back to the map or the end
+// --- Extraction: sell the loot, rate the house (results panel), then back to the map or the end.
+//     The hideout's front door starts a fresh run instead (scr_hideout).
 if (place_meeting(x, y, o_exit)) {
     target = noone;
     use_target = noone;   // no "E Open" prompt left over while the results panel is up
-    heist_complete();
+    if (room == hideout) {
+        hideout_start_run();
+    } else {
+        heist_complete();
+    }
     exit;
 }

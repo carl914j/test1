@@ -3,6 +3,7 @@
 // 2.5D rooms (with an o_world25) draw the pixel-art burglar instead (see scr_style25),
 // and the prompt in Draw End.
 if (style25_active()) {
+    style25_dust_draw();     // footstep dust under the feet
     style25_draw_player();
     exit;
 }

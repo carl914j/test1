@@ -1,4 +1,4 @@
-/// Glowing green zone with an EXIT label.
+/// Glowing green zone with an EXIT label (START in the hideout).
 var _x1 = bbox_left;
 var _y1 = bbox_top;
 var _x2 = box_x2();
@@ -21,6 +21,8 @@ draw_box(_x2 - 6, _y1 + 6, _x2 - 4, _y2 - 6, c_white, 0.5);
 
 draw_set_halign(fa_center);
 draw_set_valign(fa_middle);
-ui_text_shadow(_cx, _cy, "EXIT", min(18, (_x2 - _x1) * 0.32), c_white, 1);
+var _label = "EXIT";
+if (room == hideout) _label = "START";   // the hideout's front door starts the run (scr_hideout)
+ui_text_shadow(_cx, _cy, _label, min(18, (_x2 - _x1) * 0.32), c_white, 1);
 draw_set_halign(fa_left);
 draw_set_valign(fa_top);

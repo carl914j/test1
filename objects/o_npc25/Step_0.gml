@@ -1,5 +1,6 @@
 /// Hearing, the routine (sleep / chat / patrol), spotting the burglar, and grabbing them.
-/// Uses: kind, state, heard, alert_t, look_x, look_y, view_dir, view_target, seeing, see_rate.
+/// Uses: kind, state, heard, alert_t, look_x, look_y, view_dir, view_target, seeing, see_rate,
+/// was_seeing, seen_pop.
 if (stealth_paused()) exit;
 var _fps = game_get_speed(gamespeed_fps);
 
@@ -49,6 +50,11 @@ if (stealth_npc_eyes_open()) {
         }
     }
 }
+
+// --- The "!" pops in the moment they spot the burglar (see stealth_npc_draw_marks)
+if (seeing && !was_seeing) seen_pop = 1;
+was_seeing = seeing;
+seen_pop = max(0, seen_pop - 0.1);
 
 // --- Walking into someone: grabbed if they are awake, woken up if they are asleep
 if (place_meeting(x, y, o_player)) {

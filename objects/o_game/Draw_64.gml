@@ -11,14 +11,17 @@ draw_sprite_stretched_ext(spr_vignette, 0, 0, 0, _gw, _gh, c_white, 0.5);
 draw_set_valign(fa_middle);
 draw_set_halign(fa_left);
 
-// --- Loot total (top left)
+// --- Loot total and bag (top left). Not in the hideout: o_hideout shows the stash there.
+var _in_hideout = (room == hideout);
 var _money = money_string(shown_loot);
 var _loot_x2 = 106 + ui_text_width(_money, 46) + 26;
-draw_panel(24, 20, _loot_x2, 92, 20, HUD_DARK, 0.82);
-draw_sprite_ext(spr_loot, 2, 68, 56, 0.875, 0.875, 0, c_white, 1);
-ui_text(106, 57, _money, 46 * (1 + 0.18 * pop), HUD_GOLD, 1);
+if (!_in_hideout) {
+    draw_panel(24, 20, _loot_x2, 92, 20, HUD_DARK, 0.82);
+    draw_sprite_ext(spr_loot, 2, 68, 56, 0.875, 0.875, 0, c_white, 1);
+    ui_text(106, 57, _money, 46 * (1 + 0.18 * pop), HUD_GOLD, 1);
+}
 
-// --- Bag: one slot per stolen item, next to the total
+// --- Bag: one slot per stolen item, next to the total (always empty in the hideout: run_start empties it)
 var _slot = 56;
 var _gap = 8;
 var _bag_x = _loot_x2 + 16;
@@ -52,6 +55,11 @@ if (style25_active()) {
     _keys = ["WASD", "SHIFT", "E", "F", "R", "ESC"];
     _acts = ["Move", "Sneak", "Steal / Open", "Kick", "Restart", "Quit"];
 }
+if (_in_hideout) {
+    // The hideout: E uses the planning board (scr_hideout), the front door starts the run
+    _keys = ["WASD", "E", "ESC"];
+    _acts = ["Move", "Use", "Quit"];
+}
 var _key_count = array_length(_keys);
 var _hint_px = 20;
 var _total_w = 0;
@@ -72,10 +80,10 @@ for (var _k = 0; _k < _key_count; _k++) {
     _hx += _cap_w + 8 + ui_text_width(_acts[_k], _hint_px) + 34;
 }
 
-// --- Room name, shown for a moment when a level starts
+// --- Room name, shown for a moment when a level starts ("THE COTTAGE", see house_title in scr_score)
 if (banner_t > 0 && !global.escaped && !global.busted && !results_open()) {
     draw_set_halign(fa_center);
-    ui_text_shadow(_gw * 0.5, 170, string_upper(room_get_name(room)), 64, c_white, clamp(banner_t / 40, 0, 1));
+    ui_text_shadow(_gw * 0.5, 170, string_upper(house_title(room)), 64, c_white, clamp(banner_t / 40, 0, 1));
 }
 
 // --- End screen

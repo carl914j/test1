@@ -129,6 +129,21 @@ function house_is_room(_room) {
     return true;
 }
 
+/// The name a room is shown with: on the banner when it starts, on the results panel and
+/// under the houses on the route map. The friend's flat rooms keep their own names.
+/// Add a line here when you make a new house.
+function house_title(_room) {
+    switch (_room) {
+        case h_cottage:   return "The Cottage";
+        case h_townhouse: return "The Townhouse";
+        case h_apartment: return "The Penthouse";
+        case h_mansion:   return "The Mansion";
+        case test25:      return "Test House";
+        case hideout:     return "The Hideout";
+    }
+    return room_get_name(_room);
+}
+
 /// The par time of a house, in seconds: beat it for the SPEEDY badge.
 /// Add a line here when you make a new house.
 function house_par(_room) {
@@ -379,6 +394,7 @@ function results_draw() {
     draw_set_valign(fa_middle);
     draw_set_halign(fa_center);
     ui_text_shadow(_gw * 0.5, _py1 + 70, "HOUSE CLEARED", 64, HUD_GREEN, 1);
+    ui_text(_gw * 0.5, _py1 + 118, house_title(room), 26, c_white, 0.7);
 
     // --- Time and loot (left column)
     var _lx = _px1 + 60;

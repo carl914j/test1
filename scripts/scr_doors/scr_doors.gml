@@ -143,7 +143,8 @@ function player_can_reach(_px, _py, _cx, _cy, _target) {
     return !stealth_wall_on_line(_px, _py, _cx, _cy, _target);
 }
 
-/// Run by o_player (2.5D rooms): the closest shut door, safe or fuse box within reach, or noone.
+/// Run by o_player (2.5D rooms): the closest shut door, safe, fuse box, planning board or stash
+/// (the last two only in the hideout) within reach, or noone.
 /// Distances go to the nearest point of the door or safe, so long doorways work too.
 /// Doors and safes behind a wall (in another room) do not count.
 /// A fuse box (scr_security) hangs on a wall's face: it is only in reach from the floor in
@@ -185,14 +186,42 @@ function player_find_use() {
             _found = id;
         }
     }
+    // The hideout (scr_hideout): the planning board hangs on a wall like the fuse box,
+    // the stash stands on the floor like a safe.
+    with (o_board25) {
+        var _cx = clamp(_px, bbox_left, box_x2());
+        var _cy = box_y2();
+        var _dist = point_distance(_px, _py, _cx, _cy);
+        if (_py > _cy && _dist < _best && player_can_reach(_px, _py, _cx, _cy, noone)) {
+            _best = _dist;
+            _found = id;
+        }
+    }
+    with (o_stash25) {
+        var _cx = clamp(_px, bbox_left, box_x2());
+        var _cy = clamp(_py, bbox_top, box_y2());
+        var _dist = point_distance(_px, _py, _cx, _cy);
+        if (_dist < _best && player_can_reach(_px, _py, _cx, _cy, noone)) {
+            _best = _dist;
+            _found = id;
+        }
+    }
     return _found;
 }
 
 /// Run by o_player (2.5D rooms) when no loot is in reach: E opens a door or starts picking
-/// a lock, F kicks a locked door in, holding E at a fuse box cuts the power.
+/// a lock, F kicks a locked door in, holding E at a fuse box cuts the power, E at the
+/// hideout's planning board opens the planning panel.
 /// Uses use_target (from player_find_use).
 function player_use_step() {
     if (use_target == noone) return;
+    // The hideout (scr_hideout): E at the planning board opens the planning panel.
+    // The stash has nothing to press: its prompt only shows the numbers.
+    if (use_target.object_index == o_board25) {
+        if (keyboard_check_pressed(ord("E"))) hideout_menu_open();
+        return;
+    }
+    if (use_target.object_index == o_stash25) return;
     if (use_target.object_index == o_fusebox25) {
         // Held, not pressed: the fuse box counts the steps E is held (see o_fusebox25 End Step).
         if (keyboard_check(ord("E"))) use_target.holding = true;
@@ -229,6 +258,15 @@ function player_draw_use_prompt() {
     if (global.busted || global.escaped) return;   // the run is over
     if (use_target.object_index == o_fusebox25) {
         if (!use_target.cut) fusebox_draw_prompt(use_target);   // "E Cut power" (scr_security)
+        return;
+    }
+    // The hideout (scr_hideout): "E Plan heist", or the stash's numbers.
+    if (use_target.object_index == o_board25) {
+        if (!hideout_menu_is_open()) board_draw_prompt(use_target);
+        return;
+    }
+    if (use_target.object_index == o_stash25) {
+        stash_draw_prompt(use_target);
         return;
     }
     if (!lock_is_shut(use_target)) return;

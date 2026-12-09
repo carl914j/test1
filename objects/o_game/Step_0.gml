@@ -38,4 +38,6 @@ if (keyboard_check_pressed(ord("R"))) {
     }
 }
 
-if (keyboard_check_pressed(vk_escape)) game_end();
+// Esc quits - except in the hideout while the planning panel is open: there Esc closes the
+// panel (o_hideout End Step, which runs after this).
+if (keyboard_check_pressed(vk_escape) && !hideout_menu_is_open()) game_end();

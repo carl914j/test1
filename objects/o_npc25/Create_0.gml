@@ -51,6 +51,8 @@ alert_t = 0;          // talkers and patrols: frames left of looking at a sound 
 
 // Seeing
 seeing = false;       // true while they can see the burglar
+was_seeing = false;   // seeing in the step before (to notice the moment they spot the burglar)
+seen_pop = 0;         // 1 the moment they spot the burglar, back to 0 quickly: the "!" pops in
 see_rate = 0;         // how much they fill the eye meter this step
 
 // Talkers
