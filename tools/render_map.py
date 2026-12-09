@@ -1,0 +1,810 @@
+"""Preview and test the route map (o_map + scripts/scr_map) without GameMaker.
+
+It is a Python port of scr_map.gml: the map generator (map_build and the functions it calls)
+and the town-map painting (map_paint_* / map_icon_* / the overlays of o_map's Draw GUI).
+Python's random numbers are not GameMaker's, so seed 3 here is NOT the map of a GameMaker run
+with seed 3 - but every map it makes follows the same rules, so the tests and pictures hold.
+
+    python3 tools/render_map.py --test 2000                  # generate 2000 maps, check the rules
+    python3 tools/render_map.py --render 1 2 3 --out DIR     # DIR/map_seed1.png ... (1920x1080)
+    python3 tools/render_map.py --json dump.json --out DIR   # draw a map logged by the game
+        (o_map's Create logs the map, where you are and the roads walked, each time the map
+        opens: save the "MAP JSON: ..." line from GameMaker's Output window into a file)
+
+Options for --render: --at N (stand on node N; default the hideout, 0), --scouted (Town map
+bought: every twist shown), --hover N (mouse over node N).
+
+Keep it in step with scr_map.gml when you change the map there.
+"""
+import sys, os, math, json, random, argparse
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, TOOLS)
+P = os.path.dirname(TOOLS)
+
+# ------------------------------------------------------------------ generator (port of map_build)
+
+LANES = [248, 420, 592, 764]        # map_lane_y: the 4 rows nodes stand on (GUI px)
+MID_Y = 508                         # start and boss row
+EASY = ['tutorial', 'h_cottage']
+MIDDLE = ['h_townhouse', 'h_apartment']
+FUSE_HOUSES = ['h_townhouse', 'h_apartment', 'h_mansion']
+
+
+def col_x(c, last):
+    """map_col_x: columns spread from x 160 (start) to 1760 (boss), on whole art pixels."""
+    return round((160 + c * 1600 / last) / 4) * 4
+
+
+def node(x, y, kind, room, col):
+    # 'mod' here is node.modifier in GML ('mod' is a GML word)
+    return dict(x=x, y=y, kind=kind, room=room, next=[], done=False, mod='', col=col)
+
+
+def pick_lanes(count, rnd):
+    """map_pick_lanes: count different lanes, top to bottom."""
+    lanes = [0, 1, 2, 3]
+    rnd.shuffle(lanes)
+    return sorted(lanes[:count])
+
+
+def link(nodes, a, b, rnd):
+    """map_link: join column a to column b with "stars" (one node to two, two to one, or one to
+    one) in top-to-bottom order, so roads never cross or touch. False if it can't."""
+    na, nb = len(a), len(b)
+    if na == 1 or nb == 1:                     # the hideout or the boss: one star for all
+        for i in a:
+            for j in b:
+                nodes[i]['next'].append(j)
+        return True
+    ia = ib = 0
+    last_y = -1
+    while ia < na or ib < nb:
+        ra, rb = na - ia, nb - ib
+        opts = []
+        for ta, tb in ((1, 1), (1, 2), (2, 1)):
+            if ta > ra or tb > rb:
+                continue
+            la, lb = ra - ta, rb - tb
+            if (la == 0) != (lb == 0):
+                continue                         # one column would have nodes left over
+            if la > 2 * lb or lb > 2 * la:
+                continue                         # the rest could not be paired any more
+            ys = [nodes[i]['y'] for i in a[ia:ia + ta]] + [nodes[j]['y'] for j in b[ib:ib + tb]]
+            if min(ys) <= last_y:
+                continue                         # would touch the star above it
+            opts.append((ta, tb, max(ys)))
+        if not opts:
+            return False
+        ta, tb, top = rnd.choice(opts)
+        for i in a[ia:ia + ta]:
+            for j in b[ib:ib + tb]:
+                nodes[i]['next'].append(j)
+        ia += ta
+        ib += tb
+        last_y = top
+    return True
+
+
+def add_column(nodes, prev, c, last, rnd):
+    """map_add_column: column c with 2-3 nodes on random lanes, joined to the column before it.
+    Lanes that can't be joined without touching roads are tried again (up to 30 times)."""
+    for _ in range(30):
+        lanes = pick_lanes(rnd.randint(2, 3), rnd)
+        first = len(nodes)
+        col = []
+        for ln in lanes:
+            nodes.append(node(col_x(c, last), LANES[ln], '', None, c))
+            col.append(len(nodes) - 1)
+        if link(nodes, prev, col, rnd):
+            return col
+        del nodes[first:]                      # take the column away again
+        for i in prev:
+            nodes[i]['next'] = []
+    return None
+
+
+def roll_kinds(nodes, cols, rnd):
+    """map_roll_kinds: column 1 is easy houses, the others a weighted mix."""
+    first = cols[1]
+    easy = EASY[:]
+    rnd.shuffle(easy)
+    easy.append(rnd.choice(EASY))          # 2 nodes: one of each; 3: one of them twice
+    for k, i in enumerate(first):
+        nodes[i]['kind'] = 'house'
+        nodes[i]['room'] = easy[k]
+    for c in range(2, len(cols) - 1):
+        for i in cols[c]:
+            for _ in range(10):                # roll again while it repeats the stop before it
+                roll_stop(nodes[i], rnd)
+                if not any(same_stop(nodes[p], nodes[i]) for p in cols[c - 1] if i in nodes[p]['next']):
+                    break
+
+
+def roll_stop(n, rnd):
+    """map_roll_stop: a house (45%), shop (18%), event (22%) or dice den (15%)."""
+    r = rnd.random()
+    n['room'] = None
+    if r < 0.45:
+        n['kind'] = 'house'; n['room'] = rnd.choice(MIDDLE)
+    elif r < 0.63:
+        n['kind'] = 'shop'
+    elif r < 0.85:
+        n['kind'] = 'event'
+    else:
+        n['kind'] = 'den'
+
+
+def same_stop(a, b):
+    """map_same_stop: two stops in a row that would feel the same."""
+    if a['kind'] != b['kind']:
+        return False
+    if a['kind'] == 'house':
+        return a['room'] == b['room']
+    return True
+
+
+def kinds_ok(nodes):
+    """map_kinds_ok: both middle houses on the map, no same stop twice in a row, and on EVERY
+    path: a shop, and 3 or 4 houses before the boss."""
+    rooms = [n['room'] for n in nodes]
+    if 'h_townhouse' not in rooms or 'h_apartment' not in rooms:
+        return False
+    for n in nodes:
+        for j in n['next']:
+            if same_stop(n, nodes[j]):
+                return False
+    cnt = len(nodes)
+    lo = [0] * cnt; hi = [0] * cnt; free = [False] * cnt   # free: a path on to the boss with no shop
+    for i in range(cnt - 1, -1, -1):
+        n = nodes[i]
+        h = 1 if n['kind'] == 'house' else 0
+        if n['kind'] == 'boss':
+            lo[i] = hi[i] = 0; free[i] = True
+            continue
+        lo[i] = min(lo[j] for j in n['next']) + h
+        hi[i] = max(hi[j] for j in n['next']) + h
+        free[i] = n['kind'] != 'shop' and any(free[j] for j in n['next'])
+    return lo[0] >= 3 and hi[0] <= 4 and not free[0]
+
+
+def roll_mods(nodes, rnd):
+    """map_roll_mods: half the 2.5D houses (not the boss) get a twist."""
+    for n in nodes:
+        if n['kind'] != 'house' or n['room'] == 'tutorial':
+            continue
+        if rnd.random() < 0.5:
+            if n['room'] in FUSE_HOUSES:
+                n['mod'] = rnd.choice(['power', 'big', 'light'])
+            else:
+                n['mod'] = rnd.choice(['big', 'light'])
+
+
+def try_build(rnd):
+    mid = rnd.randint(5, 6)
+    last = mid + 1
+    nodes = [node(col_x(0, last), MID_Y, 'start', None, 0)]
+    cols = [[0]]
+    for c in range(1, mid + 1):
+        col = add_column(nodes, cols[c - 1], c, last, rnd)
+        if not col:
+            return None
+        cols.append(col)
+    nodes.append(node(col_x(last, last), MID_Y, 'boss', 'h_mansion', last))
+    cols.append([len(nodes) - 1])
+    link(nodes, cols[mid], cols[last], rnd)
+    for _ in range(100):
+        roll_kinds(nodes, cols, rnd)
+        if kinds_ok(nodes):
+            roll_mods(nodes, rnd)
+            nodes[0]['done'] = True
+            return nodes
+    return None
+
+
+def build(seed):
+    rnd = random.Random(seed)
+    for t in range(50):
+        m = try_build(rnd)
+        if m:
+            return m, t + 1
+    return None, 50
+
+
+# ------------------------------------------------------------------ checks
+
+def segments(nodes):
+    """The road pieces of the map, as in map_paint_roads: per edge A->B, horizontal A -> mx,
+    vertical to B.y, horizontal to B (in art px). Returns [(i, j, [(x1,y1,x2,y2), ...])]."""
+    out = []
+    for i, a in enumerate(nodes):
+        for j in a['next']:
+            b = nodes[j]
+            ax, ay, bx, by = a['x'] // 4, a['y'] // 4, b['x'] // 4, b['y'] // 4
+            mx = (ax + bx) // 2
+            out.append((i, j, [(ax, ay, mx, ay), (mx, ay, mx, by), (mx, by, bx, by)]))
+    return out
+
+
+def check(nodes):
+    n = len(nodes)
+    assert nodes[0]['kind'] == 'start' and nodes[-1]['kind'] == 'boss'
+    # every node reachable from the start, and every node reaches the boss
+    seen = {0}; todo = [0]
+    while todo:
+        i = todo.pop()
+        for j in nodes[i]['next']:
+            assert j > i, 'edges go to the right'
+            assert nodes[j]['col'] == nodes[i]['col'] + 1, 'edges go one column on'
+            if j not in seen:
+                seen.add(j); todo.append(j)
+    assert len(seen) == n, 'unreachable node'
+    for i in range(n - 1):
+        assert nodes[i]['next'], 'dead end'
+    reach = {n - 1}
+    for i in range(n - 2, -1, -1):
+        if any(j in reach for j in nodes[i]['next']):
+            reach.add(i)
+    assert len(reach) == n, 'node that cannot reach the boss'
+    # 1-2 roads on to the next column (the hideout may fan out to 3)
+    for i, a in enumerate(nodes):
+        if a['kind'] not in ('start', 'boss'):
+            assert 1 <= len(a['next']) <= 2, 'node with %d roads on' % len(a['next'])
+    # no crossing roads, and no two roads touching unless they share an end node
+    segs = segments(nodes)
+    for p in range(len(segs)):
+        for q in range(p + 1, len(segs)):
+            i1, j1, s1 = segs[p]; i2, j2, s2 = segs[q]
+            if {i1, j1} & {i2, j2}:
+                continue                                    # roads out of / into the same node join
+            for a in s1:
+                for b in s2:
+                    assert not seg_touch(a, b), 'roads touch: %s %s' % ((i1, j1), (i2, j2))
+    # every path: a shop, 3-4 houses; both middle houses on the map; no stop twice in a row
+    rooms = [x['room'] for x in nodes]
+    assert 'h_townhouse' in rooms and 'h_apartment' in rooms
+    for path in paths(nodes):
+        kinds = [nodes[i]['kind'] for i in path]
+        assert 'shop' in kinds, 'path without a shop'
+        assert 3 <= kinds.count('house') <= 4
+        for u, v in zip(path, path[1:]):
+            assert not same_stop(nodes[u], nodes[v])
+    for x in nodes:
+        if x['mod'] == 'power':
+            assert x['room'] in FUSE_HOUSES
+        if x['mod']:
+            assert x['kind'] == 'house' and x['room'] != 'tutorial'
+    # no two nodes too close (icons and labels must not overlap)
+    for a in nodes:
+        for b in nodes:
+            if a is not b and a['col'] == b['col']:
+                assert abs(a['y'] - b['y']) >= 160
+    # the click boxes (map_hit) of two stops never overlap, so a click means one stop
+    boxes = [hit_box(x) for x in nodes]
+    for p in range(n):
+        for q in range(p + 1, n):
+            a, b = boxes[p], boxes[q]
+            assert not (a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]), 'click boxes overlap %d %d' % (p, q)
+
+
+def hit_box(n):
+    """map_hit: the GUI box (x1, y1, x2, y2) of a stop's drawn building, roof included, + 8 px."""
+    pad = 8
+    if icon_key(n) == 'event':
+        half, top = 9 * 4, n['y'] + 24 - 16 * 4
+    else:
+        w, h, rh = ICON[icon_key(n)][:3]
+        half, top = (w // 2 + 2) * 4, n['y'] + 24 - (h + rh + 1) * 4
+    return (n['x'] - half - pad, top - pad, n['x'] + half + pad, n['y'] + 28 + pad)
+
+
+def seg_touch(a, b):
+    ax1, ay1, ax2, ay2 = min(a[0], a[2]), min(a[1], a[3]), max(a[0], a[2]), max(a[1], a[3])
+    bx1, by1, bx2, by2 = min(b[0], b[2]), min(b[1], b[3]), max(b[0], b[2]), max(b[1], b[3])
+    if (ax1, ay1) == (ax2, ay2) or (bx1, by1) == (bx2, by2):
+        return False                                        # an empty piece (a straight road)
+    return ax1 <= bx2 and bx1 <= ax2 and ay1 <= by2 and by1 <= ay2
+
+
+def paths(nodes):
+    out = []
+    def walk(i, acc):
+        if nodes[i]['kind'] == 'boss':
+            out.append(acc[1:-1] + []); return
+        for j in nodes[i]['next']:
+            walk(j, acc + [j])
+    walk(0, [0])
+    return out
+
+
+# ------------------------------------------------------------------ painting (port of scr_map)
+
+def C(h):
+    return ((h >> 16) & 255, (h >> 8) & 255, h & 255)
+
+
+INK = C(0x1c1215)
+GROUND, DRIFT, BARE, SPARK = C(0x2c2833), C(0x3a3542), C(0x141218), C(0x514a5c)
+ROAD, ROAD_EDGE, TRACK, STEP = C(0x4a4352), C(0x16131a), C(0x3b3542), C(0x6e6578)
+PINE, PINE_LO, PINE_SNOW, TRUNK = (24, 48, 37), (16, 32, 25), (138, 131, 150), C(0x2a1c16)
+POST, BULB = C(0x221c20), C(0xffe1a7)
+ROOF_SNOW = C(0xb8b2c4)
+LIT, DARK_WIN = C(0xffc46a), C(0x2a2a3a)
+GOLD, GREEN = (255, 214, 74), (110, 200, 110)
+UI_TEXT, UI_DIM, UI_FILL, UI_BORDER = (232, 232, 234), (168, 168, 176), (7, 9, 10), (41, 43, 47)
+HOVER_LINE = C(0xffe9a8)
+LAMP = (255, 176, 96)
+
+
+def ghash(x, y):
+    """style25_hash / tile_hash: a repeatable 0..1 number for a pair of numbers."""
+    v = abs(math.sin(x * 12.9898 + y * 78.233) * 43758.5453)
+    return v - math.floor(v)
+
+
+class Pen:
+    """map_box: draws art px boxes (x2, y2 not included), darkened while 'dim' is set,
+    or all in one colour while 'flat' is set (the hover outline)."""
+    def __init__(self, im):
+        self.im = im; self.px = im.load(); self.dim = 0.0; self.flat = None; self.lift = 0
+    def box(self, x1, y1, x2, y2, col):
+        if self.flat is not None:
+            col = self.flat
+        elif self.dim > 0:
+            col = tuple(round(c * (1 - self.dim)) for c in col)
+        y1 -= self.lift; y2 -= self.lift
+        W, H = self.im.size
+        for y in range(max(0, y1), min(H, y2)):
+            for x in range(max(0, x1), min(W, x2)):
+                self.px[x, y] = col
+    def framed(self, x1, y1, x2, y2, col):
+        """map_box_framed: a box with a 1 art px INK outline."""
+        self.box(x1, y1, x2, y2, INK)
+        self.box(x1 + 1, y1 + 1, x2 - 1, y2 - 1, col)
+
+
+def ground_colour(x, y):
+    n = (math.sin(x * 0.07 + y * 0.03) + math.sin(x * 0.023 - y * 0.09) + math.sin((x + y) * 0.05)) / 3
+    if n < -0.72: return BARE
+    if n > 0.25: return DRIFT
+    return GROUND
+
+
+def paint_ground(pen, rnd):
+    """map_paint_ground: the noise in 2x2 art px blocks, then 1900 sparkles."""
+    for y in range(0, 270, 2):
+        for x in range(0, 480, 2):
+            pen.box(x, y, x + 2, y + 2, ground_colour(x, y))
+    for _ in range(1900):
+        x = rnd.randint(0, 479); y = rnd.randint(0, 269)
+        pen.box(x, y, x + 1, y + 1, SPARK)
+
+
+def road_pieces(nodes):
+    return [p for (_, _, s) in segments(nodes) for p in s]
+
+
+def paint_roads(pen, nodes, trail):
+    pieces = road_pieces(nodes)
+    for (x1, y1, x2, y2) in pieces:     # map_road_piece, 3 passes: edge, fill, tyre tracks
+        lx, ly, hx, hy = min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
+        pen.box(lx - 4, ly - 4, hx + 5, hy + 5, ROAD_EDGE)
+    for (x1, y1, x2, y2) in pieces:
+        lx, ly, hx, hy = min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
+        pen.box(lx - 3, ly - 3, hx + 4, hy + 4, ROAD)
+    for (x1, y1, x2, y2) in pieces:
+        lx, ly, hx, hy = min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
+        if y1 == y2:
+            pen.box(lx, ly - 2, hx + 1, ly - 1, TRACK); pen.box(lx, ly + 2, hx + 1, ly + 3, TRACK)
+        else:
+            pen.box(lx - 2, ly, lx - 1, hy + 1, TRACK); pen.box(lx + 2, ly, lx + 3, hy + 1, TRACK)
+    # footprints on the roads already walked (map_paint_steps)
+    for (i, j) in trail:
+        a, b = nodes[i], nodes[j]
+        ax, ay, bx, by = a['x'] // 4, a['y'] // 4, b['x'] // 4, b['y'] // 4
+        mx = (ax + bx) // 2
+        k = 0
+        for (x1, y1, x2, y2) in [(ax, ay, mx, ay), (mx, ay, mx, by), (mx, by, bx, by)]:
+            n = max(abs(x2 - x1), abs(y2 - y1))
+            sx = (x2 > x1) - (x2 < x1); sy = (y2 > y1) - (y2 < y1)
+            for t in range(0, n, 4):
+                side = 1 if k % 2 else -1
+                k += 1
+                px, py = x1 + sx * t, y1 + sy * t
+                if y1 == y2: pen.box(px, py + side, px + 1, py + side + 1, STEP)
+                else: pen.box(px + side, py, px + side + 1, py + 1, STEP)
+
+
+def near_road(pieces, x, y, gap):
+    for (x1, y1, x2, y2) in pieces:
+        lx, ly, hx, hy = min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
+        if lx - gap - 4 <= x <= hx + gap + 4 and ly - gap - 4 <= y <= hy + gap + 4:
+            return True
+    return False
+
+
+def near_node(nodes, x, y):
+    for n in nodes:
+        if abs(x - n['x'] // 4) < 24 and abs(y - n['y'] // 4) < 22:
+            return True
+    return False
+
+
+def paint_tree(pen, x, y):
+    """map_paint_tree: a 9x13 pine, (x, y) = the top of the tree."""
+    for t in range(5):
+        w = 2 * t + 1
+        pen.box(x - t, y + 2 * t, x + t + 1, y + 2 * t + 1, PINE_LO)
+        pen.box(x - t, y + 2 * t + 1, x + t + 1, y + 2 * t + 2, PINE)
+        pen.box(x - t, y + 2 * t, x - t + 1, y + 2 * t + 1, PINE_SNOW)
+    pen.box(x, y + 10, x + 1, y + 13, TRUNK)
+
+
+def paint_trees(pen, nodes, rnd):
+    pieces = road_pieces(nodes)
+    placed = []
+    for _ in range(140):
+        x = rnd.randint(4, 472); y = rnd.randint(24, 254)
+        if near_node(nodes, x, y + 6) or near_road(pieces, x, y + 6, 6):   # its middle
+            continue
+        if near_road(pieces, x, y + 12, 2):
+            continue
+        placed.append((x, y))
+    placed.sort(key=lambda p: p[1])
+    for (x, y) in placed:
+        paint_tree(pen, x, y)
+    return placed
+
+
+def lamp_spots(nodes):
+    """map_lamp_spots: one lamp every 110 art px along each road, alternating sides."""
+    out = []
+    pieces = []
+    for p in road_pieces(nodes):
+        if p not in pieces and (p[0], p[1]) != (p[2], p[3]):
+            pieces.append(p)
+    side = 1; walked = 55
+    for (x1, y1, x2, y2) in pieces:
+        n = abs(x2 - x1) + abs(y2 - y1)
+        sx = (x2 > x1) - (x2 < x1); sy = (y2 > y1) - (y2 < y1)
+        for t in range(n):
+            walked += 1
+            if walked >= 110:
+                px, py = x1 + sx * t, y1 + sy * t
+                if y1 == y2: lx, ly = px, py + side * 6 + (8 if side > 0 else 0)
+                else: lx, ly = px + side * 7, py + 4
+                if not near_node(nodes, lx, ly):
+                    out.append((lx, ly)); walked = 0; side = -side
+    return out
+
+
+def paint_lamps(pen, lamps):
+    for (x, y) in lamps:      # (x, y) = the foot of the post
+        pen.box(x, y - 8, x + 1, y, POST)
+        pen.box(x, y - 9, x + 1, y - 8, BULB)
+
+
+def roof(pen, cx, ty, half, h, col):
+    """map_roof: a pitched roof over a wall top at ty: rows get narrower upwards, snow on both slopes."""
+    for r in range(h):
+        w = round(half * (h - r) / h)
+        y = ty - 1 - r
+        pen.box(cx - w - 1, y, cx + w + 1, y + 1, INK)
+        if w >= 1:
+            pen.box(cx - w, y, cx + w, y + 1, col)
+            pen.box(cx - w, y, cx - w + 1, y + 1, ROOF_SNOW)
+            pen.box(cx + w - 1, y, cx + w, y + 1, ROOF_SNOW)
+    pen.box(cx - 1, ty - 1 - h, cx + 1, ty - h, INK)
+
+
+def window(pen, x, y, lit):
+    pen.framed(x, y, x + 4, y + 4, LIT if lit else DARK_WIN)
+
+
+def door(pen, cx, by, col, taped):
+    pen.framed(cx - 2, by - 6, cx + 2, by, col)
+    if taped:     # police tape across the door
+        for i in range(5):
+            c = C(0xe8c84a) if i % 2 == 0 else INK
+            pen.box(cx - 3 + i + (1 if i > 2 else 0), by - 4 + (i // 2) - 1, cx - 2 + i + (1 if i > 2 else 0), by - 3 + (i // 2) - 1, c)
+
+
+ICON = {   # map_icon_look: walls w x h, roof height, wall colour, roof colour, windows
+    'start': (22, 12, 7, C(0x5a3a2e), C(0x2a2030), 2),
+    'easy': (20, 11, 7, C(0x6a4834), C(0x3a2222), 2),
+    'h_townhouse': (30, 14, 10, C(0x5a3a2e), C(0x2a2030), 3),
+    'h_apartment': (18, 20, 4, C(0x4e4450), C(0x2a2030), 6),
+    'boss': (44, 18, 14, C(0x5e5056), C(0x221a26), 5),
+    'shop': (22, 11, 6, C(0x3e4a5a), C(0x2a2a34), 2),
+    'den': (18, 10, 6, C(0x3a3028), C(0x221c22), 1),
+}
+
+
+def icon_key(n):
+    if n['kind'] in ('start', 'boss', 'shop', 'den'): return n['kind']
+    if n['kind'] == 'house':
+        return n['room'] if n['room'] in ('h_townhouse', 'h_apartment') else 'easy'
+    return 'event'
+
+
+def icon_windows(n):
+    """map_icon_windows: top-left corners (art px) of the stop's 4 x 4 windows."""
+    key = icon_key(n)
+    if key == 'event':
+        return []
+    w, h, rh, wall, rf, wins = ICON[key]
+    cx = n['x'] // 4
+    x1 = cx - w // 2; ty = n['y'] // 4 + 6 - h
+    if key == 'h_apartment':                 # a tower: 2 columns x 3 rows
+        return [(x1 + 3 + k * 8, ty + 3 + r * 5) for r in range(3) for k in range(2)]
+    if key == 'den':
+        return [(x1 + 2, ty + 3)]
+    out = []
+    span = w - 9
+    for k in range(wins):
+        wx = x1 + 3 + k * span // (wins - 1)
+        if abs(wx + 2 - cx) < 4:
+            continue                         # leave the door free
+        out.append((wx, ty + 3))
+    return out
+
+
+def icon(pen, n, state):
+    """map_icon_draw: the node's little building (or the event signpost), bottom-centre at
+    (x, y + 6) art px. state: go / current / done / locked."""
+    cx, by = n['x'] // 4, n['y'] // 4 + 6
+    lit = state in ('go', 'current')
+    pen.dim = 0.4 if state == 'locked' else 0.0
+    key = icon_key(n)
+    if key == 'event':
+        pen.framed(cx - 1, by - 14, cx + 1, by, C(0x3a261c))
+        pen.framed(cx - 7, by - 16, cx + 6, by - 10, C(0x6a4834))
+        for (gx, gy) in [(-1, -15), (0, -15), (1, -14), (0, -13), (0, -11)]:   # the "?"
+            pen.box(cx + gx, by + gy, cx + gx + 1, by + gy + 1, UI_TEXT)
+        pen.dim = 0.0
+        return
+    w, h, rh, wall, rf, wins = ICON[key]
+    x1 = cx - w // 2; x2 = x1 + w; ty = by - h
+    if key == 'boss':                        # two chimneys behind the roof
+        pen.framed(x1 + 8, ty - rh + 2, x1 + 11, ty - rh + 7, wall)
+        pen.framed(x2 - 11, ty - rh + 2, x2 - 8, ty - rh + 7, wall)
+    roof(pen, cx, ty, w // 2 + 2, rh, rf)
+    pen.framed(x1, ty, x2, by, wall)
+    pen.box(x1 - 2, by, x2 + 2, by + 1, C(0x0e0b0e))   # shadow line
+    for (wx, wy) in icon_windows(n):         # map_icon_windows
+        window(pen, wx, wy, lit)
+    if key == 'den':
+        pen.box(x2 - 5, ty + 2, x2 - 2, ty + 5, (240, 240, 240))           # the die sign
+        pen.box(x2 - 4, ty + 3, x2 - 3, ty + 4, INK)
+        pen.box(cx + 3, by - 6, cx + 5, by - 4, C(0x7adf7a))                # green lantern
+    if key == 'shop':                        # striped awning over the shop window
+        for k in range(0, w, 2):
+            pen.box(x1 + k, ty - 1, x1 + k + 2, ty + 2, C(0xb8443a) if (k // 2) % 2 == 0 else C(0xe8dcc0))
+    if key == 'start':
+        pen.framed(x2 - 9, by - 6, x2 - 1, by, C(0x3a3a44))                # garage door
+        door(pen, cx - 3, by, C(0xa02f2a), False)
+    else:
+        door(pen, cx, by, C(0x3a2418), state == 'done' and n['kind'] in ('house', 'boss'))
+    pen.dim = 0.0
+
+
+def node_state(nodes, i, here):
+    if i == here: return 'current'
+    if i in nodes[here]['next']: return 'go'
+    if nodes[i]['done']: return 'done'
+    return 'locked'
+
+
+MOD_TEXT = {'power': ('Power cut', 'Fuse already off: cameras and lasers dead, darker'),
+            'big': ('Big score', 'Everything here is worth 1.5x'),
+            'light': ('Light sleepers', 'Sleepers hear you from 1.5x as far')}
+
+
+def node_name(n):
+    k = n['kind']
+    if k in ('house', 'boss'):
+        return {'tutorial': 'Tutorial', 'h_cottage': 'The Cottage', 'h_townhouse': 'The Townhouse',
+                'h_apartment': 'The Penthouse', 'h_mansion': 'The Mansion'}[n['room']]
+    return {'start': 'Hideout', 'shop': 'Shop', 'den': 'Dice Den', 'event': '???'}[k]
+
+
+def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0, picks=3, coins=0):
+    from PIL import Image, ImageDraw, ImageFont
+    import numpy as np
+    im = Image.new('RGB', (480, 270))
+    pen = Pen(im)
+    rnd = random.Random(seed)
+    paint_ground(pen, rnd)
+    paint_roads(pen, nodes, trail)
+    paint_trees(pen, nodes, rnd)
+    lamps = lamp_spots(nodes)
+    paint_lamps(pen, lamps)
+    for i, n in enumerate(nodes):
+        icon(pen, n, node_state(nodes, i, here))
+    a = np.asarray(im).astype(np.float32)
+    yy, xx = np.mgrid[0:270, 0:480]
+    def glow(gx, gy, d, alpha):
+        v = np.clip(1 - np.sqrt((xx - gx) ** 2 + (yy - gy) ** 2) / (d / 2), 0, 1) ** 2
+        a[...] += v[..., None] * np.array(LAMP) * alpha
+    for (x, y) in lamps:
+        glow(x + 0.5, y - 8.5, 32, 0.30)
+    for i, n in enumerate(nodes):
+        if node_state(nodes, i, here) in ('go', 'current') and icon_key(n) != 'event':
+            for (wx, wy) in icon_windows(n):  # one 20 art px glow per lit window
+                glow(wx + 2, wy + 2, 20, 0.35 if i != hover else 0.5)
+    v = 1 - 0.5 * (((xx - 240) / 240) ** 2 + ((yy - 135) / 135) ** 2) / 2   # spr_vignette, x0.5
+    a *= np.clip(v, 0, 1)[..., None]
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    # hover: the icon one art px higher with a light outline (drawn after the vignette, like o_map)
+    if hover >= 0:
+        pen = Pen(im)
+        n = nodes[hover]
+        pen.lift = 1
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            m = dict(n); m['x'] += dx * 4; m['y'] += dy * 4
+            pen.flat = HOVER_LINE; icon(pen, m, 'go')
+        pen.flat = None
+        icon(pen, n, 'go')
+    big = im.resize((1920, 1080), Image.NEAREST)
+    d = ImageDraw.Draw(big, 'RGBA')
+    for i, n in enumerate(nodes):             # gold rings
+        st = node_state(nodes, i, here)
+        if st != 'go': continue
+        cx, cy = n['x'] // 4, n['y'] // 4 + 7
+        thick = 2 if i == hover else 1
+        al = 255 if i == hover else int(255 * 0.8)
+        for t in range(thick):
+            for ang in range(0, 360, 3):
+                px = round(cx + (17 - t) * math.cos(math.radians(ang)))
+                py = round(cy + (5 - t) * math.sin(math.radians(ang)))
+                if py >= cy - 1 or abs(px - cx) > 12 - 4 * t:     # behind the house: hidden
+                    d.rectangle([px * 4, py * 4, px * 4 + 3, py * 4 + 3], fill=GOLD + (al,))
+    # burglar next to the current node
+    from burglar import frames as bframes, PAL
+    rows = bframes()['down0']                  # global.s25_burglar frame 0: origin at the feet (8, 22)
+    n = nodes[here]
+    bx, by = n['x'] // 4 + 14 - 8, n['y'] // 4 + 6 - 22
+    for y, row in enumerate(rows):
+        for x, c in enumerate(row):
+            if c != '.':
+                d.rectangle([(bx + x) * 4, (by + y) * 4, (bx + x) * 4 + 3, (by + y) * 4 + 3], fill=PAL[c])
+    font = lambda px: ImageFont.truetype(f'{P}/datafiles/LilitaOne-Regular.ttf', px)
+    F26, F34, F22 = font(26), font(34), font(22)
+
+    def panel(x1, y1, x2, y2, border=UI_BORDER, alpha=1.0):
+        d.rounded_rectangle([x1, y1, x2, y2], 6, fill=border + (int(242 * alpha),))
+        d.rounded_rectangle([x1 + 2, y1 + 2, x2 - 2, y2 - 2], 5, fill=UI_FILL + (int(224 * alpha),))
+    for i, n in enumerate(nodes):
+        st = node_state(nodes, i, here)
+        t = node_name(n)
+        col = {'go': UI_TEXT, 'current': GREEN}.get(st, UI_DIM)
+        w = d.textlength(t, font=F26)
+        cx, ty = n['x'], n['y'] + 56
+        shown = n['mod'] and (scouted or st in ('go', 'current'))
+        extra = 16 if shown else 0
+        panel(cx - w / 2 - 14, ty - 4, cx + w / 2 + 14 + extra, ty + 32, GOLD if i == hover else UI_BORDER)
+        d.text((cx - w / 2, ty - 1), t, font=F26, fill=col)
+        if shown:     # the twist marker: a small gold diamond
+            mx, my = cx + w / 2 + 12, ty + 14
+            d.polygon([(mx, my - 6), (mx + 6, my), (mx, my + 6), (mx - 6, my)], fill=GOLD)
+    if hover >= 0 and nodes[hover]['mod']:
+        n = nodes[hover]
+        title, text = MOD_TEXT[n['mod']]
+        w = max(d.textlength(title, font=F26), d.textlength(text, font=F22)) + 32
+        x1 = min(n['x'] + 100, 1896 - w); y1 = n['y'] - 40
+        if x1 < n['x'] + 100: y1 = n['y'] - 150      # no room on the right: above it
+        panel(x1, y1, x1 + w, y1 + 80, GOLD)
+        d.text((x1 + 16, y1 + 8), title, font=F26, fill=GOLD)
+        d.text((x1 + 16, y1 + 44), text, font=F22, fill=UI_DIM)
+    head = f'Cash ${cash:,}      Lockpicks {picks}      Coins {coins}'
+    panel(24, 24, 24 + d.textlength(head, font=F34) + 48, 92)
+    d.text((48, 36), head, font=F34, fill=UI_TEXT)
+    foot = 'Click a lit house to go there' + ('      Town map: every twist shown' if scouted else '')
+    panel(24, 1000, 24 + d.textlength(foot, font=F26) + 40, 1056)
+    d.text((44, 1010), foot, font=F26, fill=UI_DIM)
+    big.save(out)
+
+
+HOUSE_ROOMS = ('tutorial', 'h_cottage', 'h_townhouse', 'h_apartment', 'h_mansion')
+
+
+def room_order():
+    """The room names in test1.yyp's RoomOrderNodes: room N in GML is the Nth of them."""
+    try:
+        txt = open(os.path.join(P, 'test1.yyp')).read()
+        part = txt[txt.index('"RoomOrderNodes"'):]
+        part = part[:part.index(']')]
+        import re
+        return re.findall(r'"name":"([^"]+)"', part)
+    except (OSError, ValueError):
+        return []
+
+
+def room_name(r, kind):
+    """A dumped room as a room name, or None. map_debug_dump writes names ("" = none); older or
+    hand-made dumps may hold a room number or GM 2024's "@ref room(N)"."""
+    import re
+    order = room_order()
+    if isinstance(r, bool) or r is None or r == '' or r == -1:
+        name = None
+    elif isinstance(r, (int, float)):
+        name = order[int(r)] if 0 <= int(r) < len(order) else None
+    else:
+        m = re.search(r'room\((\d+)\)', r)
+        if m:
+            k = int(m.group(1))
+            name = order[k] if k < len(order) else None
+        else:
+            name = r.split()[-1] if r.split() else None
+    if kind == 'boss':
+        return 'h_mansion'
+    if kind == 'house' and name not in HOUSE_ROOMS:
+        return 'tutorial'      # unknown house: draw something instead of failing
+    return name if kind == 'house' else None
+
+
+def load_dump(path):
+    """Reads a "MAP JSON:" line's JSON (the line itself, or just the JSON after it).
+    Returns (nodes, here, trail, seed). Accepts map_debug_dump's {node, trail, seed, map}
+    and a bare list of nodes (older dumps of global.map)."""
+    txt = open(path).read()
+    if 'MAP JSON:' in txt:
+        txt = txt[txt.index('MAP JSON:') + len('MAP JSON:'):]
+    data = json.JSONDecoder().raw_decode(txt.strip())[0]
+    if isinstance(data, list):
+        data = {'map': data}
+    nodes = []
+    for n in data['map']:
+        kind = n.get('kind', 'house')
+        nodes.append(dict(x=int(n['x']), y=int(n['y']), kind=kind, room=room_name(n.get('room'), kind),
+                          next=[int(j) for j in n.get('next', [])], done=bool(n.get('done', False)),
+                          mod=n.get('modifier', n.get('mod', '')) or '', col=int(n.get('col', 0))))
+    here = int(data.get('node', 0))
+    trail = [(int(t[0]), int(t[1])) for t in data.get('trail', [])]
+    seed = int(data.get('seed', 1))
+    return nodes, here, trail, seed
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--test', type=int, default=0)
+    ap.add_argument('--render', type=int, nargs='*', default=[])
+    ap.add_argument('--json')
+    ap.add_argument('--out', default='.')
+    ap.add_argument('--at', type=int, default=0)
+    ap.add_argument('--hover', type=int, default=-1)
+    ap.add_argument('--scouted', action='store_true')
+    a = ap.parse_args()
+    if a.test:
+        tries = []; stats = {'cols5': 0, 'cols6': 0, 'mods': 0, 'paths': 0}
+        for s in range(a.test):
+            m, t = build(s)
+            assert m, 'seed %d: no map after 50 tries (the game would use the fixed map)' % s
+            check(m)
+            tries.append(t)
+            stats['cols%d' % (m[-1]['col'] - 1)] += 1
+            stats['mods'] += sum(1 for n in m if n['mod'])
+            stats['paths'] += len(paths(m))
+        print('OK: %d maps checked. build tries avg %.2f max %d; %s; avg twists %.2f, avg paths %.1f' % (
+            a.test, sum(tries) / len(tries), max(tries), {k: v for k, v in stats.items() if k.startswith('cols')},
+            stats['mods'] / a.test, stats['paths'] / a.test))
+    for s in a.render:
+        m, _ = build(s)
+        check(m)
+        out = os.path.join(a.out, 'map_seed%d.png' % s)
+        trail = []
+        here = a.at
+        if here:      # walk a path to node `here` (first road that leads there)
+            prev = {j: i for i in range(len(m)) for j in m[i]['next']}
+            k = here
+            while k != 0:
+                trail.append((prev[k], k)); m[k]['done'] = True; k = prev[k]
+        render(m, out, here=here, trail=trail, scouted=a.scouted, hover=a.hover, seed=s)
+        print('saved', out, ' '.join('%d:%s%s' % (i, n['room'] or n['kind'], ('/' + n['mod']) if n['mod'] else '') for i, n in enumerate(m)))
+    if a.json:
+        data, here, trail, seed = load_dump(a.json)
+        out = os.path.join(a.out, 'map_json.png')
+        render(data, out, here=here, trail=trail, scouted=a.scouted, hover=a.hover, seed=seed)
+        print('saved', out)
+
+if __name__ == '__main__':
+    main()

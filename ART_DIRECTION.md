@@ -301,7 +301,7 @@ Goal: a cozy snowy night neighbourhood seen from above, in the same pixel scale 
 Build it as art, not as GUI primitives:
 - Paint the static map (ground, roads, trees, houses, lamps) **once** into a 480x270 surface `map_surf` in o_map (rebuild if `!surface_exists`), then
   `draw_surface_ext(map_surf, 0, 0, 4, 4, 0, c_white, 1)` with `gpu_set_texfilter(false)`. Hover/selection effects, glows, snow and labels are drawn on top each frame.
-  Node positions: the GUI coords in `map_build()` divided by 4 (art px). Do not change `map_build` coordinates.
+  Node positions: the GUI coords in `map_build()` divided by 4 (art px). (0.5: the route is generated, see `scripts/scr_map`: columns from x 160 to 1760, lanes y 248 / 420 / 592 / 764, start and boss at y 508.)
 - **Ground**: base `#2c2833`. Drift patches `#3a3542` where `(sin(x*0.07+y*0.03)+sin(x*0.023-y*0.09)+sin((x+y)*0.05))/3 > 0.25`.
   Dark bare patches `#141218` below -0.72. Sparkle `#514a5c` on 1.5 % of pixels (`style25_hash(x,y) > 0.985`).
   Paint pixel rows (480x270 = 130k boxes is too slow): paint in 2x2 or 4x4 art px blocks, or use 8 px wide `draw_box` runs of one colour.

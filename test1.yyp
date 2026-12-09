@@ -48,6 +48,7 @@
     {"id":{"name":"snd_door_creak","path":"sounds/snd_door_creak/snd_door_creak.yy",},},
     {"id":{"name":"snd_sneak_step","path":"sounds/snd_sneak_step/snd_sneak_step.yy",},},
     {"id":{"name":"snd_step","path":"sounds/snd_step/snd_step.yy",},},
+    {"id":{"name":"scr_map","path":"scripts/scr_map/scr_map.yy",},},
     {"id":{"name":"o_stash25","path":"objects/o_stash25/o_stash25.yy",},},
     {"id":{"name":"o_board25","path":"objects/o_board25/o_board25.yy",},},
     {"id":{"name":"scr_hideout","path":"scripts/scr_hideout/scr_hideout.yy",},},

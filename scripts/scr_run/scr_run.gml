@@ -18,8 +18,16 @@ function run_start() {
         houses: 0,               // houses robbed (rated) in this run
         new_best: false,         // true once a won run beat the best time (scr_score)
         won: false,              // true once the run ended as a win (run_end)
+        // Coins bought in the shop (3 per buy). house_start adds them to the 2 free coins of the
+        // next house (global.house.coins) and empties this.
+        coins: 0,
+        trail: [],               // the roads walked on the map: [from node, to node] (footprints)
+        scouted: false,          // true once the shop's Town map shows every house's twist
+        map_seed: 0,             // trees and snow on the map picture (set by map_build, scr_map)
     };
-    map_build();
+    global.house_mod_next = "";  // the twist of the next house (map_enter), see scr_map
+    global.house_mod = "";
+    map_build();                 // a new route (scr_map)
 }
 
 /// The share of the loot's value the fence pays at the start of a run: 80%, +5% per "Better
@@ -86,28 +94,11 @@ function run_end(_won) {
 
 // ------------------------------------------------------------ the map
 
+/// A stop on the route map: where it is (GUI px), what it is, the room it leads to (houses),
+/// the stops you can go to next, whether you have been there, its twist ("" = none, see
+/// scr_map) and its column (0 = the hideout). The route is made by map_build (scr_map).
 function map_node(_x, _y, _kind, _room, _next) {
-    return { x: _x, y: _y, kind: _kind, room: _room, next: _next, done: false };
-}
-
-/// The route. x and y are screen positions on the 1920x1080 map.
-/// _next lists the nodes you can go to from this one (by their number in the list).
-/// Houses get harder along the route: first the friend's flat (tutorial) or the cottage (easy),
-/// then the townhouse or the penthouse apartment (medium, one of the two per run), and the
-/// mansion is the boss house.
-function map_build() {
-    var _middle = choose(h_townhouse, h_apartment);   // run_start has called randomize()
-    global.map = [
-        map_node( 160, 540, "start", noone,     [1, 2]),   // 0
-        map_node( 460, 340, "house", tutorial,  [3]),      // 1
-        map_node( 460, 740, "house", h_cottage, [4]),      // 2
-        map_node( 760, 340, "shop",  noone,     [5]),      // 3
-        map_node( 760, 740, "event", noone,     [5, 6]),   // 4
-        map_node(1100, 540, "house", _middle,   [7]),      // 5
-        map_node(1100, 840, "den",   noone,     [7]),      // 6
-        map_node(1500, 540, "boss",  h_mansion, []),       // 7
-    ];
-    global.map[0].done = true;
+    return { x: _x, y: _y, kind: _kind, room: _room, next: _next, done: false, modifier: "", col: 0 };
 }
 
 function map_can_go(_i) {
@@ -118,10 +109,14 @@ function map_can_go(_i) {
     return false;
 }
 
+/// Goes to stop _i: remembers the road for the footprints and the stop's twist for the house
+/// (house_mod_start in scr_map reads it when the house starts).
 function map_enter(_i) {
+    array_push(global.run.trail, [global.run.node, _i]);
     global.run.node = _i;
     var _node = global.map[_i];
     _node.done = true;
+    global.house_mod_next = _node.modifier;
     switch (_node.kind) {
         case "house":
         case "boss":  room_goto(_node.room); break;

@@ -108,10 +108,10 @@ function hideout_draw_menu() {
         ui_text(_px1 + 146, _y, _up.name + "   (level " + string(min(_level, _up.most)) + ")", 32, c_white, 1);
         draw_set_halign(fa_right);
         var _price_col = (global.save.stash >= _cost) ? HUD_GOLD : make_color_rgb(150, 150, 160);
-        if (bought_t > 0 && bought_i == _i) _price_col = HUD_GREEN;
+        if (bought_t > 0 && bought_i == _i) _price_col = UI_GREEN;
         var _rep_need = hideout_rep_needed(_level);
         if (_level >= _up.most) {
-            ui_text(_px2 - 80, _y, "MAX", 32, HUD_GREEN, 1);   // top level: nothing more to buy
+            ui_text(_px2 - 80, _y, "MAX", 32, UI_GREEN, 1);   // top level: nothing more to buy
         } else if (global.save.rep < _rep_need) {
             // Locked until the ranks have earned enough reputation
             ui_text(_px2 - 80, _y, "Needs " + string(_rep_need) + " rep", 28, make_color_rgb(150, 150, 160), 1);

@@ -24,6 +24,15 @@
 #macro HUD_GOLD  make_color_rgb(255, 214, 74)
 #macro HUD_GREEN make_color_rgb(46, 204, 113)
 
+// 0.5 UI colours (ART_DIRECTION.md 3.0, 3.2, 3.7): dark square-ish panels with a thin border.
+// The old flat rooms (the friend's tutorial and levels) keep the old look, see ui_old_style.
+#macro UI_FILL     make_color_rgb(7, 9, 10)       // panel inside (alpha 0.88)
+#macro UI_BORDER   make_color_rgb(41, 43, 47)     // panel border (2 GUI px)
+#macro UI_TEXT     make_color_rgb(232, 232, 234)  // body text and values
+#macro UI_TEXT_DIM make_color_rgb(168, 168, 176)  // labels and hints
+#macro UI_TEXT_OFF make_color_rgb(94, 94, 104)    // disabled
+#macro UI_GREEN    make_color_rgb(110, 200, 110)  // success, "you are here" (new UI; HUD_GREEN stays for old)
+
 
 // ============================================================== setup
 
@@ -69,7 +78,10 @@ function ui_font_for(_px) {
 }
 
 /// Draws text _px pixels tall. Alignment comes from draw_set_halign / draw_set_valign.
+/// Plain white text is drawn in the 0.5 text colour UI_TEXT (a soft white), except in the
+/// friend's flat rooms, which keep their old look (ui_old_style).
 function ui_text(_x, _y, _text, _px, _col, _alpha) {
+    if (_col == c_white && !ui_old_style()) _col = UI_TEXT;
     var _scale = ui_font_for(_px);
     draw_set_color(_col);
     draw_set_alpha(_alpha);
@@ -146,8 +158,33 @@ function draw_nine(_spr, _frame, _x1, _y1, _x2, _y2, _margin, _scale, _col, _alp
 }
 
 /// A rounded panel for the HUD and prompts.
+/// The dark HUD panels (_col HUD_DARK) are drawn in the 0.5 style (draw_panel_ui) everywhere
+/// except in the friend's flat rooms, so every screen picks the new look up by itself.
+/// _alpha 0.82 (what most HUD panels ask for) or more = a full 0.5 panel; less fades it.
 function draw_panel(_x1, _y1, _x2, _y2, _radius, _col, _alpha) {
+    if (_col == HUD_DARK && !ui_old_style()) {
+        draw_panel_ui(_x1, _y1, _x2, _y2, min(1, _alpha / 0.82), UI_BORDER);
+        return;
+    }
     draw_nine(spr_panel, 0, _x1, _y1, _x2, _y2, 24, _radius / 20, _col, _alpha);
+}
+
+/// The 0.5 panel (ART_DIRECTION.md 3.2): a dark fill (UI_FILL, alpha 0.88) inside a thin border
+/// (_border, usually UI_BORDER; the route map uses gold under the mouse), corners rounded 6 px.
+/// On the HUD (Draw GUI) the border is 2 GUI px; over the game world (prompts in the room,
+/// drawn at 2x) it is 1 room px, which is 2 screen px as well. _alpha (0-1) fades the panel.
+function draw_panel_ui(_x1, _y1, _x2, _y2, _alpha, _border) {
+    var _gui = (event_type == ev_draw) && (event_number == ev_gui || event_number == ev_gui_begin || event_number == ev_gui_end);
+    var _b = _gui ? 2 : 1;      // border width
+    var _r = _gui ? 6 : 3;      // corner radius
+    draw_nine(spr_panel, 0, _x1, _y1, _x2, _y2, 24, _r / 20, _border, 0.95 * _alpha);
+    draw_nine(spr_panel, 0, _x1 + _b, _y1 + _b, _x2 - _b, _y2 - _b, 24, (_r - _b * 0.5) / 20, UI_FILL, 0.88 * _alpha);
+}
+
+/// Do HUD panels and text keep their old look here? Only in the friend's flat houses
+/// (tutorial, level1-3: houses without the 2.5D style). Every other room uses the 0.5 look.
+function ui_old_style() {
+    return house_is_room(room) && !style25_active();
 }
 
 /// Stretches a centred sprite over a rectangle, turned by _angle (a multiple of 90).

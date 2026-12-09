@@ -114,6 +114,7 @@ function stealth_noise(_x, _y, _radius, _loudness, _through_walls = false, _igno
         var _reach = _radius;
         if (!_through_walls && stealth_wall_on_line(_x, _y, _ex, _ey, _ignore)) _reach *= 0.5;
         if (_awake_only && !stealth_npc_awake()) _reach = 0;   // sleepers do not hear this one
+        if (kind == "sleeper" && house_mod_is("light")) _reach *= 1.5;   // "Light sleepers" twist (scr_map)
         if (point_distance(_x, _y, _ex, _ey) < _reach) stealth_npc_hear(_x, _y, _loudness);
     }
     // A faint ring on the floor shows the player how far the sound went.

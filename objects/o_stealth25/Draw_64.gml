@@ -40,6 +40,10 @@ draw_set_alpha(1);
 // --- The meter
 var _bx1 = _cx - 108;
 var _bx2 = _cx + 166;
+draw_box(_bx1 - 2, 45, _bx2 + 2, 47, UI_BORDER, _a);   // a 2 px frame (ART_DIRECTION.md 3.2)
+draw_box(_bx1 - 2, 65, _bx2 + 2, 67, UI_BORDER, _a);
+draw_box(_bx1 - 2, 47, _bx1, 65, UI_BORDER, _a);
+draw_box(_bx2, 47, _bx2 + 2, 65, UI_BORDER, _a);
 draw_box(_bx1, 47, _bx2, 65, c_black, 0.55 * _a);
 var _fill = _a;
 if (_seen) _fill = _a * (0.75 + 0.25 * sin(current_time / 60));   // flickers while you are seen
