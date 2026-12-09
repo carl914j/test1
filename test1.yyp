@@ -28,6 +28,14 @@
   "resources":[
     {"id":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},},
     {"id":{"name":"o_dice","path":"objects/o_dice/o_dice.yy",},},
+    {"id":{"name":"o_decor25","path":"objects/o_decor25/o_decor25.yy",},},
+    {"id":{"name":"o_floor25","path":"objects/o_floor25/o_floor25.yy",},},
+    {"id":{"name":"o_light25","path":"objects/o_light25/o_light25.yy",},},
+    {"id":{"name":"o_prop25","path":"objects/o_prop25/o_prop25.yy",},},
+    {"id":{"name":"o_wall25","path":"objects/o_wall25/o_wall25.yy",},},
+    {"id":{"name":"o_world25","path":"objects/o_world25/o_world25.yy",},},
+    {"id":{"name":"scr_style25","path":"scripts/scr_style25/scr_style25.yy",},},
+    {"id":{"name":"test25","path":"rooms/test25/test25.yy",},},
     {"id":{"name":"o_event","path":"objects/o_event/o_event.yy",},},
     {"id":{"name":"o_exit","path":"objects/o_exit/o_exit.yy",},},
     {"id":{"name":"o_floor","path":"objects/o_floor/o_floor.yy",},},
@@ -120,6 +128,7 @@
     {"roomId":{"name":"shop","path":"rooms/shop/shop.yy",},},
     {"roomId":{"name":"den","path":"rooms/den/den.yy",},},
     {"roomId":{"name":"event","path":"rooms/event/event.yy",},},
+    {"roomId":{"name":"test25","path":"rooms/test25/test25.yy",},},
   ],
   "templateType":"game",
   "TextureGroups":[

@@ -14,3 +14,6 @@ image_yscale = 28 / sprite_get_height(sprite_index);
 
 // Every room needs the game controller (HUD, timer). Create it if it is missing.
 if (!instance_exists(o_game)) instance_create_depth(0, 0, 0, o_game);
+
+// 2.5D rooms (with an o_world25) use a smaller collision box: just the feet.
+if (style25_active()) style25_player_setup();
