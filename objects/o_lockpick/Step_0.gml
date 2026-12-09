@@ -1,6 +1,9 @@
+/// The lockpick game on `lock` (an o_safe or an o_door25, see scr_doors).
+/// E or Space sets a pin while the needle is in the green zone. A miss breaks a pick and,
+/// in 2.5D rooms, makes a small noise. People can still see you while you pick.
 /// Once the run is over (busted or escaped) the lock picking stops at once.
 if (global.busted || global.escaped) { instance_destroy(); exit; }
-if (!instance_exists(lock)) { instance_destroy(); exit; }
+if (!lock_is_shut(lock)) { instance_destroy(); exit; }   // gone, or someone opened the door
 if (!ready) { ready = true; exit; }
 
 needle += spd * dir;
@@ -14,17 +17,15 @@ if (keyboard_check_pressed(ord("E")) || keyboard_check_pressed(vk_space)) {
         spd *= 1.2;
         zone_x = random_range(0.05, 0.95 - zone_w);
         if (pin >= lock.pins) {
-            // Open: the loot appears where the box was, ready to steal with E.
-            with (lock) {
-                instance_create_depth(box_cx() - 16, box_cy() - 16, -10, o_item, { item_name: item_name, item_value: item_value });
-                instance_destroy();
-            }
+            // Open: a door swings open; a safe's loot appears where it was, ready to steal with E.
+            lock_open(lock);
             instance_destroy();
             exit;
         }
     } else {
         global.run.picks -= 1;   // the pick breaks
         flash = 1;
+        lock_noise(lock, LOCK_MISS_RADIUS, LOCK_MISS_LOUD);   // snap! (2.5D rooms only)
         if (global.run.picks <= 0) { instance_destroy(); exit; }
     }
 }

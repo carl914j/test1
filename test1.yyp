@@ -26,6 +26,8 @@
   },
   "name":"test1",
   "resources":[
+    {"id":{"name":"o_door25","path":"objects/o_door25/o_door25.yy",},},
+    {"id":{"name":"scr_doors","path":"scripts/scr_doors/scr_doors.yy",},},
     {"id":{"name":"o_stealth25","path":"objects/o_stealth25/o_stealth25.yy",},},
     {"id":{"name":"o_npc25","path":"objects/o_npc25/o_npc25.yy",},},
     {"id":{"name":"scr_stealth","path":"scripts/scr_stealth/scr_stealth.yy",},},

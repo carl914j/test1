@@ -17,6 +17,11 @@ cam_y = 0;
 snow_sys = -1;
 snow_type = -1;
 
+shake = 0;   // screen shake, in room pixels (a door kicked in sets it, see scr_doors)
+
+// Doors kicked in, in this house (for the house's rating). Counted from 0 in every house.
+global.run_kicks = 0;
+
 // The burglar may already exist (it depends on the order instances are created in).
 with (o_player) style25_player_setup();
 

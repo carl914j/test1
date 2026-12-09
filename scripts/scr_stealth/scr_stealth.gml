@@ -69,13 +69,16 @@ function stealth_read_route(_text) {
 // ============================================================== noise
 
 /// Something made a sound at (_x, _y). Every o_npc25 within _radius hears it and its "?"
-/// fills by _loudness (1 = full at once). Sound goes through walls, but only half as far.
-function stealth_noise(_x, _y, _radius, _loudness) {
+/// fills by _loudness (1 = full at once). Sound goes through walls and shut doors, but only
+/// half as far - unless _through_walls is true (a door being kicked in: the whole house hears it).
+/// _ignore: a shut door that does not muffle this sound (the sound is made at that door itself,
+/// e.g. a pick snapping in its lock), or noone.
+function stealth_noise(_x, _y, _radius, _loudness, _through_walls = false, _ignore = noone) {
     with (o_npc25) {
         var _ex = box_cx();
         var _ey = box_cy();
         var _reach = _radius;
-        if (collision_line(_x, _y, _ex, _ey, o_wall25, false, true) != noone) _reach *= 0.5;
+        if (!_through_walls && stealth_wall_on_line(_x, _y, _ex, _ey, _ignore)) _reach *= 0.5;
         if (point_distance(_x, _y, _ex, _ey) < _reach) stealth_npc_hear(_x, _y, _loudness);
     }
     // A faint ring on the floor shows the player how far the sound went.
@@ -110,6 +113,21 @@ function stealth_npc_hear(_x, _y, _amount) {
 
 
 // ============================================================== sight
+
+/// Is there a wall or a shut door (o_door25) on the line between two points?
+/// Open doors have no collision box (see door_open in scr_doors), so they never count.
+/// _ignore: one door that does not count (optional), e.g. the door a sound is made at.
+function stealth_wall_on_line(_x1, _y1, _x2, _y2, _ignore = noone) {
+    if (collision_line(_x1, _y1, _x2, _y2, o_wall25, false, true) != noone) return true;
+    // Every shut door on the line, so that the ignored one can be skipped.
+    static _list = ds_list_create();
+    ds_list_clear(_list);
+    var _n = collision_line_list(_x1, _y1, _x2, _y2, o_door25, false, true, _list, false);
+    for (var _i = 0; _i < _n; _i++) {
+        if (_list[| _i] != _ignore) return true;
+    }
+    return false;
+}
 
 /// Is the line between two points blocked by a wall or furniture (o_wall and its children)?
 /// Anything the first point stands inside does not count (someone lying next to a sofa).
@@ -160,16 +178,16 @@ function stealth_see_rate(_close) {
     return _rate;
 }
 
-/// How far a ray goes before it hits a wall (vision cones stop at walls, not at furniture).
+/// How far a ray goes before it hits a wall or a shut door (vision cones stop there, not at furniture).
 function stealth_ray_length(_x, _y, _dir, _range) {
     var _ex = _x + lengthdir_x(_range, _dir);
     var _ey = _y + lengthdir_y(_range, _dir);
-    if (collision_line(_x, _y, _ex, _ey, o_wall25, false, true) == noone) return _range;
+    if (!stealth_wall_on_line(_x, _y, _ex, _ey)) return _range;
     var _lo = 0;
     var _hi = _range;
     repeat (6) {
         var _mid = (_lo + _hi) * 0.5;
-        if (collision_line(_x, _y, _x + lengthdir_x(_mid, _dir), _y + lengthdir_y(_mid, _dir), o_wall25, false, true) != noone) {
+        if (stealth_wall_on_line(_x, _y, _x + lengthdir_x(_mid, _dir), _y + lengthdir_y(_mid, _dir))) {
             _hi = _mid;
         } else {
             _lo = _mid;
@@ -274,6 +292,7 @@ function stealth_talker_step() {
 
 /// Run by o_npc25 in its Step event for a patrol: walks from point to point of its route,
 /// waits at each point, then walks on to the next (back to the first after the last).
+/// Shut doors on the way are opened as they reach them.
 function stealth_patrol_step() {
     walking = false;
     if (array_length(points) < 2) return;   // a route needs two points; otherwise stand still
@@ -292,6 +311,7 @@ function stealth_patrol_step() {
         wait_t = _goal.wait;
         goal = (goal + 1) mod array_length(points);
     } else {
+        stealth_patrol_open_doors(_dx, _dy, _dist);   // a shut door right ahead: open it (scr_doors)
         x += _dx / _dist * walk_speed;
         y += _dy / _dist * walk_speed;
         view_target = point_direction(0, 0, _dx, _dy);

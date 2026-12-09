@@ -9,6 +9,7 @@ walk_t = 0;          // counts up while walking, for a small walking wobble
 depth = -20;         // drawn on top of everything in the room
 sneaking = false;    // 2.5D rooms: true while Shift is held (half speed, no footsteps)
 step_noise_t = 0;    // counts up while walking; a footstep sound every STEALTH_STEP_EVERY frames
+use_target = noone;  // 2.5D rooms: the door or safe in reach (see scr_doors)
 
 // Collision box is always 28x28, whatever size the instance has in the room editor.
 image_xscale = 28 / sprite_get_width(sprite_index);

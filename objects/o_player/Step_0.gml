@@ -1,5 +1,9 @@
-/// Movement, sneaking, stealing and reaching the exit.
+/// Movement, sneaking, stealing, doors and locks, and reaching the exit.
 if (global.escaped || global.busted) exit;   // the run is over: stand still
+
+// Sneaking (2.5D rooms only): hold Shift to walk at half speed, without a sound.
+// Checked before the lockpick line, so holding Shift while picking still makes you harder to spot.
+sneaking = style25_active() && keyboard_check(vk_shift);
 
 if (instance_exists(o_lockpick)) exit;   // stand still while picking a lock
 
@@ -12,9 +16,6 @@ if (_moving) {
     facing = point_direction(0, 0, _dx, _dy);
     walk_t += 1;
 }
-
-// Sneaking (2.5D rooms only): hold Shift to walk at half speed, without a sound
-sneaking = style25_active() && keyboard_check(vk_shift);
 
 // Same speed on diagonals
 var _speed = move_speed;
@@ -64,8 +65,14 @@ with (o_item) {
 
 target = _target;
 
-// --- Locked boxes: E next to one starts the lockpick game (when no loot is in reach)
-if (target == noone && keyboard_check_pressed(ord("E"))) {
+// --- Doors and safes (when no loot is in reach)
+if (style25_active()) {
+    // 2.5D rooms: E opens a door or picks a lock, F kicks a locked door in (see scr_doors).
+    use_target = noone;
+    if (target == noone) use_target = player_find_use();
+    player_use_step();
+} else if (target == noone && keyboard_check_pressed(ord("E"))) {
+    // Other rooms: E next to a locked box starts the lockpick game.
     var _lock = collision_circle(_px, _py, pickup_range, o_safe, false, true);
     if (_lock != noone && global.run.picks > 0) {
         instance_create_depth(0, 0, -100, o_lockpick, { lock: _lock });

@@ -45,7 +45,8 @@ function level_total() {
     return _n;
 }
 
-/// The "Steal Laptop $900" prompt over the item the player can reach. Run by o_player.
+/// The "Steal Laptop $900" prompt over the item the player can reach, or (2.5D rooms) the
+/// "E Open" / "E Pick lock" prompt over the door or safe in reach. Run by o_player.
 function player_draw_prompt() {
     if (instance_exists(target)) {
         var _text_px = 12;
@@ -69,5 +70,7 @@ function player_draw_prompt() {
         ui_text(_x1 + 28, _mid_y, _name, _text_px, c_white, 1);
         ui_text(_x1 + 28 + _name_w + 8, _mid_y, _price, _text_px, HUD_GOLD, 1);
         draw_set_valign(fa_top);
+    } else if (instance_exists(use_target)) {
+        player_draw_use_prompt();   // a door or safe in reach (2.5D rooms, see scr_doors)
     }
 }

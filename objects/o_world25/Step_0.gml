@@ -1,4 +1,4 @@
-/// Hide the old top-down helpers, put loot on top of furniture, and let it snow.
+/// Hide the old top-down helpers, put loot on top of furniture, sort safes, and let it snow.
 
 // o_game creates these for the flat look; this room draws its own floor and shadows.
 with (o_ground) visible = false;
@@ -17,6 +17,8 @@ if (!sorted) {
         }
         depth = _item_depth;
     }
+    // Safes stand on the floor like furniture.
+    with (o_safe) depth = -box_y2();
     with (o_decor25) {
         if (!look.flat) {
             var _dx = (art_x1 + art_x2) / 2;

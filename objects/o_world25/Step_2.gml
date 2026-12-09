@@ -22,4 +22,12 @@ cam_x += (_tx - cam_x) * 0.12;
 cam_y += (_ty - cam_y) * 0.12;
 cam_x = clamp(cam_x, 0, max(0, room_width - S25_VIEW_W));
 cam_y = clamp(cam_y, 0, max(0, room_height - S25_VIEW_H));
-camera_set_view_pos(_cam, round(cam_x / S25) * S25, round(cam_y / S25) * S25);
+// Screen shake (a door kicked in): a jolt of whole art pixels that dies down quickly.
+var _shake_x = 0;
+var _shake_y = 0;
+if (shake > 0) {
+    _shake_x = round(random_range(-shake, shake) / S25) * S25;
+    _shake_y = round(random_range(-shake, shake) / S25) * S25;
+    shake = max(0, shake - 0.5);
+}
+camera_set_view_pos(_cam, round(cam_x / S25) * S25 + _shake_x, round(cam_y / S25) * S25 + _shake_y);

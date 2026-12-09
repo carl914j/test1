@@ -55,9 +55,9 @@ if (room != hideout) {
 var _keys = ["WASD", "E", "R", "ESC"];
 var _acts = ["Move", "Steal", "Restart", "Quit"];
 if (style25_active()) {
-    // 2.5D rooms: Shift sneaks (see scr_stealth)
-    _keys = ["WASD", "SHIFT", "E", "R", "ESC"];
-    _acts = ["Move", "Sneak", "Steal", "Restart", "Quit"];
+    // 2.5D rooms: Shift sneaks (see scr_stealth), E also opens doors, F kicks them (scr_doors)
+    _keys = ["WASD", "SHIFT", "E", "F", "R", "ESC"];
+    _acts = ["Move", "Sneak", "Steal / Open", "Kick", "Restart", "Quit"];
 }
 var _key_count = array_length(_keys);
 var _hint_px = 20;
