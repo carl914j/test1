@@ -133,11 +133,13 @@ function house_is_room(_room) {
 /// Add a line here when you make a new house.
 function house_par(_room) {
     switch (_room) {
-        case test25:   return 90;
-        case tutorial: return 60;
-        case level1:   return 60;
-        case level2:   return 60;
-        case level3:   return 60;
+        case test25:      return 90;
+        case h_cottage:   return 75;    // first 2.5D house (easy)
+        case h_townhouse: return 120;   // second 2.5D house (medium)
+        case tutorial:    return 60;
+        case level1:      return 60;
+        case level2:      return 60;
+        case level3:      return 60;
     }
     return 60;   // any other house
 }

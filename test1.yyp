@@ -26,6 +26,8 @@
   },
   "name":"test1",
   "resources":[
+    {"id":{"name":"h_townhouse","path":"rooms/h_townhouse/h_townhouse.yy",},},
+    {"id":{"name":"h_cottage","path":"rooms/h_cottage/h_cottage.yy",},},
     {"id":{"name":"scr_score","path":"scripts/scr_score/scr_score.yy",},},
     {"id":{"name":"o_laser_post25","path":"objects/o_laser_post25/o_laser_post25.yy",},},
     {"id":{"name":"o_fusebox25","path":"objects/o_fusebox25/o_fusebox25.yy",},},
@@ -140,6 +142,8 @@
     {"roomId":{"name":"den","path":"rooms/den/den.yy",},},
     {"roomId":{"name":"event","path":"rooms/event/event.yy",},},
     {"roomId":{"name":"test25","path":"rooms/test25/test25.yy",},},
+    {"roomId":{"name":"h_cottage","path":"rooms/h_cottage/h_cottage.yy",},},
+    {"roomId":{"name":"h_townhouse","path":"rooms/h_townhouse/h_townhouse.yy",},},
   ],
   "templateType":"game",
   "TextureGroups":[
