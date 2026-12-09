@@ -12,7 +12,7 @@
 ///                in straight lines, so leave a clear path between the points.
 ///   look_every - talker only: seconds of chatting between two glances
 ///   look_dir   - talker only: where they glance: "down", "up", "left" or "right"
-///   outfit     - "pyjamas", "house", "dress" or "guard". Empty: pyjamas for sleepers,
+///   outfit     - "pyjamas", "house", "dress", "guard", "butler" or "maid". Empty: pyjamas for sleepers,
 ///                guard for patrols, house for talkers.
 
 // The collision box becomes the feet (22 x 12), where the block's bottom middle was.
@@ -73,5 +73,10 @@ if (kind == "patrol") {
         goal = 1 mod array_length(points);
     }
 }
+
+// Sleepers on a bed (an o_prop25 "bed single" / "bed double" under their feet) are drawn
+// just in front of it. The bed is looked up on the first End Step, once every prop exists.
+on_bed = noone;       // the bed they lie on, or noone
+bed_looked = false;   // true once on_bed has been looked up
 
 depth = -box_y2();   // sorted with the furniture and the player

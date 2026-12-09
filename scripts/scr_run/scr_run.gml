@@ -68,16 +68,20 @@ function map_node(_x, _y, _kind, _room, _next) {
 
 /// The route. x and y are screen positions on the 1920x1080 map.
 /// _next lists the nodes you can go to from this one (by their number in the list).
+/// Houses get harder along the route: first the friend's flat (tutorial) or the cottage (easy),
+/// then the townhouse or the penthouse apartment (medium, one of the two per run), and the
+/// mansion is the boss house.
 function map_build() {
+    var _middle = choose(h_townhouse, h_apartment);   // run_start has called randomize()
     global.map = [
-        map_node( 160, 540, "start", noone,    [1, 2]),   // 0
-        map_node( 460, 340, "house", tutorial, [3]),      // 1
-        map_node( 460, 740, "house", level1,   [4]),      // 2
-        map_node( 760, 340, "shop",  noone,    [5]),      // 3
-        map_node( 760, 740, "event", noone,    [5, 6]),   // 4
-        map_node(1100, 540, "house", level1,   [7]),      // 5
-        map_node(1100, 840, "den",   noone,    [7]),      // 6
-        map_node(1500, 540, "boss",  level1,   []),       // 7
+        map_node( 160, 540, "start", noone,     [1, 2]),   // 0
+        map_node( 460, 340, "house", tutorial,  [3]),      // 1
+        map_node( 460, 740, "house", h_cottage, [4]),      // 2
+        map_node( 760, 340, "shop",  noone,     [5]),      // 3
+        map_node( 760, 740, "event", noone,     [5, 6]),   // 4
+        map_node(1100, 540, "house", _middle,   [7]),      // 5
+        map_node(1100, 840, "den",   noone,     [7]),      // 6
+        map_node(1500, 540, "boss",  h_mansion, []),       // 7
     ];
     global.map[0].done = true;
 }

@@ -328,6 +328,20 @@ function stealth_patrol_step() {
     }
 }
 
+/// Run by an o_npc25 sleeper (End Step, once): the bed it lies on, or noone.
+/// A bed is an o_prop25 whose kind is a bed (look.bed, see style25_catalog) and whose art
+/// rectangle has the sleeper's feet in it. Nobody moves while asleep and people never collide
+/// with furniture, so the bed's collision box does not get in their way.
+function stealth_npc_find_bed() {
+    var _fx = box_cx();
+    var _fy = box_y2();
+    var _bed = noone;
+    with (o_prop25) {
+        if (look.bed && _fx >= art_x1 && _fx <= art_x2 && _fy >= art_y1 && _fy <= art_y2) _bed = id;
+    }
+    return _bed;
+}
+
 /// Is this o_npc25 awake (eyes open, or at least standing up)? Sleepers lying down are not.
 function stealth_npc_awake() {
     if (kind != "sleeper") return true;
@@ -349,8 +363,11 @@ function stealth_npc_draw() {
     var _spr = style25_npc_sprite(outfit_name);
 
     if (kind == "sleeper" && state == "sleep") {
-        draw_sprite_ext(spr_shadow, 0, _cx, _by - 4, 52 / 64, 14 / 64, 0, c_white, 0.4);
-        draw_sprite_ext(_spr, 9, _cx, _by, S25, S25, 0, c_white, 1);
+        // Lying down: head on the left - or on the right on a flipped bed (headboard on the right).
+        var _lie_flip = 1;
+        if (on_bed != noone && instance_exists(on_bed) && on_bed.flip) _lie_flip = -1;
+        if (on_bed == noone) draw_sprite_ext(spr_shadow, 0, _cx, _by - 4, 52 / 64, 14 / 64, 0, c_white, 0.4);
+        draw_sprite_ext(_spr, 9, _cx, _by, _lie_flip * S25, S25, 0, c_white, 1);
         return;
     }
 

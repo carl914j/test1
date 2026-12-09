@@ -136,6 +136,8 @@ function house_par(_room) {
         case test25:      return 90;
         case h_cottage:   return 75;    // first 2.5D house (easy)
         case h_townhouse: return 120;   // second 2.5D house (medium)
+        case h_apartment: return 140;   // penthouse apartment (medium-hard)
+        case h_mansion:   return 200;   // the boss house
         case tutorial:    return 60;
         case level1:      return 60;
         case level2:      return 60;

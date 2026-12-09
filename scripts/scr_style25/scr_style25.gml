@@ -248,7 +248,8 @@ function style25_npc_rows(_dir, _step) {
 }
 
 /// The colours of an outfit for style25_npc_rows. Letters not listed use the burglar's colours.
-/// "pyjamas" (sleepers), "house" and "dress" (people at home), "guard" (patrols).
+/// "pyjamas" (sleepers), "house" and "dress" (people at home), "guard" (patrols),
+/// "butler" and "maid" (the mansion's staff).
 function style25_outfit(_name) {
     switch (string_lower(_name)) {
         case "pyjamas":
@@ -273,6 +274,22 @@ function style25_outfit(_name) {
                 c: make_color_rgb(54, 66, 108),   C: make_color_rgb(38, 46, 80),    // uniform
                 a: make_color_rgb(255, 214, 74),                                    // badge
                 q: make_color_rgb(44, 48, 64),    Q: make_color_rgb(32, 34, 46),
+                f: make_color_rgb(26, 24, 26),
+            };
+        case "butler":
+            return {
+                h: make_color_rgb(150, 150, 158), H: make_color_rgb(112, 112, 120), // grey hair
+                c: make_color_rgb(40, 38, 48),    C: make_color_rgb(26, 24, 32),    // black tailcoat
+                a: make_color_rgb(236, 236, 242),                                   // white shirt
+                q: make_color_rgb(36, 34, 42),    Q: make_color_rgb(24, 22, 28),
+                f: make_color_rgb(20, 18, 22),
+            };
+        case "maid":
+            return {
+                h: make_color_rgb(96, 60, 40),    H: make_color_rgb(70, 42, 28),
+                c: make_color_rgb(44, 44, 64),    C: make_color_rgb(30, 30, 46),    // dark dress
+                a: make_color_rgb(236, 236, 242),                                   // white collar
+                q: make_color_rgb(226, 228, 238), Q: make_color_rgb(190, 194, 210), // white apron
                 f: make_color_rgb(26, 24, 26),
             };
     }
@@ -331,6 +348,115 @@ function style25_paint_lying(_outfit) {
     draw_box(13, 21, 23, 22, _blanket_dark, 1);
 }
 
+/// A bed seen from the front, as rows of pixels: the headboard on the left (where the pillow
+/// is), the footboard on the right, a green blanket. _double: a deeper bed with two pillows.
+/// The letters' colours are in style25_bed_colours. Used by style25_assets (global.s25_made).
+function style25_bed_rows(_double) {
+    if (_double) {
+        return [
+            "oooooo..............................",
+            "oWWwdo..............................",
+            "oWWwdo..............................",
+            "oWWwdo..............................",
+            "oWWwdo..............................",
+            "oWWwdoooooooooooooooooooooooooo.....",
+            "oWWwdossssssssskkbbbbbbbBbbbbbo.....",
+            "oWWwdossssssssskkbbbbbbbBbbbbbo.....",
+            "oWWwdoSSSSSSSSskkbbbbbbbBbbbbboooooo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSPPPPPPSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSSSSSSSSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSSSSSSSSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSPPPPPPSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSSSSSSSSskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdossssssssskkBBBBBBBBBBBBBoWWwdo",
+            "oWWwdossssssssskkbbbbbbbBbbbbboWWwdo",
+            "oWWwdoSSSSSSSSSBBBBBBBBBBBBBBBoWWwdo",
+            "oWWwdoSSSSSSSSSBBBBBBBBBBBBBBBoWWwdo",
+            "oWWwdoSSSSSSSSSBBBBBBBBBBBBBBBoWWwdo",
+            "oWWwdoWWWWWWWWWWWWWWWWWWWWWWWWoWWwdo",
+            "oWWwdowwwwwwwwwwwwwwwwwwwwwwwwoWWwdo",
+            "oWWwdowwwwwwwwwwwwwwwwwwwwwwwwoWWwdo",
+            "oWWwdowwwwwwwwwwwwwwwwwwwwwwwwoWWwdo",
+            "oWWwdoddddddddddddddddddddddddoWWwdo",
+            "oooooooooooooooooooooooooooooooooooo",
+            ".oddo..........................oddo.",
+            ".oddo..........................oddo.",
+            ".oooo..........................oooo.",
+        ];
+    }
+    return [
+        "oooooo..............................",
+        "oWWwdo..............................",
+        "oWWwdo..............................",
+        "oWWwdo..............................",
+        "oWWwdo..............................",
+        "oWWwdoooooooooooooooooooooooooo.....",
+        "oWWwdossssssssskkbbbbbbbBbbbbbo.....",
+        "oWWwdossssssssskkbbbbbbbBbbbbbo.....",
+        "oWWwdoSSSSSSSSskkbbbbbbbBbbbbboooooo",
+        "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdoSppppppSskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdoSPPPPPPSskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdoSSSSSSSSskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdossssssssskkBBBBBBBBBBBBBoWWwdo",
+        "oWWwdossssssssskkbbbbbbbBbbbbboWWwdo",
+        "oWWwdoSSSSSSSSSBBBBBBBBBBBBBBBoWWwdo",
+        "oWWwdoSSSSSSSSSBBBBBBBBBBBBBBBoWWwdo",
+        "oWWwdoSSSSSSSSSBBBBBBBBBBBBBBBoWWwdo",
+        "oWWwdoWWWWWWWWWWWWWWWWWWWWWWWWoWWwdo",
+        "oWWwdowwwwwwwwwwwwwwwwwwwwwwwwoWWwdo",
+        "oWWwdowwwwwwwwwwwwwwwwwwwwwwwwoWWwdo",
+        "oWWwdowwwwwwwwwwwwwwwwwwwwwwwwoWWwdo",
+        "oWWwdoddddddddddddddddddddddddoWWwdo",
+        "oooooooooooooooooooooooooooooooooooo",
+        ".oddo..........................oddo.",
+        ".oddo..........................oddo.",
+        ".oooo..........................oooo.",
+    ];
+}
+
+/// The colours of the letters in style25_bed_rows.
+function style25_bed_colours() {
+    return {
+        o: make_color_rgb(35, 26, 33),     // outline
+        w: make_color_rgb(145, 80, 39),    // wood
+        W: make_color_rgb(176, 108, 58),   // wood, lit
+        d: make_color_rgb(117, 61, 30),    // wood, dark
+        s: make_color_rgb(226, 228, 238),  // sheet
+        S: make_color_rgb(188, 192, 210),  // sheet, shade
+        p: make_color_rgb(244, 244, 250),  // pillow
+        P: make_color_rgb(206, 208, 222),  // pillow, shade
+        b: make_color_rgb(96, 128, 90),    // blanket (the same green as a sleeper's, see style25_paint_lying)
+        B: make_color_rgb(70, 96, 66),     // blanket, dark
+        k: make_color_rgb(132, 164, 120),  // blanket, folded edge
+    };
+}
+
 /// The sprite of an outfit (made in style25_assets). Unknown names get "house".
 function style25_npc_sprite(_outfit) {
     var _key = string_lower(_outfit);
@@ -344,7 +470,7 @@ function style25_hash(_x, _y) {
 }
 
 /// Builds the sprites this look makes from code: the burglar, the soft light, snow,
-/// the outside wall, a snowflake and the people living in the houses. Runs once per game, from o_world25's Draw Begin
+/// the outside wall, a snowflake, the people living in the houses and the beds. Runs once per game, from o_world25's Draw Begin
 /// (sprites can only be painted while drawing).
 function style25_assets() {
     if (variable_global_exists("s25_ready") && global.s25_ready) return;
@@ -441,7 +567,7 @@ function style25_assets() {
     // --- The people living in the houses (o_npc25): one sprite per outfit, 24 x 23 pixels,
     //     origin at the feet. Frames 0-8 are laid out like the burglar's; frame 9 is asleep.
     global.s25_npc = {};
-    var _outfits = ["pyjamas", "house", "dress", "guard"];
+    var _outfits = ["pyjamas", "house", "dress", "guard", "butler", "maid"];
     _surf = surface_create(24, 23);
     for (var _o = 0; _o < array_length(_outfits); _o++) {
         var _outfit = style25_outfit(_outfits[_o]);
@@ -463,6 +589,18 @@ function style25_assets() {
         }
         global.s25_npc[$ _outfits[_o]] = _spr;
     }
+    surface_free(_surf);
+
+    // --- Furniture the art sheets do not have (o_prop25 kinds whose catalog sprite is -1):
+    //     the single bed at x 0, the double bed at x 36 (see style25_bed_rows).
+    var _bed_colours = style25_bed_colours();
+    _surf = surface_create(72, 46);
+    surface_set_target(_surf);
+    draw_clear_alpha(c_black, 0);
+    style25_paint_outfit(style25_bed_rows(false), _bed_colours, 0, 0);
+    style25_paint_outfit(style25_bed_rows(true), _bed_colours, 36, 0);
+    surface_reset_target();
+    global.s25_made = sprite_create_from_surface(_surf, 0, 0, 72, 46, false, false, 0, 0);
     surface_free(_surf);
 }
 
@@ -588,7 +726,7 @@ function style25_wall_draw() {
 /// _w, _h, _sx, _sy: where it is on its sheet (art pixels).
 /// _foot: how deep the part standing on the floor is (art pixels). That part blocks the player.
 function style25_entry(_spr, _sx, _sy, _w, _h, _foot) {
-    return { spr: _spr, sx: _sx, sy: _sy, w: _w, h: _h, foot: _foot, flat: false, light: undefined };
+    return { spr: _spr, sx: _sx, sy: _sy, w: _w, h: _h, foot: _foot, flat: false, light: undefined, bed: false };
 }
 
 /// Every piece of furniture o_prop25 and o_decor25 can show, by name.
@@ -597,6 +735,7 @@ function style25_catalog() {
     static _cat = undefined;
     if (is_undefined(_cat)) {
         var _f = TopDownHouse_FurnitureState1;
+        var _m = -1;   // painted at runtime (global.s25_made, see style25_assets): the art sheets have no beds
         _cat = {
             // living room
             sofa:           style25_entry(_f,  24, 167, 49, 26, 12),
@@ -622,6 +761,8 @@ function style25_catalog() {
             nightstand:     style25_entry(_f,   6,   5, 20, 23, 10),
             tv_desk:        style25_entry(_f, 189, 262, 18, 25, 10),
             ironing_board:  style25_entry(_f,  51, 265, 25, 22,  6),
+            bed_single:     style25_entry(_m,   0,   0, 36, 34, 24),   // headboard on the left
+            bed_double:     style25_entry(_m,  36,   0, 36, 46, 36),
             // kitchen
             fridge:         style25_entry(_f,  35, 196, 26, 55, 12),
             stove:          style25_entry(_f,  65, 191, 30, 44, 16),
@@ -642,6 +783,8 @@ function style25_catalog() {
         _cat.rug.flat = true;
         _cat.rug_long.flat = true;
         _cat.rug_oval.flat = true;
+        _cat.bed_single.bed = true;   // a sleeper lying on it is drawn on top (o_npc25 End Step)
+        _cat.bed_double.bed = true;
 
         // Things that give light: [x offset, height above the floor (art px), radius (art px), colour, flicker]
         _cat.floor_lamp.light = [0, 40, 90, "warm", false];
@@ -707,7 +850,9 @@ function style25_prop_draw() {
         var _target = (look.h - look.foot > 20 && style25_hides_player(art_x1, art_y1, art_x2, art_y2, art_y2)) ? 0.5 : 1;
         fade += (_target - fade) * 0.2;
     }
-    style25_part(look.spr, look.sx, look.sy, look.w, look.h, art_x1, art_y1, flip, fade);
+    var _spr = look.spr;
+    if (_spr == -1) _spr = global.s25_made;   // beds: painted at runtime by style25_assets
+    style25_part(_spr, look.sx, look.sy, look.w, look.h, art_x1, art_y1, flip, fade);
 }
 
 

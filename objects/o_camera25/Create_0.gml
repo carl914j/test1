@@ -8,9 +8,11 @@
 ///   sweep_time       - seconds for one turn from one end to the other
 ///   wait             - seconds it stays still at each end
 ///   range            - how far it sees, in room pixels
+///   offset           - seconds its rhythm starts ahead (0 or more), so two cameras can sweep
+///                      one after the other and leave a gap between them
 /// Uses: clock, view_dir, eye_x, eye_y, cam_top, seeing, see_rate, disabled, fade, my_wall, wall_looked.
 
-clock = 0;               // frames since the room started: drives the sweep rhythm
+clock = round(max(0, offset) * game_get_speed(gamespeed_fps));   // drives the sweep rhythm (frames, plus the offset)
 view_dir = angle_a;      // where it looks now
 disabled = false;        // true once the power is cut (o_fusebox25): stops for good
 seeing = false;          // true while it can see the burglar
