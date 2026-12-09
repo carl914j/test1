@@ -170,6 +170,8 @@ function house_par(_room) {
 /// Run by o_game on the first Step of a house (by then every item and safe in the room exists).
 /// Starts tracking the house in global.house (see the top of this file).
 function house_start() {
+    house_mod_start();   // the house's twist from the route map, e.g. loot worth 1.5x (scr_map)
+
     // Everything there is to steal: the loose items, and what is locked in the safes.
     var _total = 0;
     with (o_item) _total += item_value;

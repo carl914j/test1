@@ -74,7 +74,8 @@ r.add('o_hideout', 0, 0)
 # --- Out the front door: START (a fresh run, then the route map)
 r.rect('o_exit', 432, 624, 528, 672)
 
-# --- The burglar starts inside, just above the front door
-r.add('o_player', 466, 460)
+# --- The burglar starts inside, below the planning board (0.5 map track: was (466, 460), right
+#     above the front door, so the first step down walked straight out to START)
+r.add('o_player', 272, 300)
 
 r.save()

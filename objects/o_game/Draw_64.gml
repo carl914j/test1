@@ -86,6 +86,11 @@ var _alarm_on = variable_global_exists("alarm") && global.alarm;
 if (banner_t > 0 && !global.escaped && !global.busted && !results_open() && !_alarm_on) {
     draw_set_halign(fa_center);
     ui_text_shadow(_gw * 0.5, 170, string_upper(house_title(room)), 64, c_white, clamp(banner_t / 40, 0, 1));
+    // The house's twist from the route map, under its name ("Power cut", see scr_map)
+    if (variable_global_exists("house_mod") && global.house_mod != "" && house_is_room(room)) {
+        ui_text_shadow(_gw * 0.5, 232, map_mod_title(global.house_mod) + ": " + map_mod_text(global.house_mod),
+            30, HUD_GOLD, clamp(banner_t / 40, 0, 1));
+    }
 }
 
 // --- End screen

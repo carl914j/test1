@@ -26,6 +26,7 @@
   },
   "name":"test1",
   "resources":[
+    {"id":{"name":"scr_map","path":"scripts/scr_map/scr_map.yy",},},
     {"id":{"name":"o_stash25","path":"objects/o_stash25/o_stash25.yy",},},
     {"id":{"name":"o_board25","path":"objects/o_board25/o_board25.yy",},},
     {"id":{"name":"scr_hideout","path":"scripts/scr_hideout/scr_hideout.yy",},},

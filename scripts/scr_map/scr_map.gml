@@ -1,0 +1,1046 @@
+/// scr_map - the route map of a run: how it is made (map_build) and how it is painted (o_map).
+///
+/// THE ROUTE (a small "Slay the Spire" map, new every run):
+///   - Columns from left to right: the hideout (START), 5 or 6 columns of stops, the mansion (BOSS).
+///   - Every column between has 2 or 3 stops, standing on 4 rows ("lanes").
+///   - Column 1 is an easy house: the tutorial or the cottage (one of each when there are 2).
+///   - The other columns mix houses (townhouse, penthouse), shops, events (?) and dice dens.
+///   - Roads only go one column to the right. Every stop has 1 or 2 roads on, and every stop
+///     can be reached from the hideout and leads on to the mansion.
+///   - Roads are joined in "stars" (one stop to two, two to one, or one to one), top to bottom,
+///     each star in its own band of rows: so roads never cross or run into each other.
+///   - Every way through has a shop, 3 or 4 houses before the mansion, and never the same kind of
+///     stop twice in a row (no shop after a shop, no townhouse after a townhouse).
+///   - About half the 2.5D houses get a TWIST (node.modifier, see house_mod_start below):
+///       "power" Power cut:      the fuse box is already off (only houses that have one)
+///       "big"   Big score:      everything in the house is worth 1.5x
+///       "light" Light sleepers: sleepers hear you from 1.5x as far
+///     You see the twist of the stops you can go to; the shop's Town map shows them all.
+///   A node: { x, y (GUI px on the 1920x1080 map), kind, room, next (node numbers), done, modifier, col }.
+///   tools/render_map.py is a Python copy of this file: it tests thousands of maps and draws them.
+///
+/// THE PICTURE: a snowy town at night, in the game's pixel scale (ART_DIRECTION.md 3.1).
+///   The still parts (ground, roads, trees, lamp posts, the houses) are painted ONCE into a
+///   480x270 surface (1 art px each) and drawn 4x as big. Glows, snow, rings, the burglar and
+///   the labels are drawn on top every frame by o_map.
+
+#macro MAP_ART_W 480     // the map picture in art pixels (shown 4x: 1920x1080)
+#macro MAP_ART_H 270
+#macro MAP_MID_Y 508     // the row of the hideout and the mansion (GUI px)
+
+// Colours of the map (names from ART_DIRECTION.md 3.0 / 3.1)
+#macro MAP_INK       make_color_rgb(28, 18, 21)
+#macro MAP_GROUND    make_color_rgb(44, 40, 51)
+#macro MAP_DRIFT     make_color_rgb(58, 53, 66)
+#macro MAP_BARE      make_color_rgb(20, 18, 24)
+#macro MAP_SPARKLE   make_color_rgb(81, 74, 92)
+#macro MAP_ROAD      make_color_rgb(74, 67, 82)
+#macro MAP_ROAD_EDGE make_color_rgb(22, 19, 26)
+#macro MAP_TRACK     make_color_rgb(59, 53, 66)
+#macro MAP_STEP      make_color_rgb(110, 101, 120)
+#macro MAP_LAMP      make_color_rgb(255, 176, 96)
+#macro MAP_LIT       make_color_rgb(255, 196, 106)
+#macro MAP_HOVER     make_color_rgb(255, 233, 168)
+
+
+// ============================================================== making the route
+
+// global.map is read through these three: the GML checker mistakes "global.map" for the room
+// called map, and the @type line tells it this is the list of stops.
+
+/// How many stops the route has.
+function map_count() {
+    /// @type {Array<Struct>}
+    var _nodes = global.map;
+    return array_length(_nodes);
+}
+
+/// Adds a stop at the end of the route.
+function map_add(_node) {
+    /// @type {Array<Struct>}
+    var _nodes = global.map;
+    array_push(_nodes, _node);
+}
+
+/// Takes _count stops away, from stop number _first on.
+function map_remove(_first, _count) {
+    /// @type {Array<Struct>}
+    var _nodes = global.map;
+    array_delete(_nodes, _first, _count);
+}
+
+/// The y of a lane (row) on the map, in GUI px. Lanes 0-3, from the top.
+function map_lane_y(_lane) {
+    return 248 + _lane * 172;
+}
+
+/// The x of column _c (0 = the hideout, _last = the mansion), on whole art pixels.
+function map_col_x(_c, _last) {
+    return round((160 + _c * 1600 / _last) / 4) * 4;
+}
+
+/// Makes a new route for the run in global.map. run_start has called randomize().
+/// A try can fail (roads that can't be joined, no good mix of stops): then it tries again.
+/// After 50 failed tries (never seen in tools/render_map.py's tests) the fixed map is used.
+function map_build() {
+    global.run.map_seed = irandom(999999);   // trees and snow on the map picture (scr_map)
+    for (var _try = 0; _try < 50; _try++) {
+        if (map_try_build()) {
+            global.map[0].done = true;
+            return;
+        }
+    }
+    map_build_fixed();
+}
+
+/// Logs the map for tools/render_map.py --json ("MAP JSON: {...}" in the Output window):
+/// o_map's Create calls it, so it shows where you are now (node), the roads walked (trail) and
+/// the map seed. Rooms are written as their names: json_stringify would write a room as a
+/// number or "@ref room(N)", which the tool can't read.
+function map_debug_dump() {
+    /// @type {Array<Struct>}
+    var _nodes = global.map;
+    var _out = [];
+    for (var _i = 0; _i < array_length(_nodes); _i++) {
+        var _n = _nodes[_i];
+        array_push(_out, {
+            x: _n.x, y: _n.y, kind: _n.kind, next: _n.next, done: _n.done, col: _n.col,
+            modifier: _n.modifier, room: (_n.room == noone) ? "" : room_get_name(_n.room)
+        });
+    }
+    show_debug_message("MAP JSON: " + json_stringify({
+        node: global.run.node, trail: global.run.trail, seed: global.run.map_seed, map: _out
+    }));
+}
+
+/// One try at a route. Returns false if it did not work out.
+function map_try_build() {
+    var _mid = irandom_range(5, 6);   // columns of stops between the hideout and the mansion
+    var _last = _mid + 1;
+    global.map = [ map_node(map_col_x(0, _last), MAP_MID_Y, "start", noone, []) ];
+    var _cols = [ [0] ];              // the node numbers in each column
+    for (var _c = 1; _c <= _mid; _c++) {
+        var _col = map_add_column(_cols[_c - 1], _c, _last);
+        if (array_length(_col) == 0) return false;
+        array_push(_cols, _col);
+    }
+    map_add(map_node(map_col_x(_last, _last), MAP_MID_Y, "boss", h_mansion, []));
+    global.map[map_count() - 1].col = _last;
+    array_push(_cols, [map_count() - 1]);
+    map_link(_cols[_mid], _cols[_last]);   // all of the last column to the mansion: always works
+
+    for (var _k = 0; _k < 100; _k++) {
+        map_roll_kinds(_cols);
+        if (map_kinds_ok()) {
+            map_roll_mods();
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Adds column _c: 2 or 3 stops on random lanes, joined to the column before (_prev).
+/// Lanes that can't be joined without roads touching are tried again (up to 30 times).
+/// Returns the new node numbers, or [] if it never worked.
+function map_add_column(_prev, _c, _last) {
+    for (var _try = 0; _try < 30; _try++) {
+        var _lanes = map_pick_lanes(irandom_range(2, 3));
+        var _first = map_count();
+        var _col = [];
+        for (var _i = 0; _i < array_length(_lanes); _i++) {
+            var _node = map_node(map_col_x(_c, _last), map_lane_y(_lanes[_i]), "", noone, []);
+            _node.col = _c;
+            map_add(_node);
+            array_push(_col, _first + _i);
+        }
+        if (map_link(_prev, _col)) return _col;
+        // Take the column away again, and the roads that were already joined to it
+        map_remove(_first, array_length(_col));
+        for (var _i = 0; _i < array_length(_prev); _i++) global.map[_prev[_i]].next = [];
+    }
+    return [];
+}
+
+/// _count different lanes out of the 4, from the top down.
+function map_pick_lanes(_count) {
+    var _lanes = [0, 1, 2, 3];
+    while (array_length(_lanes) > _count) array_delete(_lanes, irandom(array_length(_lanes) - 1), 1);
+    return _lanes;
+}
+
+/// Joins column _a to column _b (arrays of node numbers, top to bottom) with roads, in "stars":
+/// 1 stop to 1, 1 to 2 or 2 to 1, from the top down. Each star must sit below the one before
+/// it (all its stops lower than all the stops of that star), so no roads cross or touch.
+/// The hideout and the mansion are one star with every stop of the column next to them.
+/// Returns false if the lanes can't be joined like that.
+function map_link(_a, _b) {
+    var _na = array_length(_a);
+    var _nb = array_length(_b);
+    if (_na == 1 || _nb == 1) {
+        for (var _i = 0; _i < _na; _i++) {
+            for (var _j = 0; _j < _nb; _j++) array_push(global.map[_a[_i]].next, _b[_j]);
+        }
+        return true;
+    }
+    var _ia = 0;          // the first stop of each column not joined yet
+    var _ib = 0;
+    var _last_y = -1;     // the lowest stop of the star above
+    var _shapes = [[1, 1], [1, 2], [2, 1]];
+    while (_ia < _na || _ib < _nb) {
+        // Which star shapes fit here?
+        var _ok = [];
+        for (var _s = 0; _s < 3; _s++) {
+            var _ta = _shapes[_s][0];
+            var _tb = _shapes[_s][1];
+            if (map_star_fits(_a, _b, _ia, _ib, _ta, _tb, _last_y)) array_push(_ok, _s);
+        }
+        if (array_length(_ok) == 0) return false;
+        var _pick = _shapes[_ok[irandom(array_length(_ok) - 1)]];
+        var _low = -1;
+        for (var _i = _ia; _i < _ia + _pick[0]; _i++) {
+            _low = max(_low, global.map[_a[_i]].y);
+            for (var _j = _ib; _j < _ib + _pick[1]; _j++) {
+                array_push(global.map[_a[_i]].next, _b[_j]);
+                _low = max(_low, global.map[_b[_j]].y);
+            }
+        }
+        _ia += _pick[0];
+        _ib += _pick[1];
+        _last_y = _low;
+    }
+    return true;
+}
+
+/// Can a star of _ta stops of column _a and _tb stops of column _b start at _ia / _ib?
+/// It must fit in what is left, leave a rest that can still be joined (1 stop can take at most
+/// 2), and all its stops must be lower than _last_y (the star above).
+function map_star_fits(_a, _b, _ia, _ib, _ta, _tb, _last_y) {
+    var _ra = array_length(_a) - _ia;   // stops left in each column
+    var _rb = array_length(_b) - _ib;
+    if (_ta > _ra || _tb > _rb) return false;
+    var _la = _ra - _ta;                // what would be left after this star
+    var _lb = _rb - _tb;
+    if ((_la == 0) != (_lb == 0)) return false;
+    if (_la > 2 * _lb || _lb > 2 * _la) return false;
+    for (var _i = _ia; _i < _ia + _ta; _i++) {
+        if (global.map[_a[_i]].y <= _last_y) return false;
+    }
+    for (var _j = _ib; _j < _ib + _tb; _j++) {
+        if (global.map[_b[_j]].y <= _last_y) return false;
+    }
+    return true;
+}
+
+/// Gives every stop a kind: column 1 easy houses, the other columns a random mix (map_roll_stop),
+/// rolled again (up to 10 times) while a stop would repeat a stop that leads to it.
+function map_roll_kinds(_cols) {
+    var _easy_a = choose(tutorial, h_cottage);
+    var _easy_b = (_easy_a == tutorial) ? h_cottage : tutorial;
+    var _easy = [_easy_a, _easy_b, choose(tutorial, h_cottage)];   // 2 stops: one of each
+    var _first = _cols[1];
+    for (var _i = 0; _i < array_length(_first); _i++) {
+        global.map[_first[_i]].kind = "house";
+        global.map[_first[_i]].room = _easy[_i];
+    }
+    for (var _c = 2; _c < array_length(_cols) - 1; _c++) {
+        var _col = _cols[_c];
+        for (var _i = 0; _i < array_length(_col); _i++) {
+            for (var _k = 0; _k < 10; _k++) {
+                map_roll_stop(global.map[_col[_i]]);
+                if (!map_repeats_before(_col[_i], _cols[_c - 1])) break;
+            }
+        }
+    }
+}
+
+/// A random stop: a house (45%: the townhouse or the penthouse), a shop (18%), an event (22%)
+/// or a dice den (15%).
+function map_roll_stop(_node) {
+    var _r = random(1);
+    _node.room = noone;
+    if (_r < 0.45) {
+        _node.kind = "house";
+        _node.room = choose(h_townhouse, h_apartment);
+    } else if (_r < 0.63) {
+        _node.kind = "shop";
+    } else if (_r < 0.85) {
+        _node.kind = "event";
+    } else {
+        _node.kind = "den";
+    }
+}
+
+/// Is node _i the same stop as one of the stops in _prev_col that lead to it?
+function map_repeats_before(_i, _prev_col) {
+    for (var _p = 0; _p < array_length(_prev_col); _p++) {
+        var _from = global.map[_prev_col[_p]];
+        if (array_contains(_from.next, _i) && map_same_stop(_from, global.map[_i])) return true;
+    }
+    return false;
+}
+
+/// Two stops in a row that would feel the same: the same kind (and for houses the same house).
+function map_same_stop(_a, _b) {
+    if (_a.kind != _b.kind) return false;
+    if (_a.kind == "house") return _a.room == _b.room;
+    return true;
+}
+
+/// Is the mix of stops good? Both middle houses are on the map, no road joins two of the same
+/// stop, and EVERY way from the hideout to the mansion has a shop and 3 or 4 houses.
+/// Worked out from the mansion backwards (nodes are numbered column by column):
+///   _fewest / _most: the fewest / most houses on the way from that node to the mansion,
+///   _no_shop: true if there is a way on to the mansion that passes no shop.
+function map_kinds_ok() {
+    var _has_town = false;
+    var _has_flat = false;
+    var _count = map_count();
+    for (var _i = 0; _i < _count; _i++) {
+        var _node = global.map[_i];
+        if (_node.room == h_townhouse) _has_town = true;
+        if (_node.room == h_apartment) _has_flat = true;
+        for (var _k = 0; _k < array_length(_node.next); _k++) {
+            if (map_same_stop(_node, global.map[_node.next[_k]])) return false;
+        }
+    }
+    if (!_has_town || !_has_flat) return false;
+
+    var _fewest = array_create(_count, 0);
+    var _most = array_create(_count, 0);
+    var _no_shop = array_create(_count, true);   // the mansion: true (the way ends there)
+    for (var _i = _count - 2; _i >= 0; _i--) {
+        var _node = global.map[_i];
+        var _house = (_node.kind == "house") ? 1 : 0;
+        _fewest[_i] = 1000;
+        _most[_i] = 0;
+        _no_shop[_i] = false;
+        for (var _k = 0; _k < array_length(_node.next); _k++) {
+            var _j = _node.next[_k];
+            _fewest[_i] = min(_fewest[_i], _fewest[_j] + _house);
+            _most[_i] = max(_most[_i], _most[_j] + _house);
+            if (_no_shop[_j] && _node.kind != "shop") _no_shop[_i] = true;
+        }
+    }
+    return _fewest[0] >= 3 && _most[0] <= 4 && !_no_shop[0];
+}
+
+/// About half of the 2.5D houses (not the tutorial, not the mansion) get a twist.
+/// "power" only for houses that have a fuse box.
+function map_roll_mods() {
+    for (var _i = 0; _i < map_count(); _i++) {
+        var _node = global.map[_i];
+        if (_node.kind != "house" || _node.room == tutorial) continue;
+        if (random(1) < 0.5) {
+            if (_node.room == h_cottage) {
+                _node.modifier = choose("big", "light");
+            } else {
+                _node.modifier = choose("power", "big", "light");
+            }
+        }
+    }
+}
+
+/// The old fixed route, only used if map_build could not make a new one.
+function map_build_fixed() {
+    var _middle = choose(h_townhouse, h_apartment);
+    global.map = [
+        map_node( 160, 508, "start", noone,     [1, 2]),   // 0
+        map_node( 460, 248, "house", tutorial,  [3]),      // 1
+        map_node( 460, 764, "house", h_cottage, [4]),      // 2
+        map_node( 760, 248, "shop",  noone,     [5]),      // 3
+        map_node( 760, 764, "event", noone,     [6]),      // 4
+        map_node(1100, 248, "house", _middle,   [7]),      // 5
+        map_node(1100, 764, "shop",  noone,     [7]),      // 6
+        map_node(1500, 508, "boss",  h_mansion, []),       // 7
+    ];
+    var _cols = [0, 1, 1, 2, 2, 3, 3, 4];
+    for (var _i = 0; _i < 8; _i++) global.map[_i].col = _cols[_i];
+    global.map[0].done = true;
+}
+
+
+// ============================================================== the house twists
+
+/// Run by house_start (scr_score) when a house starts: global.house_mod becomes the twist of
+/// the map stop you came in by ("" when there is none, or the room was started on its own),
+/// and the twists that change the house at the start are done here:
+///   "big"   every item and safe is worth 1.5x (before house_start counts the loot)
+///   "power" the fuse box is cut, without the click that awake people would hear
+/// "light" is read by stealth_noise (scr_stealth) with house_mod_is.
+/// Only in 2.5D houses (the flat rooms have no sleepers or fuse boxes).
+function house_mod_start() {
+    global.house_mod = "";
+    if (variable_global_exists("house_mod_next")) {
+        if (style25_active()) global.house_mod = global.house_mod_next;
+        global.house_mod_next = "";   // used up: a restarted room has no twist
+    }
+    if (global.house_mod == "big") {
+        with (o_item) item_value = round(item_value * 1.5);
+        with (o_safe) item_value = round(item_value * 1.5);
+    }
+    if (global.house_mod == "power") {
+        with (o_fusebox25) fusebox_cut();   // scr_security
+        with (o_npc25) heard = 0;           // nobody heard that click: it was cut before you came
+        with (o_stealth25) rings = [];
+    }
+}
+
+/// Is the twist of the house being robbed _mod? ("power", "big", "light")
+function house_mod_is(_mod) {
+    return variable_global_exists("house_mod") && global.house_mod == _mod;
+}
+
+/// The name of a twist, as shown on the map and under the house's name when it starts.
+function map_mod_title(_mod) {
+    switch (_mod) {
+        case "power": return "Power cut";
+        case "big":   return "Big score";
+        case "light": return "Light sleepers";
+    }
+    return "";
+}
+
+/// One line about what a twist does.
+function map_mod_text(_mod) {
+    switch (_mod) {
+        case "power": return "Fuse already off: cameras and lasers dead, darker";
+        case "big":   return "Everything here is worth 1.5x";
+        case "light": return "Sleepers hear you from 1.5x as far";
+    }
+    return "";
+}
+
+
+// ============================================================== what the map shows
+
+/// How a stop is shown: "current" (you are here), "go" (you can go there), "done" (visited)
+/// or "locked" (not reachable yet).
+function map_node_state(_i) {
+    if (_i == global.run.node) return "current";
+    if (map_can_go(_i)) return "go";
+    if (global.map[_i].done) return "done";
+    return "locked";
+}
+
+/// The name under a stop: the house's title, or what the stop is.
+function map_node_name(_node) {
+    switch (_node.kind) {
+        case "start": return "Hideout";
+        case "shop":  return "Shop";
+        case "den":   return "Dice Den";
+        case "event": return "???";
+    }
+    if (_node.room == tutorial) return "Tutorial";
+    return house_title(_node.room);
+}
+
+/// Is the twist of node _i shown? Always for the stops you can go to and where you are;
+/// for all of them once the shop's Town map was bought (global.run.scouted).
+function map_mod_shown(_i) {
+    if (global.map[_i].modifier == "") return false;
+    if (global.run.scouted) return true;
+    var _state = map_node_state(_i);
+    return _state == "go" || _state == "current";
+}
+
+
+// ============================================================== painting: the pen
+
+/// Every map drawing goes through map_box: a box in ART pixels (x2 / y2 not included),
+/// drawn global.map_pen_scale times as big (1 into the map surface, 4 on the GUI).
+/// global.map_pen_dim darkens the colour (stops not reachable yet: 0.4), global.map_pen_flat
+/// draws everything in one colour (-1 = off; the hover outline), global.map_pen_lift moves it up.
+function map_pen_reset(_scale) {
+    global.map_pen_scale = _scale;
+    global.map_pen_dim = 0;
+    global.map_pen_flat = -1;
+    global.map_pen_lift = 0;
+}
+
+function map_box(_x1, _y1, _x2, _y2, _col) {
+    var _s = global.map_pen_scale;
+    if (global.map_pen_flat != -1) {
+        _col = global.map_pen_flat;
+    } else if (global.map_pen_dim > 0) {
+        _col = merge_colour(_col, c_black, global.map_pen_dim);
+    }
+    var _lift = global.map_pen_lift;
+    draw_box(_x1 * _s, (_y1 - _lift) * _s, _x2 * _s, (_y2 - _lift) * _s, _col, 1);
+}
+
+/// A box with a 1 art px INK outline.
+function map_box_framed(_x1, _y1, _x2, _y2, _col) {
+    map_box(_x1, _y1, _x2, _y2, MAP_INK);
+    map_box(_x1 + 1, _y1 + 1, _x2 - 1, _y2 - 1, _col);
+}
+
+
+// ============================================================== painting: the still map
+
+/// Paints the whole still map into a new 480x270 surface and returns it. Run by o_map's
+/// Draw GUI when it has no surface (the first frame, or the surface was lost).
+/// The random trees use the run's map_seed, so the picture is the same every time.
+function map_paint_surface() {
+    var _surf = surface_create(MAP_ART_W, MAP_ART_H);
+    surface_set_target(_surf);
+    draw_clear(MAP_GROUND);
+    map_pen_reset(1);
+    random_set_seed(global.run.map_seed);
+    map_paint_ground();
+    map_paint_roads();
+    map_paint_trees();
+    map_paint_lamps(map_lamp_spots());
+    for (var _i = 0; _i < map_count(); _i++) {
+        map_icon_draw(global.map[_i], map_node_state(_i));
+    }
+    randomize();   // back to real random numbers
+    surface_reset_target();
+    return _surf;
+}
+
+/// Snowy ground at night: drifts and bare dark patches from three sine waves (in 2x2 art px
+/// blocks, joined into runs of one colour per row), and a few sparkles.
+function map_paint_ground() {
+    for (var _y = 0; _y < MAP_ART_H; _y += 2) {
+        var _run_x = 0;
+        var _run_col = map_ground_colour(0, _y);
+        for (var _x = 2; _x <= MAP_ART_W; _x += 2) {
+            var _col = (_x < MAP_ART_W) ? map_ground_colour(_x, _y) : -1;
+            if (_col != _run_col) {
+                map_box(_run_x, _y, _x, _y + 2, _run_col);
+                _run_x = _x;
+                _run_col = _col;
+            }
+        }
+    }
+    repeat (1900) {
+        var _sx = irandom(MAP_ART_W - 1);
+        var _sy = irandom(MAP_ART_H - 1);
+        map_box(_sx, _sy, _sx + 1, _sy + 1, MAP_SPARKLE);
+    }
+}
+
+/// The ground colour at art px (_x, _y).
+function map_ground_colour(_x, _y) {
+    var _n = (sin(_x * 0.07 + _y * 0.03) + sin(_x * 0.023 - _y * 0.09) + sin((_x + _y) * 0.05)) / 3;
+    if (_n < -0.72) return MAP_BARE;
+    if (_n > 0.25) return MAP_DRIFT;
+    return MAP_GROUND;
+}
+
+/// The road pieces of the map in art px: for every road A -> B an L-shaped street, horizontal
+/// from A to halfway, down or up to B's row, horizontal to B. Returns [[x1, y1, x2, y2], ...]
+/// (a piece of a straight road can be empty: x1 == x2 and y1 == y2).
+function map_road_pieces() {
+    var _out = [];
+    for (var _i = 0; _i < map_count(); _i++) {
+        var _a = global.map[_i];
+        for (var _k = 0; _k < array_length(_a.next); _k++) {
+            var _b = global.map[_a.next[_k]];
+            var _ax = _a.x div 4;
+            var _ay = _a.y div 4;
+            var _bx = _b.x div 4;
+            var _by = _b.y div 4;
+            var _mx = (_ax + _bx) div 2;
+            array_push(_out, [_ax, _ay, _mx, _ay], [_mx, _ay, _mx, _by], [_mx, _by, _bx, _by]);
+        }
+    }
+    return _out;
+}
+
+/// Roads 7 art px wide with a dark edge and two tyre tracks, then footprints on the roads
+/// already walked (global.run.trail).
+function map_paint_roads() {
+    var _pieces = map_road_pieces();
+    for (var _pass = 0; _pass < 3; _pass++) {   // all edges, then all roads, then all tracks
+        for (var _i = 0; _i < array_length(_pieces); _i++) {
+            var _p = _pieces[_i];
+            var _lx = min(_p[0], _p[2]);
+            var _ly = min(_p[1], _p[3]);
+            var _hx = max(_p[0], _p[2]);
+            var _hy = max(_p[1], _p[3]);
+            if (_pass == 0) map_box(_lx - 4, _ly - 4, _hx + 5, _hy + 5, MAP_ROAD_EDGE);
+            if (_pass == 1) map_box(_lx - 3, _ly - 3, _hx + 4, _hy + 4, MAP_ROAD);
+            if (_pass == 2) {
+                if (_ly == _hy) {
+                    map_box(_lx, _ly - 2, _hx + 1, _ly - 1, MAP_TRACK);
+                    map_box(_lx, _ly + 2, _hx + 1, _ly + 3, MAP_TRACK);
+                } else {
+                    map_box(_lx - 2, _ly, _lx - 1, _hy + 1, MAP_TRACK);
+                    map_box(_lx + 2, _ly, _lx + 3, _hy + 1, MAP_TRACK);
+                }
+            }
+        }
+    }
+    for (var _i = 0; _i < array_length(global.run.trail); _i++) {
+        map_paint_steps(global.run.trail[_i][0], global.run.trail[_i][1]);
+    }
+}
+
+/// Footprints along the road from node _from to node _to: a dot every 4 art px, left and right
+/// of the middle of the road in turn.
+function map_paint_steps(_from, _to) {
+    var _a = global.map[_from];
+    var _b = global.map[_to];
+    var _ax = _a.x div 4;
+    var _ay = _a.y div 4;
+    var _bx = _b.x div 4;
+    var _by = _b.y div 4;
+    var _mx = (_ax + _bx) div 2;
+    var _pieces = [[_ax, _ay, _mx, _ay], [_mx, _ay, _mx, _by], [_mx, _by, _bx, _by]];
+    var _k = 0;
+    for (var _i = 0; _i < 3; _i++) {
+        var _p = _pieces[_i];
+        var _n = max(abs(_p[2] - _p[0]), abs(_p[3] - _p[1]));
+        var _sx = sign(_p[2] - _p[0]);
+        var _sy = sign(_p[3] - _p[1]);
+        for (var _t = 0; _t < _n; _t += 4) {
+            var _side = (_k mod 2 == 1) ? 1 : -1;
+            _k += 1;
+            var _px = _p[0] + _sx * _t;
+            var _py = _p[1] + _sy * _t;
+            if (_p[1] == _p[3]) {
+                map_box(_px, _py + _side, _px + 1, _py + _side + 1, MAP_STEP);
+            } else {
+                map_box(_px + _side, _py, _px + _side + 1, _py + 1, MAP_STEP);
+            }
+        }
+    }
+}
+
+/// Is art px (_x, _y) within _gap art px of a road (the road is 4 px wide each side)?
+function map_near_road(_pieces, _x, _y, _gap) {
+    for (var _i = 0; _i < array_length(_pieces); _i++) {
+        var _p = _pieces[_i];
+        var _d = _gap + 4;
+        if (_x >= min(_p[0], _p[2]) - _d && _x <= max(_p[0], _p[2]) + _d
+            && _y >= min(_p[1], _p[3]) - _d && _y <= max(_p[1], _p[3]) + _d) return true;
+    }
+    return false;
+}
+
+/// Is art px (_x, _y) where a stop's icon or label is (24 x 22 art px around it)?
+function map_near_node(_x, _y) {
+    for (var _i = 0; _i < map_count(); _i++) {
+        var _node = global.map[_i];
+        if (abs(_x - _node.x div 4) < 24 && abs(_y - _node.y div 4) < 22) return true;
+    }
+    return false;
+}
+
+/// Up to 140 pines in the empty snow, never on a road or a stop, painted from the top down
+/// (so a lower tree covers the one behind it).
+function map_paint_trees() {
+    var _pieces = map_road_pieces();
+    var _trees = [];
+    repeat (140) {
+        var _x = irandom_range(4, 472);
+        var _y = irandom_range(24, 254);
+        if (map_near_node(_x, _y + 6)) continue;
+        if (map_near_road(_pieces, _x, _y + 6, 6)) continue;
+        if (map_near_road(_pieces, _x, _y + 12, 2)) continue;
+        array_push(_trees, [_x, _y]);
+    }
+    array_sort(_trees, function(_a, _b) { return _a[1] - _b[1]; });
+    for (var _i = 0; _i < array_length(_trees); _i++) map_paint_tree(_trees[_i][0], _trees[_i][1]);
+}
+
+/// A 9 x 13 art px pine: 5 tiers, snow on the left tip of each, a trunk. (_x, _y) = its top.
+function map_paint_tree(_x, _y) {
+    var _pine = make_color_rgb(24, 48, 37);
+    var _pine_lo = make_color_rgb(16, 32, 25);
+    var _snow = make_color_rgb(138, 131, 150);
+    for (var _t = 0; _t < 5; _t++) {
+        map_box(_x - _t, _y + 2 * _t, _x + _t + 1, _y + 2 * _t + 1, _pine_lo);
+        map_box(_x - _t, _y + 2 * _t + 1, _x + _t + 1, _y + 2 * _t + 2, _pine);
+        map_box(_x - _t, _y + 2 * _t, _x - _t + 1, _y + 2 * _t + 1, _snow);
+    }
+    map_box(_x, _y + 10, _x + 1, _y + 13, make_color_rgb(42, 28, 22));
+}
+
+/// Where the street lamps stand (art px, the foot of the post): one every 110 art px along
+/// the roads, on alternate sides, never on a stop. The same every time for the same map.
+function map_lamp_spots() {
+    var _all = map_road_pieces();
+    var _pieces = [];   // each road piece once (roads out of one stop share their first piece)
+    for (var _i = 0; _i < array_length(_all); _i++) {
+        var _p = _all[_i];
+        if (_p[0] == _p[2] && _p[1] == _p[3]) continue;
+        var _seen = false;
+        for (var _k = 0; _k < array_length(_pieces); _k++) {
+            var _q = _pieces[_k];
+            if (_q[0] == _p[0] && _q[1] == _p[1] && _q[2] == _p[2] && _q[3] == _p[3]) _seen = true;
+        }
+        if (!_seen) array_push(_pieces, _p);
+    }
+    var _out = [];
+    var _side = 1;
+    var _walked = 55;
+    for (var _i = 0; _i < array_length(_pieces); _i++) {
+        var _p = _pieces[_i];
+        var _n = abs(_p[2] - _p[0]) + abs(_p[3] - _p[1]);
+        var _sx = sign(_p[2] - _p[0]);
+        var _sy = sign(_p[3] - _p[1]);
+        for (var _t = 0; _t < _n; _t++) {
+            _walked += 1;
+            if (_walked < 110) continue;
+            var _px = _p[0] + _sx * _t;
+            var _py = _p[1] + _sy * _t;
+            var _lx = _px + _side * 7;
+            var _ly = _py + 4;
+            if (_p[1] == _p[3]) {
+                _lx = _px;
+                _ly = _py + _side * 6 + ((_side > 0) ? 8 : 0);
+            }
+            if (!map_near_node(_lx, _ly)) {
+                array_push(_out, [_lx, _ly]);
+                _walked = 0;
+                _side = -_side;
+            }
+        }
+    }
+    return _out;
+}
+
+/// Lamp posts: a 1 x 8 post with a bulb on top (its glow is drawn every frame by o_map).
+function map_paint_lamps(_lamps) {
+    for (var _i = 0; _i < array_length(_lamps); _i++) {
+        var _x = _lamps[_i][0];
+        var _y = _lamps[_i][1];
+        map_box(_x, _y - 8, _x + 1, _y, make_color_rgb(34, 28, 32));
+        map_box(_x, _y - 9, _x + 1, _y - 8, make_color_rgb(255, 225, 167));
+    }
+}
+
+
+// ============================================================== painting: the stops
+
+/// Which picture a stop gets: "start", "boss", "shop", "den", "event", "town" (townhouse),
+/// "tower" (penthouse) or "easy" (cottage / tutorial).
+function map_icon_kind(_node) {
+    if (_node.kind != "house") return _node.kind;
+    if (_node.room == h_townhouse) return "town";
+    if (_node.room == h_apartment) return "tower";
+    return "easy";
+}
+
+/// A stop's building size and colours (by map_icon_kind): walls w x h art px, roof height,
+/// wall and roof colour. Used by map_icon_draw, map_icon_windows and map_hit.
+function map_icon_look(_kind) {
+    var _look = { w: 20, h: 11, roof_h: 7, wall: make_color_rgb(106, 72, 52), roof: make_color_rgb(58, 34, 34) };
+    switch (_kind) {
+        case "start": _look = { w: 22, h: 12, roof_h: 7,  wall: make_color_rgb(90, 58, 46), roof: make_color_rgb(42, 32, 48) }; break;
+        case "town":  _look = { w: 30, h: 14, roof_h: 10, wall: make_color_rgb(90, 58, 46), roof: make_color_rgb(42, 32, 48) }; break;
+        case "tower": _look = { w: 18, h: 20, roof_h: 4,  wall: make_color_rgb(78, 68, 80), roof: make_color_rgb(42, 32, 48) }; break;
+        case "boss":  _look = { w: 44, h: 18, roof_h: 14, wall: make_color_rgb(94, 80, 86), roof: make_color_rgb(34, 26, 38) }; break;
+        case "shop":  _look = { w: 22, h: 11, roof_h: 6,  wall: make_color_rgb(62, 74, 90), roof: make_color_rgb(42, 42, 52) }; break;
+        case "den":   _look = { w: 18, h: 10, roof_h: 6,  wall: make_color_rgb(58, 48, 40), roof: make_color_rgb(34, 28, 34) }; break;
+    }
+    return _look;
+}
+
+/// The top-left corners (art px) of a stop's 4 x 4 windows: tower 2 x 3, den 1, the others
+/// 2 / 3 / 5 evenly spaced along the wall, leaving the door free. None for the event signpost.
+function map_icon_windows(_node) {
+    var _kind = map_icon_kind(_node);
+    var _list = [];
+    if (_kind == "event") return _list;
+    var _look = map_icon_look(_kind);
+    var _cx = _node.x div 4;
+    var _x1 = _cx - _look.w div 2;
+    var _ty = _node.y div 4 + 6 - _look.h;
+    if (_kind == "tower") {
+        for (var _r = 0; _r < 3; _r++) {
+            array_push(_list, [_x1 + 3, _ty + 3 + _r * 5]);
+            array_push(_list, [_x1 + 11, _ty + 3 + _r * 5]);
+        }
+    } else if (_kind == "den") {
+        array_push(_list, [_x1 + 2, _ty + 3]);
+    } else {
+        var _count = 2;
+        if (_kind == "town") _count = 3;
+        if (_kind == "boss") _count = 5;
+        var _span = _look.w - 9;
+        for (var _k = 0; _k < _count; _k++) {
+            var _wx = _x1 + 3 + (_k * _span) div (_count - 1);
+            if (abs(_wx + 2 - _cx) < 4) continue;   // leave the door free
+            array_push(_list, [_wx, _ty + 3]);
+        }
+    }
+    return _list;
+}
+
+/// True if GUI point (_mx, _my) is on stop _i's drawn building (its box, roof and the boss's
+/// chimneys included) or its signpost, with a few px of margin. o_map's hover and inspect.
+function map_hit(_i, _mx, _my) {
+    if (_i < 0 || _i >= map_count()) return false;
+    var _node = global.map[_i];
+    var _kind = map_icon_kind(_node);
+    var _pad = 8;
+    var _by = _node.y + 24 + 4;                  // base (node.y/4 + 6 art px) and the shadow line
+    var _half = 9 * 4;                           // the event signpost: 14 art px wide, 16 tall
+    var _top = _node.y + 24 - 16 * 4;
+    if (_kind != "event") {
+        var _look = map_icon_look(_kind);
+        _half = (_look.w div 2 + 2) * 4;
+        _top = _node.y + 24 - (_look.h + _look.roof_h + 1) * 4;
+    }
+    return (abs(_mx - _node.x) <= _half + _pad && _my >= _top - _pad && _my <= _by + _pad);
+}
+
+/// Draws a stop's little building (or the event's signpost), bottom-centre 6 art px below the
+/// node. _state: "go" and "current" have lit windows, "done" houses police tape on the door,
+/// "locked" is drawn 40% darker. Uses the pen (map_box), so it works in the surface and on the GUI.
+function map_icon_draw(_node, _state) {
+    var _cx = _node.x div 4;
+    var _by = _node.y div 4 + 6;
+    var _lit = (_state == "go" || _state == "current");
+    var _dim_before = global.map_pen_dim;
+    if (_state == "locked") global.map_pen_dim = 0.4;
+    var _kind = map_icon_kind(_node);
+
+    if (_kind == "event") {
+        map_box_framed(_cx - 1, _by - 14, _cx + 1, _by, make_color_rgb(58, 38, 28));    // post
+        map_box_framed(_cx - 7, _by - 16, _cx + 6, _by - 10, make_color_rgb(106, 72, 52)); // board
+        map_icon_question(_cx, _by);
+        global.map_pen_dim = _dim_before;
+        return;
+    }
+
+    // Size and colours: walls w x h, roof height, wall colour, roof colour (map_icon_look)
+    var _look = map_icon_look(_kind);
+    var _w = _look.w;
+    var _h = _look.h;
+    var _roof_h = _look.roof_h;
+    var _wall = _look.wall;
+    var _roof = _look.roof;
+    var _x1 = _cx - _w div 2;
+    var _x2 = _x1 + _w;
+    var _ty = _by - _h;
+
+    if (_kind == "boss") {   // two chimneys behind the roof
+        map_box_framed(_x1 + 8, _ty - _roof_h + 2, _x1 + 11, _ty - _roof_h + 7, _wall);
+        map_box_framed(_x2 - 11, _ty - _roof_h + 2, _x2 - 8, _ty - _roof_h + 7, _wall);
+    }
+    map_icon_roof(_cx, _ty, _w div 2 + 2, _roof_h, _roof);
+    map_box_framed(_x1, _ty, _x2, _by, _wall);
+    map_box(_x1 - 2, _by, _x2 + 2, _by + 1, make_color_rgb(14, 11, 14));   // shadow line
+
+    // Windows (map_icon_windows, shared with the glows in map_draw_glows)
+    var _wins = map_icon_windows(_node);
+    for (var _wi = 0; _wi < array_length(_wins); _wi++) map_icon_window(_wins[_wi][0], _wins[_wi][1], _lit);
+    if (_kind == "den") {
+        map_box(_x2 - 5, _ty + 2, _x2 - 2, _ty + 5, make_color_rgb(240, 240, 240));   // the die sign
+        map_box(_x2 - 4, _ty + 3, _x2 - 3, _ty + 4, MAP_INK);
+        map_box(_cx + 3, _by - 6, _cx + 5, _by - 4, make_color_rgb(122, 223, 122));   // green lantern
+    }
+
+    if (_kind == "shop") {   // a striped awning
+        for (var _k = 0; _k < _w; _k += 2) {
+            var _stripe = ((_k div 2) mod 2 == 0) ? make_color_rgb(184, 68, 58) : make_color_rgb(232, 220, 192);
+            map_box(_x1 + _k, _ty - 1, _x1 + _k + 2, _ty + 2, _stripe);
+        }
+    }
+
+    // The door (the hideout: a red door and a garage door)
+    if (_kind == "start") {
+        map_box_framed(_x2 - 9, _by - 6, _x2 - 1, _by, make_color_rgb(58, 58, 68));
+        map_icon_door(_cx - 3, _by, make_color_rgb(160, 47, 42), false);
+    } else {
+        var _taped = (_state == "done" && (_node.kind == "house" || _node.kind == "boss"));
+        map_icon_door(_cx, _by, make_color_rgb(58, 36, 24), _taped);
+    }
+    global.map_pen_dim = _dim_before;
+}
+
+/// A pitched roof standing on the wall top _ty: rows get narrower upwards, an INK outline,
+/// and a line of snow down both slopes. _half: half the width at the bottom.
+function map_icon_roof(_cx, _ty, _half, _h, _col) {
+    var _snow = make_color_rgb(184, 178, 196);
+    for (var _r = 0; _r < _h; _r++) {
+        var _w = round(_half * (_h - _r) / _h);
+        var _y = _ty - 1 - _r;
+        map_box(_cx - _w - 1, _y, _cx + _w + 1, _y + 1, MAP_INK);
+        if (_w >= 1) {
+            map_box(_cx - _w, _y, _cx + _w, _y + 1, _col);
+            map_box(_cx - _w, _y, _cx - _w + 1, _y + 1, _snow);
+            map_box(_cx + _w - 1, _y, _cx + _w, _y + 1, _snow);
+        }
+    }
+    map_box(_cx - 1, _ty - 1 - _h, _cx + 1, _ty - _h, MAP_INK);
+}
+
+/// A 4 x 4 window: warm light when lit, dark glass when not.
+function map_icon_window(_x, _y, _lit) {
+    map_box_framed(_x, _y, _x + 4, _y + 4, _lit ? MAP_LIT : make_color_rgb(42, 42, 58));
+}
+
+/// A 4 x 6 door standing on _by, with a strip of yellow police tape across it once robbed.
+function map_icon_door(_cx, _by, _col, _taped) {
+    map_box_framed(_cx - 2, _by - 6, _cx + 2, _by, _col);
+    if (!_taped) return;
+    var _tape = make_color_rgb(232, 200, 74);
+    for (var _i = 0; _i < 5; _i++) {
+        var _col_i = (_i mod 2 == 0) ? _tape : MAP_INK;
+        var _tx = _cx - 3 + _i + ((_i > 2) ? 1 : 0);
+        var _ty = _by - 5 + _i div 2;
+        map_box(_tx, _ty, _tx + 1, _ty + 1, _col_i);
+    }
+}
+
+/// The "?" painted on the event's signpost (3 x 5 art px).
+function map_icon_question(_cx, _by) {
+    var _col = UI_TEXT;
+    map_box(_cx - 1, _by - 15, _cx + 1, _by - 14, _col);
+    map_box(_cx + 1, _by - 14, _cx + 2, _by - 13, _col);
+    map_box(_cx, _by - 13, _cx + 1, _by - 12, _col);
+    map_box(_cx, _by - 11, _cx + 1, _by - 10, _col);
+}
+
+
+// ============================================================== drawn every frame (o_map)
+
+/// Soft warm glows (added light): the street lamps, and the lit windows of the stops you can
+/// go to and where you are. Uses spr_glow (96 px across). _lamps: map_lamp_spots().
+function map_draw_glows(_lamps, _hover) {
+    gpu_set_blendmode(bm_add);
+    var _lamp_scale = 32 * 4 / 96;   // 32 art px across
+    for (var _i = 0; _i < array_length(_lamps); _i++) {
+        draw_sprite_ext(spr_glow, 0, _lamps[_i][0] * 4 + 2, (_lamps[_i][1] - 9) * 4 + 2, _lamp_scale, _lamp_scale, 0, MAP_LAMP, 0.30);
+    }
+    for (var _i = 0; _i < map_count(); _i++) {
+        var _state = map_node_state(_i);
+        if (_state != "go" && _state != "current") continue;
+        if (map_icon_kind(global.map[_i]) == "event") continue;
+        var _alpha = (_i == _hover) ? 0.5 : 0.35;
+        var _scale = 20 * 4 / 96;    // 20 art px across, one per lit window (ART_DIRECTION 3.1)
+        var _wins = map_icon_windows(global.map[_i]);
+        for (var _k = 0; _k < array_length(_wins); _k++) {
+            draw_sprite_ext(spr_glow, 0, (_wins[_k][0] + 2) * 4, (_wins[_k][1] + 2) * 4, _scale, _scale, 0, MAP_LAMP, _alpha);
+        }
+    }
+    gpu_set_blendmode(bm_normal);
+}
+
+/// The stop under the mouse, drawn again 1 art px higher with a light outline round it.
+function map_draw_hover_icon(_i) {
+    if (_i < 0 || _i >= map_count()) return;
+    var _node = global.map[_i];
+    map_pen_reset(4);
+    global.map_pen_lift = 1;
+    global.map_pen_flat = MAP_HOVER;
+    var _offsets = [[-4, 0], [4, 0], [0, -4], [0, 4]];   // 1 art px each way (node x/y are GUI px)
+    for (var _k = 0; _k < 4; _k++) {
+        var _moved = { x: _node.x + _offsets[_k][0], y: _node.y + _offsets[_k][1], kind: _node.kind, room: _node.room };
+        map_icon_draw(_moved, "go");
+    }
+    global.map_pen_flat = -1;
+    map_icon_draw(_node, "go");
+    map_pen_reset(1);
+}
+
+/// A gold ring (an ellipse 34 x 10 art px) around the foot of a stop you can go to: pulsing,
+/// or solid and 2 art px thick under the mouse. The part behind the building is not drawn.
+function map_draw_ring(_i, _hover) {
+    var _node = global.map[_i];
+    var _cx = _node.x div 4;
+    var _cy = _node.y div 4 + 7;
+    var _alpha = 0.6 + 0.4 * sin(current_time / 250);
+    var _thick = 1;
+    if (_hover) {
+        _alpha = 1;
+        _thick = 2;
+    }
+    for (var _t = 0; _t < _thick; _t++) {
+        for (var _a = 0; _a < 360; _a += 3) {
+            var _px = round(_cx + (17 - _t) * dcos(_a));
+            var _py = round(_cy + (5 - _t) * dsin(_a));
+            if (_py < _cy - 1 && abs(_px - _cx) <= 12 - 4 * _t) continue;   // behind the house
+            draw_box(_px * 4, _py * 4, _px * 4 + 4, _py * 4 + 4, HUD_GOLD, _alpha);
+        }
+    }
+}
+
+/// The name of every stop on a small panel under it (gold border under the mouse), with a gold
+/// diamond when its twist is shown. Green where you are, white where you can go, grey otherwise.
+function map_draw_labels(_hover) {
+    draw_set_valign(fa_middle);
+    draw_set_halign(fa_left);
+    for (var _i = 0; _i < map_count(); _i++) {
+        var _node = global.map[_i];
+        var _state = map_node_state(_i);
+        var _text = map_node_name(_node);
+        var _col = UI_TEXT_DIM;
+        if (_state == "go") _col = UI_TEXT;
+        if (_state == "current") _col = UI_GREEN;
+        var _w = ui_text_width(_text, 26);
+        var _extra = map_mod_shown(_i) ? 18 : 0;
+        var _x1 = _node.x - _w * 0.5 - 14;
+        var _y = _node.y + 56 + 14;   // 14 art px below the node, middle of the panel
+        draw_panel_ui(_x1, _y - 18, _node.x + _w * 0.5 + 14 + _extra, _y + 18, 1, (_i == _hover) ? HUD_GOLD : UI_BORDER);
+        ui_text(_x1 + 14, _y, _text, 26, _col, 1);
+        if (_extra > 0) map_draw_diamond(_node.x + _w * 0.5 + 16, _y);
+    }
+}
+
+/// A small gold diamond: "this house has a twist".
+function map_draw_diamond(_x, _y) {
+    draw_box(_x - 2, _y - 6, _x + 2, _y + 6, HUD_GOLD, 1);
+    draw_box(_x - 6, _y - 2, _x + 6, _y + 2, HUD_GOLD, 1);
+    draw_box(_x - 4, _y - 4, _x + 4, _y + 4, HUD_GOLD, 1);
+}
+
+/// The twist of the stop under the mouse (_i, any stop) on a panel next to it, if it is shown.
+function map_draw_mod_panel(_i) {
+    if (_i < 0 || _i >= map_count() || !map_mod_shown(_i)) return;
+    var _node = global.map[_i];
+    var _title = map_mod_title(_node.modifier);
+    var _text = map_mod_text(_node.modifier);
+    var _w = max(ui_text_width(_title, 26), ui_text_width(_text, 22)) + 32;
+    var _x1 = min(_node.x + 100, 1896 - _w);
+    var _y1 = _node.y - 40;
+    if (_x1 < _node.x + 100) _y1 = _node.y - 150;   // no room on the right: above it instead
+    draw_panel_ui(_x1, _y1, _x1 + _w, _y1 + 80, 1, HUD_GOLD);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_middle);
+    ui_text(_x1 + 16, _y1 + 24, _title, 26, HUD_GOLD, 1);
+    ui_text(_x1 + 16, _y1 + 56, _text, 22, UI_TEXT_DIM, 1);
+}
+
+/// Falling snow over the map: flakes of 1 art px (4 GUI px). _flakes: o_map's [x, y, speed] list.
+function map_draw_snow(_flakes) {
+    var _col = make_color_rgb(200, 200, 215);
+    for (var _i = 0; _i < array_length(_flakes); _i++) {
+        var _fx = floor(_flakes[_i][0]) * 4;
+        var _fy = floor(_flakes[_i][1]) * 4;
+        draw_box(_fx, _fy, _fx + 4, _fy + 4, _col, 0.5);
+    }
+}
+
+/// Moves the snow (o_map's Step): one new flake per step at the top, each falling 0.5-1 art px
+/// per step and a little sideways; flakes that leave the bottom go away.
+function map_snow_step(_flakes) {
+    array_push(_flakes, [random(MAP_ART_W), 0, random_range(0.5, 1)]);
+    for (var _i = array_length(_flakes) - 1; _i >= 0; _i--) {
+        var _f = _flakes[_i];
+        _f[@ 1] += _f[2];
+        _f[@ 0] += 0.15 * sin((_f[1] + _i) * 0.05);
+        if (_f[1] >= MAP_ART_H) array_delete(_flakes, _i, 1);
+    }
+}
+
+/// Cash, lockpicks and coins (top left), and what to do (bottom left).
+function map_draw_header() {
+    var _head = "Cash " + money_string(global.run.cash) + "      Lockpicks " + string(global.run.picks)
+        + "      Coins " + string(global.run.coins);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_middle);
+    draw_panel_ui(24, 24, 24 + ui_text_width(_head, 34) + 48, 92, 1, UI_BORDER);
+    ui_text(48, 58, _head, 34, UI_TEXT, 1);
+
+    var _foot = "Click a lit house to go there";
+    if (global.run.scouted) _foot += "      Town map: every twist is shown";
+    draw_panel_ui(24, 1000, 24 + ui_text_width(_foot, 26) + 40, 1056, 1, UI_BORDER);
+    ui_text(44, 1028, _foot, 26, UI_TEXT_DIM, 1);
+    draw_set_valign(fa_top);
+}

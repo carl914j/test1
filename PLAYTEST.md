@@ -36,16 +36,30 @@ play, and tell us whatever breaks.
   with at least half its loot - in practice the vault's Diamonds. Out without it = "NO BIG
   SCORE": you keep 25%, like giving up.
 - **Four new houses** - `h_cottage` (easy), `h_townhouse` (medium), `h_apartment`
-  (medium-hard) and `h_mansion` (the boss). The route map now uses them: first the tutorial or
-  the cottage, then the townhouse OR the apartment (random per run), then the mansion.
+  (medium-hard) and `h_mansion` (the boss).
+- **Route map (0.5)** - a new map every run, drawn as a snowy town at night: 5-6 columns of stops
+  between the hideout and the mansion, 2-3 stops per column, roads only go one column on (1-2 roads
+  out of each stop, never crossing). Column 1 is the tutorial or the cottage; later columns mix the
+  townhouse and the penthouse with shops, events (?) and dice dens. Every way through has a shop
+  and 3-4 houses, and never the same stop twice in a row. About half the 2.5D houses have a
+  **twist** (gold diamond by the name; point at the house to read it): *Power cut* (fuse box already
+  off: cameras, lasers and lamps dead), *Big score* (all loot worth 1.5x), *Light sleepers*
+  (sleepers hear you from 1.5x as far). You see the twists of the stops you can go to next; the
+  shop's Town map (or the bus driver event) shows them all. The twist is shown under the house's
+  name when it starts.
+- **0.5 panels** - every HUD panel outside the friend's flat rooms is a dark square-ish panel
+  with a thin grey border, white text is a soft white (`draw_panel` / `draw_panel_ui` in `scr_art`).
 - **Hideout** - the den between runs is now a 2.5D room: a planning board (upgrades, start the
   run), a stash safe (shows stash, reputation, best time) and a front door out. Upgrades cost
   more per level (base $200 / $300 / $500 x the next level), and each level after the first also
   needs reputation: 4 x the levels of that upgrade you already own. Reputation is never spent.
-- **Route screens** - shop (3 lockpicks $150, better fence +10% $400, mystery bag $200; the
+- **Route screens** - shop (3 lockpicks $150, better fence +10% $400, mystery bag $200, 3 coins
+  $90, Town map $120 (every twist shown, once per run); the
   fence: once per visit, never above 100%; when less than +10% is left the row shows the real
-  gain and the price drops to match), event (options you can't pay for, like the $100 tip or
-  the $150 bribe, are greyed out and refused), dice den (one bet per visit, a quarter of your
+  gain and the price drops to match), event (5 events: tip, checkpoint, parcel, tipsy locksmith,
+  night bus driver; options you can't pay for, like the $100 tip or
+  the $150 bribe, are greyed out and refused; after picking, the screen says what happened),
+  dice den (one bet per visit, a quarter of your
   cash; a tie gives the bet back and you may guess again).
 - Also: loot pixel art, house titles on arrival, footstep dust, "!" and "?" alert marks.
 
@@ -63,8 +77,9 @@ play, and tell us whatever breaks.
 | Lockpick game | E or Space when the moving needle is in the green zone; Q gives up |
 | E / Space / Enter | close the results panel after a house |
 | Mouse click | choose the next stop on the route map |
-| 1-3 | buy in the shop / on the planning board; 1-2 pick an option in an event |
+| 1-5 | buy in the shop (1-3 on the planning board); 1-2 pick an option in an event |
 | Enter (or F) | leave the shop |
+| Enter / E / Space | after an event's outcome: back to the map |
 | H / L, Enter | dice den: bet higher / lower (one bet per visit, a tie does not count), Enter leaves |
 | R | give up and start a new run (goes back to the FIRST room in the Room Order); you keep 25% of the cash |
 | Esc | quit the game (in the hideout's planning panel: closes the panel; Q does too) |
@@ -72,7 +87,7 @@ play, and tell us whatever breaks.
 ## 3. How to try it quickly
 
 **Normal start:** press Run (F5). The first room is `hideout`. Press E at the cork board on the
-top wall (or walk out of the front door), then click a gold circle on the route map.
+top wall (or walk out of the front door), then click a lit house with a gold ring on the route map.
 
 **Jump straight into one room** (any house, or the `test25` test house with one of everything):
 
@@ -148,7 +163,7 @@ Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
 - [ ] Route 1 (front, lit): grand hall under camera 2 -> grand arch in a gap of both guards ->
       gallery: weave the 3 lasers **right, left, right**, then left along the top -> **vault
       lock (4 pins)** under camera 1 -> safe (diamonds) + 3 gold items.
-- [ ] No lockpicks left (the cottage branch has no shop): kick the vault door (F, loud), then at
+- [ ] No lockpicks left (spend them all, or skip the shop's picks): kick the vault door (F, loud), then at
       the safe the prompt says "E Hold: crack by ear (12 s)" - hold E until the gold bar fills.
 - [ ] Route 2 (servants' door, dark): round the right side in the snow -> utility room ->
       **fuse box** while guard 2 is away (he waits 3 s next to it each loop and hears the click)
@@ -162,7 +177,31 @@ Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
       set a best time. Escaping without them shows "NO BIG SCORE" (25% kept, no best time).
       On its results panel, R and Esc also count as a win only if the Diamonds were taken.
 
+### Route map, shop, event, dice (0.5)
+- [ ] Every run makes a new map (R restarts with a new one). Roads are L-shaped streets that never
+      cross; stops you can go to have lit windows and a pulsing gold ring; the mouse over one lifts
+      it, outlines it and turns its label border gold; a click goes there.
+- [ ] Clicking anywhere on a building (roof, upper tower windows, the mansion's chimneys) picks it;
+      empty snow under it does not. Each lit window of a stop you can go to has its own soft glow.
+- [ ] Press R on the route map (mouse over a stop on the far right / its twist panel open): no crash,
+      a new map appears.
+- [ ] The burglar stands next to the stop you are at (green label). Visited houses have dark windows
+      and police tape on the door; stops you can't reach yet are darker with grey labels.
+      Footprints show the roads you walked.
+- [ ] A gold diamond next to a house's name = it has a twist; point at it to read it. Buy the Town
+      map in a shop: every house's diamond shows (the footer says so).
+- [ ] Twists in the house: *Power cut* - cameras and lasers off, darker, the fuse box lever down,
+      nobody reacts to a click at the start; *Big score* - item prices 1.5x (results panel total too);
+      *Light sleepers* - sleepers wake from further away (sneak!). The name shows under the house title.
+- [ ] Alt-tab / resize the window on the map: the town picture must come back (it is repainted).
+- [ ] Look for a hitch of a frame or two when the map opens (the town is painted then).
+- [ ] Shop: 5 items, keys 1-5; coins add to "Coins" in the header; the Town map shows OWNED after.
+- [ ] Event: pick 1 or 2, read the outcome, Enter/E/Space back to the map.
+- [ ] Panels everywhere (HUD, eye meter, results, hideout, lockpick, prompts over doors/items) are
+      the new dark square style and readable; the friend's flat rooms look exactly as before.
+
 ### hideout
+- [ ] The burglar starts under the planning board (not by the front door).
 - [ ] E at the planning board opens the panel; 1-3 buy upgrades from the stash; Enter starts a run.
       Levels 2+ show "Needs N rep" until your reputation is high enough.
 - [ ] Standing next to the stash safe shows stash, reputation and best time.
@@ -174,7 +213,7 @@ None of this has ever run in GameMaker. It was checked with a GML checker, a pro
 a room renderer and a path check (everything reachable, patrols clear of walls). Please check:
 
 1. **Does it compile?** Look at the Output window for errors on the first Run. The checker still
-   reports 6 known warnings (false alarms in older code); real compile errors are possible.
+   reports 3 known warnings (false alarms in older code); real compile errors are possible.
 2. **The first frame of a 2.5D room**: the camera, lighting and art are built at room start
    (`o_world25`, `style25_assets()` paints sprites from pixel strings). Look for black screens,
    missing art, a camera not following the burglar, or a flash of wrong colours.
@@ -198,7 +237,14 @@ a room renderer and a path check (everything reachable, patrols clear of walls).
     defaults). Best time appears only after winning a run.
 12. **Your friend's rooms** (`tutorial`, `level1`-`level3`) should look and play exactly as before.
     In them you can't earn GHOST/SILENT, so rank B is the best there - that is on purpose.
-13. **Not done**: no sounds (the project has none), no gamepad support, people never chase or
+13. **Route map (0.5)**: the map art is painted at runtime into a surface (`map_paint_surface` in
+    `scr_map`); `tools/render_map.py` draws a close copy, but the real thing was never seen. Check
+    pixel crispness (texfilter off), the burglar sprite next to the current stop, and that clicking
+    still only works on lit stops. Each time the map opens, `o_map`'s Create logs the map, where
+    you stand and the roads walked (`MAP JSON: ...` in the Output window, `map_debug_dump`): save
+    that line to a file and `python3 tools/render_map.py --json file` draws that exact map. The
+    glows and the vignette are drawn smooth (texfilter on); look for steps in the dark corners.
+14. **Not done**: no sounds (the project has none), no gamepad support, people never chase or
     search for you (seen = caught, by design), no minimap.
 
 ## 6. How the levels are built (and how to edit one)
@@ -214,6 +260,7 @@ tools/
   burglar.py       the burglar's pixel art, used by render_room.py
   rooms/           one script per room: test25, h_cottage, h_townhouse, h_apartment,
                    h_mansion, hideout, screens (map, shop, den, event)
+  render_map.py    the route map: tests the map generator and draws maps to PNG (see its top)
 ```
 
 GameMaker ignores the folder. You need Python 3 (plus `pip install numpy pillow` for `reach.py` /
@@ -250,8 +297,9 @@ All `#macro` lines sit at the top of their script, each with a comment:
 | `scr_score` | `SCORE_SEEN_MIN` 0.02 (how much being seen counts), `SCORE_SPEEDY_SHARE` 0.5 / `SCORE_QUIET_SHARE` 0.25 (loot share the badges need), results panel timings; `house_par()` = par time per house |
 | `scr_hideout` | `LOCK_ZONE_MAX` 0.33 (widest lockpick green zone with upgrades), `HIDEOUT_REP_PER_LEVEL` 4 (upgrade prices are in `o_hideout`'s Create event) |
 | `scr_style25` | `S25` 2 (pixel size), `S25_WALL_H` 48 (wall height in art pixels), `S25_VIEW_W/H` 960x540 (camera), `S25_NIGHT` (night colour) |
-| `scr_run` | `BOSS_WIN_SHARE` 0.5 (mansion loot needed to win), `run_start()` (lockpicks: 3 + upgrades), `run_fence_cut()` (80% + 5% per upgrade), `map_build()` (which houses appear where) |
-| `o_shop` Create | `FENCE_PRICE` 400 and the other shop prices; event costs are in `o_event`'s Create event |
+| `scr_run` | `BOSS_WIN_SHARE` 0.5 (mansion loot needed to win), `run_start()` (lockpicks: 3 + upgrades), `run_fence_cut()` (80% + 5% per upgrade), `run_start()` also sets `coins` (for the gameplay track) |
+| `scr_map` | `map_build()` and friends: columns (5-6), stops per column, the stop mix in `map_roll_stop` (45% house / 18% shop / 22% event / 15% den), the rules in `map_kinds_ok` (3-4 houses and a shop on every path), twists in `map_roll_mods`. Change `tools/render_map.py` the same way and run `python3 tools/render_map.py --test 2000` |
+| `o_shop` Create | `FENCE_PRICE` 400, `COINS_PRICE` 90, `TOWN_MAP_PRICE` 120 and the other shop prices; event costs are in `o_event`'s Create event |
 
 Per-object settings (a guard's route and waits, a camera's sweep, a laser's on/off times, a door's
 pins, a safe's value) are instance variables in the room: change them in the room script (or the
