@@ -55,6 +55,8 @@ function door_kick() {
     if (!variable_global_exists("run_kicks")) global.run_kicks = 0;
     global.run_kicks += 1;   // kicks spoil the house's rating
     with (o_world25) shake = 10;
+    // Kicked in right in front of a security camera: that sets the alarm off (scr_security).
+    if (security_camera_sees_player()) security_alarm_start();
 }
 
 /// The x (or y) inside the doorway that is closest to _x (or _y). Run by an o_door25.
@@ -141,9 +143,11 @@ function player_can_reach(_px, _py, _cx, _cy, _target) {
     return !stealth_wall_on_line(_px, _py, _cx, _cy, _target);
 }
 
-/// Run by o_player (2.5D rooms): the closest shut door or safe within reach, or noone.
+/// Run by o_player (2.5D rooms): the closest shut door, safe or fuse box within reach, or noone.
 /// Distances go to the nearest point of the door or safe, so long doorways work too.
 /// Doors and safes behind a wall (in another room) do not count.
+/// A fuse box (scr_security) hangs on a wall's face: it is only in reach from the floor in
+/// front of (below) that wall, and not once the power is cut.
 function player_find_use() {
     var _px = box_cx();
     var _py = box_cy();
@@ -170,13 +174,30 @@ function player_find_use() {
             _found = id;
         }
     }
+    with (o_fusebox25) {
+        // The nearest point of the front edge of the wall it hangs on
+        var _cx = clamp(_px, bbox_left, box_x2());
+        var _cy = box_y2();
+        var _dist = point_distance(_px, _py, _cx, _cy);
+        var _in_front = (_py > _cy);
+        if (!cut && _in_front && _dist < _best && player_can_reach(_px, _py, _cx, _cy, noone)) {
+            _best = _dist;
+            _found = id;
+        }
+    }
     return _found;
 }
 
 /// Run by o_player (2.5D rooms) when no loot is in reach: E opens a door or starts picking
-/// a lock, F kicks a locked door in. Uses use_target (from player_find_use).
+/// a lock, F kicks a locked door in, holding E at a fuse box cuts the power.
+/// Uses use_target (from player_find_use).
 function player_use_step() {
     if (use_target == noone) return;
+    if (use_target.object_index == o_fusebox25) {
+        // Held, not pressed: the fuse box counts the steps E is held (see o_fusebox25 End Step).
+        if (keyboard_check(ord("E"))) use_target.holding = true;
+        return;
+    }
     var _press_e = keyboard_check_pressed(ord("E"));
     var _press_f = keyboard_check_pressed(ord("F"));
     var _is_door = (use_target.object_index == o_door25);
@@ -206,6 +227,10 @@ function picks_string() {
 function player_draw_use_prompt() {
     if (!instance_exists(use_target) || instance_exists(o_lockpick)) return;
     if (global.busted || global.escaped) return;   // the run is over
+    if (use_target.object_index == o_fusebox25) {
+        if (!use_target.cut) fusebox_draw_prompt(use_target);   // "E Cut power" (scr_security)
+        return;
+    }
     if (!lock_is_shut(use_target)) return;
 
     var _keys = [];

@@ -1,4 +1,5 @@
-/// HUD: the eye meter (top middle), lockpicks left (next to it) and "SNEAKING" while Shift is held.
+/// HUD: the eye meter (top middle), lockpicks left (next to it), "SNEAKING" while Shift is held,
+/// and while the alarm rings a red flashing screen edge and "ALARM  9.4" (see scr_security).
 /// Hidden once the end screen is up. Everything here is in HUD pixels (1920 x 1080).
 if (stealth_paused()) exit;
 
@@ -9,11 +10,15 @@ var _cx = _gw * 0.5;
 var _a = 1;
 with (o_game) _a = 1 - fade;
 
-// Is anyone looking right now?
+// The alarm's red flashing glow, under the panels
+security_draw_alarm_tint();
+
+// Is anyone (or any camera) looking right now?
 var _seen = false;
 with (o_npc25) {
     if (seeing) _seen = true;
 }
+if (security_camera_sees_player()) _seen = true;
 var _col = merge_colour(STEALTH_YELLOW, STEALTH_RED, global.detect);
 
 // --- Panel
@@ -54,14 +59,21 @@ draw_set_valign(fa_middle);
 ui_text(_lx + 70, 57, string(_picks), 30, _icon_col, _a);
 draw_set_valign(fa_top);
 
-// --- "SNEAKING" under the meter while Shift is held
+// --- "ALARM  9.4" under the meter while the alarm rings
+var _below = 96;   // where the next panel under the meter goes
+if (global.alarm) {
+    security_draw_alarm_timer(_cx, _below, _a);
+    _below += 72;
+}
+
+// --- "SNEAKING" under that while Shift is held
 var _sneak = false;
 with (o_player) _sneak = sneaking;
 if (_sneak) {
-    draw_panel(_cx - 86, 96, _cx + 86, 132, 12, HUD_DARK, 0.75 * _a);
+    draw_panel(_cx - 86, _below, _cx + 86, _below + 36, 12, HUD_DARK, 0.75 * _a);
     draw_set_halign(fa_center);
     draw_set_valign(fa_middle);
-    ui_text(_cx, 115, "SNEAKING", 22, c_white, 0.9 * _a);
+    ui_text(_cx, _below + 19, "SNEAKING", 22, c_white, 0.9 * _a);
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
 }

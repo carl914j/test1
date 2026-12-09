@@ -73,12 +73,14 @@ function stealth_read_route(_text) {
 /// half as far - unless _through_walls is true (a door being kicked in: the whole house hears it).
 /// _ignore: a shut door that does not muffle this sound (the sound is made at that door itself,
 /// e.g. a pick snapping in its lock), or noone.
-function stealth_noise(_x, _y, _radius, _loudness, _through_walls = false, _ignore = noone) {
+/// _awake_only: true = only people who are awake hear it (a quiet click), sleepers do not.
+function stealth_noise(_x, _y, _radius, _loudness, _through_walls = false, _ignore = noone, _awake_only = false) {
     with (o_npc25) {
         var _ex = box_cx();
         var _ey = box_cy();
         var _reach = _radius;
         if (!_through_walls && stealth_wall_on_line(_x, _y, _ex, _ey, _ignore)) _reach *= 0.5;
+        if (_awake_only && !stealth_npc_awake()) _reach = 0;   // sleepers do not hear this one
         if (point_distance(_x, _y, _ex, _ey) < _reach) stealth_npc_hear(_x, _y, _loudness);
     }
     // A faint ring on the floor shows the player how far the sound went.
@@ -197,17 +199,19 @@ function stealth_ray_length(_x, _y, _dir, _range) {
 }
 
 /// A see-through vision cone on the floor, fading out towards its far end.
-function stealth_cone_draw(_x, _y, _dir, _col, _alpha) {
+/// _range and _half (how far, and half the width in degrees) are the people's unless given:
+/// security cameras (scr_security) pass their own.
+function stealth_cone_draw(_x, _y, _dir, _col, _alpha, _range = STEALTH_VIEW_RANGE, _half = STEALTH_VIEW_HALF) {
     var _rays = 16;
     var _xs = [];
     var _ys = [];
     var _as = [];
     for (var _i = 0; _i <= _rays; _i++) {
-        var _a = _dir - STEALTH_VIEW_HALF + 2 * STEALTH_VIEW_HALF * _i / _rays;
-        var _len = stealth_ray_length(_x, _y, _a, STEALTH_VIEW_RANGE);
+        var _a = _dir - _half + 2 * _half * _i / _rays;
+        var _len = stealth_ray_length(_x, _y, _a, _range);
         _xs[_i] = _x + lengthdir_x(_len, _a);
         _ys[_i] = _y + lengthdir_y(_len, _a);
-        _as[_i] = _alpha * (1 - 0.8 * _len / STEALTH_VIEW_RANGE);
+        _as[_i] = _alpha * (1 - 0.8 * _len / _range);
     }
     draw_primitive_begin(pr_trianglelist);
     for (var _i = 0; _i < _rays; _i++) {

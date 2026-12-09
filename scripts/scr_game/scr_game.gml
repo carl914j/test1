@@ -11,6 +11,9 @@ function game_reset() {
     global.busted = false;     // true once someone caught you (scr_stealth): the run is over
     global.bust_reason = "";   // shown on the BUSTED screen
     global.detect = 0;         // the eye meter, 0..1: how close you are to being caught
+    global.alarm = false;      // true while the alarm rings (scr_security)
+    global.alarm_timer = 0;    // seconds left before the police arrive
+    global.run_alarm = false;  // did the alarm go off in this house?
 }
 
 /// Frames -> "m:ss"

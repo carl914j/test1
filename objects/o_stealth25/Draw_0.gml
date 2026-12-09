@@ -1,6 +1,6 @@
-/// Vision cones and sound rings on the floor. Drawn after the night lighting (o_world25,
-/// depth -14000), so they are never darkened: yellow while someone looks around, orange to
-/// red while they can see the burglar.
+/// Vision cones (people and security cameras) and sound rings on the floor. Drawn after the
+/// night lighting (o_world25, depth -14000), so they are never darkened: yellow while someone
+/// looks around, orange to red while they can see the burglar (cameras: blue, then red).
 var _detect = 0;
 if (variable_global_exists("detect")) _detect = global.detect;
 
@@ -15,6 +15,9 @@ with (o_npc25) {
         stealth_cone_draw(box_cx(), box_cy(), view_dir, _col, _alpha);
     }
 }
+
+// Security cameras' cones (blue, red while they see the burglar; see scr_security)
+security_draw_cones();
 
 // Sound rings: grow outwards to how far the sound was heard, and fade
 for (var _i = 0; _i < array_length(rings); _i++) {

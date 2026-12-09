@@ -1,6 +1,7 @@
 /// The eye meter: fills while anyone sees the burglar, drains slowly when nobody does.
 /// Full = BUSTED. Also ages the sound rings. Runs after everyone has moved and looked.
-/// Uses: global.detect, rings, ring_life, and see_rate of every o_npc25.
+/// Also counts the alarm down (see scr_security).
+/// Uses: global.detect, rings, ring_life, and see_rate of every o_npc25 and o_camera25.
 
 // Sound rings: keep the ones that are still showing
 var _keep = [];
@@ -13,9 +14,10 @@ rings = _keep;
 
 if (stealth_paused()) exit;
 
-// The quickest watcher decides how fast the meter fills.
+// The quickest watcher (a person or a security camera) decides how fast the meter fills.
 var _gain = 0;
 with (o_npc25) _gain = max(_gain, see_rate);
+with (o_camera25) _gain = max(_gain, see_rate);
 
 if (_gain > 0) {
     global.detect = min(1, global.detect + _gain);
@@ -23,3 +25,6 @@ if (_gain > 0) {
     global.detect = max(0, global.detect - STEALTH_DRAIN);
 }
 if (global.detect >= 1) stealth_bust("Spotted!");
+
+// The alarm: when it runs out, the police arrive (BUSTED).
+security_alarm_step();

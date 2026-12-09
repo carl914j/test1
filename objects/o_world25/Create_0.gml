@@ -22,6 +22,11 @@ shake = 0;   // screen shake, in room pixels (a door kicked in sets it, see scr_
 // Doors kicked in, in this house (for the house's rating). Counted from 0 in every house.
 global.run_kicks = 0;
 
+// The alarm (see scr_security): quiet when a house starts.
+global.alarm = false;        // true while it rings
+global.alarm_timer = 0;      // seconds left before the police arrive
+global.run_alarm = false;    // did the alarm go off in this house? (for the house's rating)
+
 // The burglar may already exist (it depends on the order instances are created in).
 with (o_player) style25_player_setup();
 

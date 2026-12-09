@@ -26,6 +26,11 @@
   },
   "name":"test1",
   "resources":[
+    {"id":{"name":"o_laser_post25","path":"objects/o_laser_post25/o_laser_post25.yy",},},
+    {"id":{"name":"o_fusebox25","path":"objects/o_fusebox25/o_fusebox25.yy",},},
+    {"id":{"name":"o_laser25","path":"objects/o_laser25/o_laser25.yy",},},
+    {"id":{"name":"o_camera25","path":"objects/o_camera25/o_camera25.yy",},},
+    {"id":{"name":"scr_security","path":"scripts/scr_security/scr_security.yy",},},
     {"id":{"name":"o_door25","path":"objects/o_door25/o_door25.yy",},},
     {"id":{"name":"scr_doors","path":"scripts/scr_doors/scr_doors.yy",},},
     {"id":{"name":"o_stealth25","path":"objects/o_stealth25/o_stealth25.yy",},},
