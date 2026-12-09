@@ -12,5 +12,5 @@ for (var _i = 0; _i < array_length(upgrades); _i++) {
 }
 if (keyboard_check_pressed(vk_enter)) {
     run_start();
-    room_goto(r_map);
+    room_goto(map);
 }

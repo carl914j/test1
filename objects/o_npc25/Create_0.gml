@@ -1,0 +1,77 @@
+/// A person living in the house (2.5D rooms only, see scr_stealth).
+/// Place a block where they STAND: the middle of the block's bottom edge is their feet.
+/// Variables (double-click the instance in the room editor):
+///   kind       - "sleeper": lies asleep, cannot see, but hears footsteps. A "?" grows with
+///                           every sound; when it is full they get up and look at the sound.
+///                "talker":  stands facing `facing` and chats. Every `look_every` seconds they
+///                           glance towards `look_dir` for 2 seconds.
+///                "patrol":  walks along `route`, waiting at each point.
+///   facing     - "down", "up", "left" or "right"
+///   route      - patrol only: "x,y,wait;x,y,wait;..." where the feet go (room pixels) and how
+///                long to wait there (seconds). The patrol starts on the first point and walks
+///                in straight lines, so leave a clear path between the points.
+///   look_every - talker only: seconds of chatting between two glances
+///   look_dir   - talker only: where they glance: "down", "up", "left" or "right"
+///   outfit     - "pyjamas", "house", "dress" or "guard". Empty: pyjamas for sleepers,
+///                guard for patrols, house for talkers.
+
+// The collision box becomes the feet (22 x 12), where the block's bottom middle was.
+var _fx = box_cx();
+var _fy = box_y2();
+image_xscale = 22 / sprite_get_width(sprite_index);
+image_yscale = 12 / sprite_get_height(sprite_index);
+x += (_fx - 11) - bbox_left;
+y += (_fy - 12) - bbox_top;
+
+kind = string_lower(string_trim(kind));
+outfit_name = string_lower(string_trim(outfit));
+if (outfit_name == "") {
+    outfit_name = "house";
+    if (kind == "sleeper") outfit_name = "pyjamas";
+    if (kind == "patrol") outfit_name = "guard";
+}
+
+// Where they look (degrees). view_dir turns smoothly towards view_target.
+base_dir = stealth_dir_angle(facing);
+view_dir = base_dir;
+view_target = base_dir;
+
+// Sleepers: "sleep" -> "wake" (getting up) -> "awake" -> "sleep". Others are always "awake".
+state = (kind == "sleeper") ? "sleep" : "awake";
+state_t = 0;          // frames left of getting up
+quiet_t = 0;          // frames since an awake sleeper last heard or saw something
+
+// Hearing
+heard = 0;            // 0..1, the "?" over their head; full = they react
+heard_x = box_cx();   // where the last sound came from
+heard_y = box_cy();
+look_x = box_cx();    // what they are looking at when something caught their attention
+look_y = box_cy();
+alert_t = 0;          // talkers and patrols: frames left of looking at a sound / the burglar
+
+// Seeing
+seeing = false;       // true while they can see the burglar
+see_rate = 0;         // how much they fill the eye meter this step
+
+// Talkers
+routine_t = 0;        // counts through one chat + glance cycle
+glancing = false;
+
+// Patrols
+points = [];          // the route, from stealth_read_route
+goal = 0;             // which point they are walking to
+wait_t = 0;           // frames left of waiting at a point
+walk_speed = 1.2;     // room pixels per step
+walking = false;
+walk_t = 0;           // for the walking animation
+if (kind == "patrol") {
+    points = stealth_read_route(route);
+    if (array_length(points) > 0) {
+        x += points[0].x - box_cx();
+        y += points[0].y - box_cy();
+        wait_t = points[0].wait;
+        goal = 1 mod array_length(points);
+    }
+}
+
+depth = -box_y2();   // sorted with the furniture and the player

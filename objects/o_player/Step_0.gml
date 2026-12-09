@@ -1,5 +1,5 @@
-/// Movement, stealing and reaching the exit.
-if (global.escaped) exit;
+/// Movement, sneaking, stealing and reaching the exit.
+if (global.escaped || global.busted) exit;   // the run is over: stand still
 
 if (instance_exists(o_lockpick)) exit;   // stand still while picking a lock
 
@@ -13,8 +13,12 @@ if (_moving) {
     walk_t += 1;
 }
 
+// Sneaking (2.5D rooms only): hold Shift to walk at half speed, without a sound
+sneaking = style25_active() && keyboard_check(vk_shift);
+
 // Same speed on diagonals
 var _speed = move_speed;
+if (sneaking) _speed *= 0.5;
 if (_dx != 0 && _dy != 0) _speed *= 0.7071;
 
 var _mx = _dx * _speed;
@@ -35,6 +39,9 @@ if (_my != 0) {
         while (!place_meeting(x, y + sign(_my), o_wall)) y += sign(_my);
     }
 }
+
+// --- Footsteps: walking makes a sound the people in the house can hear (2.5D rooms only)
+if (style25_active()) stealth_footsteps();
 
 // --- Find the closest item within reach
 var _px = box_cx();

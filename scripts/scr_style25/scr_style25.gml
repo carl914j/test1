@@ -20,6 +20,7 @@
 ///   o_prop25    - solid furniture (kind: sofa, fridge, bookshelf ...)
 ///   o_decor25   - walk-over decoration (kind: rug, rug long, rug oval, table lamp ...)
 ///   o_light25   - a light (lamps and the fireplace make their own)
+///   o_npc25     - a person living in the house (see scr_stealth)
 
 #macro S25 2              // room pixels per art pixel
 #macro S25_WALL_H 48      // height of a wall's front face, in art pixels (96 room pixels)
@@ -203,13 +204,147 @@ function style25_paint_rows(_rows) {
     }
 }
 
+/// A person living in the house (o_npc25), as rows of pixels: the burglar's shape, with
+/// hair instead of a beanie and no loot bag. The letters h/H (hair), c/C (clothes),
+/// q/Q (trousers) and f (shoes) get their colours from an outfit (see style25_outfit).
+function style25_npc_rows(_dir, _step) {
+    var _rows = style25_burglar_rows(_dir, _step);
+
+    // Body rows 11-16: plain clothes, no loot bag
+    var _body;
+    if (_dir == 2) {
+        _body = [
+            "....occcccco....",
+            "....occcccco....",
+            "....occCccco....",
+            "....occCccsso...",
+            "....occCccsoo...",
+            "....ooCCCCo.....",
+        ];
+    } else {
+        _body = [
+            "...ooccccccoo...",
+            "..ocacCccCccco..",
+            "..occCccccCcco..",
+            ".oscCccccccCcso.",
+            ".osoCccccccCoso.",
+            "..ooCCCCCCCCoo..",
+        ];
+    }
+    if (_dir == 1) _body[1] = "..occcCccCccco..";   // seen from behind: no pocket or badge
+    for (var _i = 0; _i < 6; _i++) _rows[11 + _i] = _body[_i];
+
+    // Beanie -> hair, burglar trousers and boots -> the outfit's
+    for (var _y = 0; _y < array_length(_rows); _y++) {
+        var _row = _rows[_y];
+        _row = string_replace_all(_row, "r", "h");
+        _row = string_replace_all(_row, "R", "H");
+        _row = string_replace_all(_row, "p", "q");
+        _row = string_replace_all(_row, "P", "Q");
+        _row = string_replace_all(_row, "b", "f");
+        _rows[_y] = _row;
+    }
+    return _rows;
+}
+
+/// The colours of an outfit for style25_npc_rows. Letters not listed use the burglar's colours.
+/// "pyjamas" (sleepers), "house" and "dress" (people at home), "guard" (patrols).
+function style25_outfit(_name) {
+    switch (string_lower(_name)) {
+        case "pyjamas":
+            return {
+                h: make_color_rgb(122, 78, 48),  H: make_color_rgb(88, 54, 34),     // hair
+                c: make_color_rgb(150, 182, 222), C: make_color_rgb(108, 134, 186), // pyjama top
+                a: make_color_rgb(150, 182, 222),                                   // pocket
+                q: make_color_rgb(140, 170, 214), Q: make_color_rgb(100, 124, 176), // pyjama trousers
+                f: make_color_rgb(168, 62, 62),                                     // slippers
+            };
+        case "dress":
+            return {
+                h: make_color_rgb(222, 182, 98),  H: make_color_rgb(176, 136, 66),
+                c: make_color_rgb(132, 82, 152),  C: make_color_rgb(96, 58, 114),
+                a: make_color_rgb(222, 182, 98),                                    // necklace
+                q: make_color_rgb(74, 72, 84),    Q: make_color_rgb(54, 52, 62),
+                f: make_color_rgb(60, 44, 36),
+            };
+        case "guard":
+            return {
+                h: make_color_rgb(44, 40, 46),    H: make_color_rgb(28, 26, 32),
+                c: make_color_rgb(54, 66, 108),   C: make_color_rgb(38, 46, 80),    // uniform
+                a: make_color_rgb(255, 214, 74),                                    // badge
+                q: make_color_rgb(44, 48, 64),    Q: make_color_rgb(32, 34, 46),
+                f: make_color_rgb(26, 24, 26),
+            };
+    }
+    return {   // "house": red jumper and jeans
+        h: make_color_rgb(74, 48, 32),    H: make_color_rgb(52, 34, 24),
+        c: make_color_rgb(178, 72, 62),   C: make_color_rgb(132, 50, 46),
+        a: make_color_rgb(178, 72, 62),
+        q: make_color_rgb(72, 92, 142),   Q: make_color_rgb(54, 68, 106),
+        f: make_color_rgb(60, 44, 36),
+    };
+}
+
+/// Paints rows of pixel letters at (_ox, _oy) on the current surface, with an outfit's colours.
+function style25_paint_outfit(_rows, _outfit, _ox, _oy) {
+    for (var _y = 0; _y < array_length(_rows); _y++) {
+        var _row = _rows[_y];
+        for (var _x = 0; _x < string_length(_row); _x++) {
+            var _c = string_char_at(_row, _x + 1);
+            if (_c != ".") {
+                var _col = variable_struct_exists(_outfit, _c) ? _outfit[$ _c] : style25_pixel_colour(_c);
+                draw_box(_ox + _x, _oy + _y, _ox + _x + 1, _oy + _y + 1, _col, 1);
+            }
+        }
+    }
+}
+
+/// Paints a person asleep: lying on their side (head on the left, on a pillow), eyes
+/// closed, under a blanket. Fits the 24 x 23 NPC frame, resting on its bottom edge.
+function style25_paint_lying(_outfit) {
+    var _outline = style25_pixel_colour("o");
+
+    // Pillow
+    draw_box(0, 7, 12, 23, _outline, 1);
+    draw_box(1, 8, 11, 22, make_color_rgb(226, 228, 238), 1);
+
+    // The standing figure turned a quarter: its top row becomes the left column.
+    var _rows = style25_npc_rows(0, 0);
+    for (var _y = 0; _y < array_length(_rows); _y++) {
+        var _row = string_replace_all(_rows[_y], "e", "S");   // eyes closed
+        for (var _x = 0; _x < string_length(_row); _x++) {
+            var _c = string_char_at(_row, _x + 1);
+            if (_c != ".") {
+                var _col = variable_struct_exists(_outfit, _c) ? _outfit[$ _c] : style25_pixel_colour(_c);
+                draw_box(_y + 1, 22 - _x, _y + 2, 23 - _x, _col, 1);
+            }
+        }
+    }
+
+    // Blanket over the body and legs, with a folded edge and a stripe
+    var _blanket = make_color_rgb(96, 128, 90);
+    var _blanket_dark = make_color_rgb(70, 96, 66);
+    draw_box(12, 7, 24, 23, _outline, 1);
+    draw_box(13, 8, 23, 22, _blanket, 1);
+    draw_box(13, 8, 15, 22, make_color_rgb(132, 164, 120), 1);
+    draw_box(18, 8, 19, 22, _blanket_dark, 1);
+    draw_box(13, 21, 23, 22, _blanket_dark, 1);
+}
+
+/// The sprite of an outfit (made in style25_assets). Unknown names get "house".
+function style25_npc_sprite(_outfit) {
+    var _key = string_lower(_outfit);
+    if (variable_struct_exists(global.s25_npc, _key)) return global.s25_npc[$ _key];
+    return global.s25_npc[$ "house"];
+}
+
 /// A repeatable "random" number from 0 to 1 for a pixel.
 function style25_hash(_x, _y) {
     return frac(abs(sin(_x * 12.9898 + _y * 78.233) * 43758.5453));
 }
 
 /// Builds the sprites this look makes from code: the burglar, the soft light, snow,
-/// the outside wall and a snowflake. Runs once per game, from o_world25's Draw Begin
+/// the outside wall, a snowflake and the people living in the houses. Runs once per game, from o_world25's Draw Begin
 /// (sprites can only be painted while drawing).
 function style25_assets() {
     if (variable_global_exists("s25_ready") && global.s25_ready) return;
@@ -301,6 +436,33 @@ function style25_assets() {
     draw_clear(c_white);
     surface_reset_target();
     global.s25_flake = sprite_create_from_surface(_surf, 0, 0, 2, 2, false, false, 1, 1);
+    surface_free(_surf);
+
+    // --- The people living in the houses (o_npc25): one sprite per outfit, 24 x 23 pixels,
+    //     origin at the feet. Frames 0-8 are laid out like the burglar's; frame 9 is asleep.
+    global.s25_npc = {};
+    var _outfits = ["pyjamas", "house", "dress", "guard"];
+    _surf = surface_create(24, 23);
+    for (var _o = 0; _o < array_length(_outfits); _o++) {
+        var _outfit = style25_outfit(_outfits[_o]);
+        var _spr = -1;
+        for (var _f = 0; _f < 10; _f++) {
+            surface_set_target(_surf);
+            draw_clear_alpha(c_black, 0);
+            if (_f < 9) {
+                style25_paint_outfit(style25_npc_rows(_f div 3, _f mod 3), _outfit, 4, 0);
+            } else {
+                style25_paint_lying(_outfit);
+            }
+            surface_reset_target();
+            if (_spr == -1) {
+                _spr = sprite_create_from_surface(_surf, 0, 0, 24, 23, false, false, 12, 22);
+            } else {
+                sprite_add_from_surface(_spr, _surf, 0, 0, 24, 23, false, false);
+            }
+        }
+        global.s25_npc[$ _outfits[_o]] = _spr;
+    }
     surface_free(_surf);
 }
 
@@ -600,4 +762,24 @@ function style25_light_colour(_name) {
         case "white": return make_color_rgb(255, 245, 230);
     }
     return make_color_rgb(255, 190, 120);   // "warm"
+}
+
+/// How bright the floor is at (_x, _y), from 0 (pitch black) to 1 (fully lit).
+/// Uses the same numbers as the drawn lighting: the room's darkness, plus every o_light25
+/// with the same soft falloff as its pool of light. Daylight rooms are always 1.
+function style25_light_at(_x, _y) {
+    var _light = 1;
+    with (o_world25) {
+        if (night) _light = 1 - clamp(darkness, 0, 1);
+    }
+    if (_light >= 1) return 1;
+    with (o_light25) {
+        var _reach = radius * S25;   // where the light sprite fades to black
+        var _dist = point_distance(x, y, _x, _y);
+        if (_dist < _reach) {
+            var _bright = (colour_get_red(col) + colour_get_green(col) + colour_get_blue(col)) / 765;
+            _light += sqr(1 - _dist / _reach) * power_now * _bright;
+        }
+    }
+    return clamp(_light, 0, 1);
 }

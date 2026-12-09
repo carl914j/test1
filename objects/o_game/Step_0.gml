@@ -1,5 +1,5 @@
 /// Run timer, HUD animation and global keys.
-if (!global.escaped && room != hideout) global.time_frames += 1;
+if (!global.escaped && !global.busted && room != hideout) global.time_frames += 1;
 
 // The loot counter rolls up to the new total and "pops" when something is stolen.
 if (global.loot_value != last_loot) {

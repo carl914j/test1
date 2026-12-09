@@ -1,5 +1,5 @@
 /// HUD: loot total, bag, level, timer, controls.
-/// End screen once the exit of the last level is reached.
+/// End screen once the exit of the last level is reached, or BUSTED once someone caught you.
 /// Everything here is in HUD pixels: the HUD is always 1920 x 1080.
 var _gw = display_get_gui_width();
 var _gh = display_get_gui_height();
@@ -51,19 +51,25 @@ if (room != hideout) {
     ui_text(_gw - 48, 57, format_time(global.time_frames), 30, c_white, 1);
 }
 
-// --- Controls (bottom middle): a key cap and what it does, four times
+// --- Controls (bottom middle): a key cap and what it does for each key
 var _keys = ["WASD", "E", "R", "ESC"];
 var _acts = ["Move", "Steal", "Restart", "Quit"];
+if (style25_active()) {
+    // 2.5D rooms: Shift sneaks (see scr_stealth)
+    _keys = ["WASD", "SHIFT", "E", "R", "ESC"];
+    _acts = ["Move", "Sneak", "Steal", "Restart", "Quit"];
+}
+var _key_count = array_length(_keys);
 var _hint_px = 20;
 var _total_w = 0;
-for (var _k = 0; _k < 4; _k++) {
+for (var _k = 0; _k < _key_count; _k++) {
     _total_w += ui_text_width(_keys[_k], _hint_px) + 20 + 8 + ui_text_width(_acts[_k], _hint_px);
-    if (_k < 3) _total_w += 34;
+    if (_k < _key_count - 1) _total_w += 34;
 }
 var _hx = _gw * 0.5 - _total_w * 0.5;
 var _hy = _gh - 46;
 draw_panel(_hx - 22, _hy - 24, _hx + _total_w + 22, _hy + 24, 16, HUD_DARK, 0.7);
-for (var _k = 0; _k < 4; _k++) {
+for (var _k = 0; _k < _key_count; _k++) {
     var _cap_w = ui_text_width(_keys[_k], _hint_px) + 20;
     draw_panel(_hx, _hy - 15, _hx + _cap_w, _hy + 15, 7, c_white, 0.92);
     draw_set_halign(fa_center);
@@ -74,7 +80,7 @@ for (var _k = 0; _k < 4; _k++) {
 }
 
 // --- Room name, shown for a moment when a level starts
-if (banner_t > 0 && !global.escaped) {
+if (banner_t > 0 && !global.escaped && !global.busted) {
     draw_set_halign(fa_center);
     ui_text_shadow(_gw * 0.5, 170, string_upper(room_get_name(room)), 64, c_white, clamp(banner_t / 40, 0, 1));
 }
@@ -121,6 +127,32 @@ if (global.escaped) {
     draw_set_halign(fa_center);
     ui_text(_gw * 0.5, _sum_y + 100, "Time  " + format_time(global.time_frames), 26, c_white, 0.75);
     ui_text(_gw * 0.5, _sum_y + 144, "Press R to play again   -   Esc to quit", 24, c_white, 0.6 + 0.3 * sin(current_time / 350));
+}
+
+// --- BUSTED screen: someone caught you (scr_stealth). The run is over.
+if (global.busted) {
+    draw_box(0, 0, _gw, _gh, c_black, 0.72);
+
+    var _bpx1 = _gw * 0.5 - 430;
+    var _bpx2 = _gw * 0.5 + 430;
+    var _bpy1 = _gh * 0.5 - 230;
+    var _bpy2 = _gh * 0.5 + 230;
+    draw_panel(_bpx1, _bpy1, _bpx2, _bpy2, 28, HUD_DARK, 0.96);
+
+    draw_set_halign(fa_center);
+    ui_text_shadow(_gw * 0.5, _bpy1 + 84, "BUSTED!", 96, make_color_rgb(235, 64, 52), 1);
+    ui_text(_gw * 0.5, _bpy1 + 160, global.bust_reason, 32, c_white, 0.85);
+
+    // What you lose and what you keep
+    ui_text(_gw * 0.5, _bpy1 + 226, "The loot in your bag is gone.", 26, c_white, 0.7);
+    draw_box(_bpx1 + 50, _bpy1 + 262, _bpx2 - 50, _bpy1 + 264, c_white, 0.2);
+    draw_set_halign(fa_left);
+    ui_text(_bpx1 + 60, _bpy1 + 306, "YOU KEEP 25%", 30, c_white, 0.7);
+    draw_set_halign(fa_right);
+    ui_text(_bpx2 - 60, _bpy1 + 306, money_string(round(global.run.cash * 0.25)), 46, HUD_GOLD, 1);
+    draw_set_halign(fa_center);
+    ui_text(_gw * 0.5, _bpy1 + 360, "Time  " + format_time(global.time_frames), 26, c_white, 0.75);
+    ui_text(_gw * 0.5, _bpy1 + 408, "Press R to go back to the hideout   -   Esc to quit", 24, c_white, 0.6 + 0.3 * sin(current_time / 350));
 }
 
 // --- Fade in from black when a room starts

@@ -19,3 +19,6 @@ snow_type = -1;
 
 // The burglar may already exist (it depends on the order instances are created in).
 with (o_player) style25_player_setup();
+
+// Sneaking, noise, the people in the house and the eye meter (see scr_stealth).
+if (!instance_exists(o_stealth25)) instance_create_depth(0, 0, -14050, o_stealth25);

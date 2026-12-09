@@ -26,6 +26,9 @@
   },
   "name":"test1",
   "resources":[
+    {"id":{"name":"o_stealth25","path":"objects/o_stealth25/o_stealth25.yy",},},
+    {"id":{"name":"o_npc25","path":"objects/o_npc25/o_npc25.yy",},},
+    {"id":{"name":"scr_stealth","path":"scripts/scr_stealth/scr_stealth.yy",},},
     {"id":{"name":"o_decor","path":"objects/o_decor/o_decor.yy",},},
     {"id":{"name":"o_dice","path":"objects/o_dice/o_dice.yy",},},
     {"id":{"name":"o_decor25","path":"objects/o_decor25/o_decor25.yy",},},

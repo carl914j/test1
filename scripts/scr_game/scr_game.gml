@@ -8,6 +8,9 @@ function game_reset() {
     global.loot_value = 0;
     global.escaped = false;    // true once the exit of the LAST level is reached
     global.time_frames = 0;
+    global.busted = false;     // true once someone caught you (scr_stealth): the run is over
+    global.bust_reason = "";   // shown on the BUSTED screen
+    global.detect = 0;         // the eye meter, 0..1: how close you are to being caught
 }
 
 /// Frames -> "m:ss"

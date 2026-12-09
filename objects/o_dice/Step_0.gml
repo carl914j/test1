@@ -20,4 +20,4 @@ if (_guess != 0) {
         card = _next;
     }
 }
-if (keyboard_check_pressed(vk_enter)) room_goto(r_map);
+if (keyboard_check_pressed(vk_enter)) room_goto(map);

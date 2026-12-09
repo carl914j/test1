@@ -1,3 +1,5 @@
+/// Once the run is over (busted or escaped) the lock picking stops at once.
+if (global.busted || global.escaped) { instance_destroy(); exit; }
 if (!instance_exists(lock)) { instance_destroy(); exit; }
 if (!ready) { ready = true; exit; }
 
