@@ -50,12 +50,14 @@ function door_open() {
 function door_open_creak() {
     door_open();
     stealth_noise((door_x1 + door_x2) / 2, (door_y1 + door_y2) / 2, DOOR_CREAK_RADIUS, DOOR_CREAK_LOUD);
+    sfx(snd_door_creak, (door_x1 + door_x2) / 2, (door_y1 + door_y2) / 2);
 }
 
 /// Run by an o_door25 when the burglar kicks it in (F): it flies open, very loudly.
 function door_kick() {
     door_open();
     stealth_noise((door_x1 + door_x2) / 2, (door_y1 + door_y2) / 2, DOOR_KICK_RADIUS, DOOR_KICK_LOUD, true);
+    sfx(snd_kick, (door_x1 + door_x2) / 2, (door_y1 + door_y2) / 2);
     if (!variable_global_exists("run_kicks")) global.run_kicks = 0;
     global.run_kicks += 1;   // kicks spoil the house's rating
     with (o_world25) shake = 10;
@@ -80,7 +82,10 @@ function stealth_patrol_open_doors(_dx, _dy, _dist) {
     var _y1 = box_cy();
     var _door = collision_line(_x1, _y1, _x1 + _dx / _dist * _ahead, _y1 + _dy / _dist * _ahead, o_door25, false, true);
     if (_door != noone) {
-        with (_door) door_open();
+        with (_door) {
+            door_open();
+            sfx(snd_door_creak, (door_x1 + door_x2) / 2, (door_y1 + door_y2) / 2);
+        }
     }
 }
 
@@ -119,7 +124,9 @@ function lock_open(_lock) {
     with (_lock) {
         if (object_index == o_door25) {
             door_open();
+            sfx(snd_lock_open, (door_x1 + door_x2) / 2, (door_y1 + door_y2) / 2);
         } else {
+            sfx(snd_safe_open, box_cx(), box_cy());
             var _item = instance_create_depth(box_cx() - 16, box_cy() - 16, -10, o_item, { item_name: item_name, item_value: item_value });
             if (style25_active()) {
                 // 2.5D rooms: loot is a bit smaller, and sorted like everything else on the floor.
@@ -263,6 +270,9 @@ function safe_crack_step(_safe) {
     if (stealth_paused()) return;
     with (_safe) {
         crack_progress += 1;
+        // A soft click each time a pin is found by ear (every SAFE_CRACK_TIME seconds)
+        var _per_pin = SAFE_CRACK_TIME * game_get_speed(gamespeed_fps);
+        if (crack_progress mod _per_pin == 0) sfx(snd_pin_click, box_cx(), box_cy(), 0.6);
         if (crack_progress >= safe_crack_full(id)) lock_open(id);
     }
 }

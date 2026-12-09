@@ -12,6 +12,18 @@
 ///     darkness and sneaking make you harder to spot, and being close makes it quicker.
 ///   - The eye meter (top of the screen) fills while anyone sees you and drains slowly when
 ///     nobody does. Full = BUSTED. Walking into someone who is awake = BUSTED at once.
+///   - SEARCHING: when someone who is up hears enough to fill their "?", or loses sight of you
+///     after seeing you, they turn towards it, WALK to the spot, look left and right there for
+///     SEARCH_LOOK_TIME seconds, then walk back the way they came and carry on with their routine
+///     (talkers face their partner again, patrols carry on along their route, sleepers lie down).
+///     While searching their cone is a bit wider. They open unlocked doors on the way; locked
+///     doors, walls and furniture stop them, and if they are stuck for SEARCH_STUCK_TIME
+///     seconds they give up and turn back. When the alarm rings, everyone hunts for you.
+///   - HIDING: E next to a wardrobe or tall cabinet (catalog entries with hide = true) climbs in.
+///     Hidden, nobody and no camera can see you. E again climbs out. Someone who SAW you climb
+///     in comes over, looks around and opens it: BUSTED. Everyone else walks past.
+///   - COINS: C throws a coin COIN_RANGE pixels the way you face (it stops at the first wall).
+///     Where it lands it makes a noise: people nearby go to look there. COIN_START per house.
 ///
 /// Angles in GameMaker: 0 = right, 90 = up, 180 = left, 270 = down.
 
@@ -22,6 +34,23 @@
 #macro STEALTH_STEP_LOUD   0.25   // how much one footstep fills a listener's "?" (1 = full)
 #macro STEALTH_DRAIN       0.003  // how fast the eye meter empties per step when nobody sees you
 #macro STEALTH_SNEAK_SEE   0.35   // sneaking multiplies the see rate by this (less than 0.5: see stealth_see_rate)
+#macro SEARCH_SPEED        1.6    // room pixels per step while walking to a noise (patrols walk 1.2, you 3)
+#macro SEARCH_BACK_SPEED   1.2    // room pixels per step while walking back
+#macro SEARCH_REACT        0.5    // seconds of turning towards the noise before walking off
+#macro SEARCH_LOOK_TIME    3      // seconds of looking around at the spot
+#macro SEARCH_LOOK_SWAP    0.75   // seconds per look to one side
+#macro SEARCH_LOOK_TURN    55     // degrees they turn left and right while looking around
+#macro SEARCH_CHECK_TIME   1      // seconds of opening and looking inside a wardrobe
+#macro SEARCH_STUCK_TIME   1      // seconds of being blocked before giving up
+#macro SEARCH_GO_MAX       10     // seconds of walking to a spot at most before giving up
+#macro SEARCH_ARRIVE       6      // room pixels: this close to the spot counts as there
+#macro SEARCH_VIEW_EXTRA   10     // degrees wider cone (each side) while searching
+#macro SEARCH_TRAIL_STEP   12     // room pixels between the breadcrumbs of the way back
+#macro COIN_START          2      // coins the burglar has at the start of every house
+#macro COIN_RANGE          160    // how far a coin flies (room pixels), unless a wall is closer
+#macro COIN_FLIGHT         0.45   // seconds a coin is in the air
+#macro COIN_NOISE_RADIUS   180    // how far the coin landing is heard
+#macro COIN_NOISE_LOUD     1      // full "?" at once: whoever hears it goes to look
 #macro STEALTH_RED         make_color_rgb(235, 64, 52)
 #macro STEALTH_ORANGE      make_color_rgb(255, 146, 44)
 #macro STEALTH_YELLOW      make_color_rgb(255, 222, 96)
@@ -96,27 +125,36 @@ function stealth_noise(_x, _y, _radius, _loudness, _through_walls = false, _igno
 /// little dust puff (style25_dust_add). In the hideout footsteps make no sound (nobody to hear).
 function stealth_footsteps() {
     var _moved = (x != xprevious || y != yprevious);
-    if (!_moved || sneaking) return;
+    if (!_moved) return;
     step_noise_t += 1;
+    if (sneaking) {
+        // Sneaking: a very soft step only you can hear, half as often (you are half as fast).
+        if (step_noise_t >= 2 * STEALTH_STEP_EVERY) {
+            step_noise_t = 0;
+            sfx(snd_sneak_step);
+        }
+        return;
+    }
     if (step_noise_t >= STEALTH_STEP_EVERY) {
         step_noise_t = 0;
         style25_dust_add();
+        sfx(snd_step);
         if (room != hideout) stealth_noise(box_cx(), box_cy(), STEALTH_STEP_RADIUS, STEALTH_STEP_LOUD);
     }
 }
 
 /// Run by an o_npc25 (from stealth_noise) when it hears a sound at (_x, _y).
+/// Its "?" fills by _amount; once full, it goes to look (o_npc25 Step, stealth_search_start).
 function stealth_npc_hear(_x, _y, _amount) {
     heard_x = _x;
     heard_y = _y;
-    if (kind == "sleeper" && state == "awake") {
-        // Already up: look at the new sound straight away, and stay up longer.
+    if (kind == "sleeper" && state == "awake" && search == "") {
+        // Already up and standing by the bed: glance at the new sound, and stay up longer.
         look_x = _x;
         look_y = _y;
         quiet_t = 0;
-    } else {
-        heard = min(1, heard + _amount);
     }
+    heard = min(1, heard + _amount);
 }
 
 
@@ -151,10 +189,12 @@ function stealth_line_blocked(_x1, _y1, _x2, _y2) {
     return false;
 }
 
-/// Can someone at (_x, _y), looking towards _dir, see the burglar?
+/// Can someone at (_x, _y), looking towards _dir, see the burglar? _half: half the cone's width.
 /// Returns -1 if not, otherwise how close the burglar is: 0 at the far end of the cone, 1 right in front.
-function stealth_sees_player(_x, _y, _dir) {
+/// A burglar hiding in a wardrobe cannot be seen at all.
+function stealth_sees_player(_x, _y, _dir, _half = STEALTH_VIEW_HALF) {
     if (!instance_exists(o_player)) return -1;
+    if (stealth_player_hidden()) return -1;
     var _px = _x;
     var _py = _y;
     with (o_player) {
@@ -163,7 +203,7 @@ function stealth_sees_player(_x, _y, _dir) {
     }
     var _dist = point_distance(_x, _y, _px, _py);
     if (_dist > STEALTH_VIEW_RANGE) return -1;
-    if (abs(angle_difference(point_direction(_x, _y, _px, _py), _dir)) > STEALTH_VIEW_HALF) return -1;
+    if (abs(angle_difference(point_direction(_x, _y, _px, _py), _dir)) > _half) return -1;
     if (stealth_line_blocked(_x, _y, _px, _py)) return -1;
     return 1 - _dist / STEALTH_VIEW_RANGE;
 }
@@ -250,6 +290,7 @@ function stealth_bust(_reason) {
     }
     global.busted = true;
     global.bust_reason = _reason;
+    sfx(snd_busted);   // the music stops by itself (audio_step in scr_audio)
     // Stop any lock picking: its panel would be drawn over the BUSTED screen.
     with (o_lockpick) instance_destroy();
     run_end(false);
@@ -276,20 +317,27 @@ function stealth_sleeper_step() {
         case "wake":
             state_t -= 1;
             if (state_t <= 0) {
+                // Up: go and see what that noise was (see stealth_search_start).
                 state = "awake";
                 quiet_t = 0;
                 heard = 0;
+                stealth_search_start(look_x, look_y);
             }
             break;
         case "awake":
-            quiet_t += 1;
+            // Only once back at the bed: no dozing off in the middle of a search.
+            if (search == "") {
+                quiet_t += 1;
+            } else {
+                quiet_t = 0;
+            }
             if (quiet_t > 6 * _fps) {
                 state = "sleep";
                 heard = 0;
             }
             break;
     }
-    if (state == "awake") {
+    if (state == "awake" && search == "") {
         view_target = point_direction(box_cx(), box_cy(), look_x, look_y);
     }
 }
@@ -331,6 +379,22 @@ function stealth_patrol_step() {
         view_target = point_direction(0, 0, _dx, _dy);
         walking = true;
         walk_t += 1;
+    }
+}
+
+/// Run by an o_npc25 in its Step event: the routine of someone who is not searching.
+/// Talkers chat and glance, patrols walk their route; while they stare at the burglar
+/// (alert_t, set while they see them) the routine waits. Sleepers: stealth_sleeper_step.
+function stealth_npc_routine() {
+    if (kind == "sleeper") return;
+    if (alert_t > 0) {
+        alert_t -= 1;
+        walking = false;
+        view_target = point_direction(box_cx(), box_cy(), look_x, look_y);
+    } else if (kind == "patrol") {
+        stealth_patrol_step();
+    } else {
+        stealth_talker_step();
     }
 }
 
@@ -417,6 +481,12 @@ function stealth_npc_draw_marks() {
     if (seeing) {
         // Pops in big the moment they spot the burglar (seen_pop, see o_npc25 Step), then settles.
         ui_text_shadow(_cx, _head - 4 - 6 * seen_pop, "!", 22 * (1 + 0.8 * seen_pop), STEALTH_RED, 1);
+    } else if (search != "") {
+        // Searching: a "?" that bounces in when the search starts (q_pop), orange while
+        // they open a wardrobe.
+        var _bounce = abs(sin(q_pop * pi * 2)) * q_pop;
+        var _qcol = (search == "check") ? STEALTH_ORANGE : STEALTH_YELLOW;
+        ui_text_shadow(_cx, _head - 4 - 10 * _bounce, "?", 20 * (1 + 0.5 * q_pop), _qcol, 1);
     } else if (kind == "sleeper" && state == "wake") {
         ui_text_shadow(_cx, _head - 4, "!?", 18, STEALTH_ORANGE, 1);
     } else if (stealth_npc_eyes_open() && (alert_t > 0 || kind == "sleeper")) {
@@ -434,4 +504,485 @@ function stealth_npc_draw_marks() {
 
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
+}
+
+
+// ============================================================== searching (o_npc25)
+//
+// search (o_npc25) says what they are doing:
+//   ""      - not searching: their normal routine
+//   "turn"  - just heard something / lost sight of you: turning towards the spot (SEARCH_REACT)
+//   "go"    - walking to the spot (search_x, search_y), dropping breadcrumbs (trail) on the way
+//   "look"  - at the spot (or stuck): looking left and right for SEARCH_LOOK_TIME seconds
+//   "check" - opening the wardrobe they saw the burglar climb into (search_wardrobe)
+//   "back"  - walking back along the breadcrumbs to where the search started
+// The way back follows the breadcrumbs, so it always works: they only walk where they
+// walked before. A patrol is then back on its route line and walks on to the same next point.
+
+/// Run by an o_npc25: start (or redirect) a search towards (_x, _y).
+/// A new search drops the first breadcrumb where they stand now; a redirected one keeps the
+/// old breadcrumbs, so the way back still leads all the way home.
+function stealth_search_start(_x, _y) {
+    var _fps = game_get_speed(gamespeed_fps);
+    var _was = search;
+    if (search == "") {
+        trail = [{ x: box_cx(), y: box_cy() }];
+        // Furniture they stand in at home (a sleeper's bed) never blocks them (stealth_npc_blocked).
+        search_ignore = stealth_npc_touching();
+    } else {
+        stealth_search_crumb(true);   // the way back passes through here
+    }
+    search = "turn";
+    search_t = round(SEARCH_REACT * _fps);
+    search_x = _x;
+    search_y = _y;
+    search_dir = point_direction(box_cx(), box_cy(), _x, _y);
+    stuck_t = 0;
+    go_t = 0;
+    walking = false;
+    alert_t = 0;
+    // "Hmm?" - only when it is news (not when an ongoing walk is just redirected, and not
+    // over and over while the alarm has everyone hunting).
+    if (_was != "turn" && _was != "go" && !global.alarm) {
+        q_pop = 1;
+        sfx(snd_hmm, box_cx(), box_cy());
+    }
+}
+
+/// The o_wall instances (walls, furniture, safes, shut doors) this o_npc25 stands in right now.
+function stealth_npc_touching() {
+    static _list = ds_list_create();
+    ds_list_clear(_list);
+    var _n = instance_place_list(x, y, o_wall, _list, false);
+    var _out = [];
+    for (var _i = 0; _i < _n; _i++) array_push(_out, _list[| _i]);
+    return _out;
+}
+
+/// Run by an o_npc25: would its feet box hit something if it stood at (_nx, _ny)?
+/// Walls, furniture, safes and shut doors block (all are o_wall or its children; an open door
+/// has no collision box). The room's edges block too. Things listed in search_ignore (what it
+/// stood in when the search started, like its bed) do not.
+function stealth_npc_blocked(_nx, _ny) {
+    static _list = ds_list_create();
+    if (bbox_left + (_nx - x) < 0 || bbox_top + (_ny - y) < 0) return true;
+    if (box_x2() + (_nx - x) > room_width || box_y2() + (_ny - y) > room_height) return true;
+    ds_list_clear(_list);
+    var _n = instance_place_list(_nx, _ny, o_wall, _list, false);
+    var _hit = false;
+    for (var _i = 0; _i < _n; _i++) {
+        var _w = _list[| _i];
+        var _skip = false;
+        for (var _j = 0; _j < array_length(search_ignore); _j++) {
+            if (search_ignore[_j] == _w) _skip = true;
+        }
+        if (!_skip) _hit = true;
+    }
+    return _hit;
+}
+
+/// Run by an o_npc25 before a step of (_mx, _my): an UNLOCKED shut door right ahead is opened
+/// (with a creak). Locked doors stay shut and block the way (only patrols on their own route
+/// unlock doors, see stealth_patrol_open_doors).
+function stealth_search_open_doors(_mx, _my) {
+    var _len = point_distance(0, 0, _mx, _my);
+    if (_len <= 0) return;
+    var _door = instance_place(x + _mx / _len * 12, y + _my / _len * 12, o_door25);
+    if (_door != noone && !_door.locked && !_door.is_open) {
+        with (_door) {
+            door_open();
+            sfx(snd_door_creak, (door_x1 + door_x2) / 2, (door_y1 + door_y2) / 2);
+        }
+    }
+}
+
+/// Run by an o_npc25: one step of walking towards (_tx, _ty) at _speed, sliding along walls
+/// (each axis is tried on its own). Counts stuck_t up while it hardly moves.
+/// Returns how far away the point was before the step (room pixels).
+function stealth_npc_walk(_tx, _ty, _speed) {
+    var _dx = _tx - box_cx();
+    var _dy = _ty - box_cy();
+    var _dist = point_distance(0, 0, _dx, _dy);
+    if (_dist < 0.01) {
+        walking = false;
+        return 0;
+    }
+    var _step = min(_speed, _dist);
+    var _mx = _dx / _dist * _step;
+    var _my = _dy / _dist * _step;
+    stealth_search_open_doors(_mx, _my);
+    var _old_x = x;
+    var _old_y = y;
+    if (!stealth_npc_blocked(x + _mx, y)) x += _mx;
+    if (!stealth_npc_blocked(x, y + _my)) y += _my;
+    if (point_distance(_old_x, _old_y, x, y) < _step * 0.3) {
+        stuck_t += 1;
+    } else {
+        stuck_t = 0;
+    }
+    view_target = point_direction(0, 0, _dx, _dy);
+    walking = true;
+    walk_t += 1;
+    return _dist;
+}
+
+/// Run by an o_npc25 while walking to the spot: a breadcrumb every SEARCH_TRAIL_STEP pixels
+/// (or right now if _always), so the way back can retrace the way there.
+function stealth_search_crumb(_always) {
+    if (array_length(trail) == 0) {
+        array_push(trail, { x: box_cx(), y: box_cy() });
+        return;
+    }
+    var _last = trail[array_length(trail) - 1];
+    if (_always || point_distance(_last.x, _last.y, box_cx(), box_cy()) >= SEARCH_TRAIL_STEP) {
+        if (point_distance(_last.x, _last.y, box_cx(), box_cy()) > 1) {
+            array_push(trail, { x: box_cx(), y: box_cy() });
+        }
+    }
+}
+
+/// Run by an o_npc25: start looking around (at the spot, or where it got stuck).
+/// _arrived: false when it gave up on the way - then it does not open a wardrobe from afar.
+function stealth_search_look(_arrived) {
+    search = "look";
+    search_t = 0;
+    walking = false;
+    if (!_arrived) search_wardrobe = noone;
+}
+
+/// Run by an o_npc25: head back home along the breadcrumbs.
+function stealth_search_back() {
+    search = "back";
+    search_t = 0;
+    stuck_t = 0;
+    search_wardrobe = noone;
+}
+
+/// Run by an o_npc25 back home: the search is over, the routine goes on.
+/// Talkers and sleepers stand exactly on their spot again, facing the way they faced before.
+/// A patrol is back on its route line and simply walks on to the point it was heading for.
+function stealth_search_done() {
+    search = "";
+    walking = false;
+    stuck_t = 0;
+    trail = [];
+    search_ignore = [];
+    alert_t = 0;
+    if (kind != "patrol") {
+        if (point_distance(box_cx(), box_cy(), home_x, home_y) < SEARCH_ARRIVE) {
+            x += home_x - box_cx();
+            y += home_y - box_cy();
+        }
+        view_target = base_dir;
+    }
+    if (kind == "sleeper") {
+        // Eyes shut, yawning; lies down again 2 seconds later (stealth_sleeper_step).
+        look_x = box_cx() + lengthdir_x(50, base_dir);
+        look_y = box_cy() + lengthdir_y(50, base_dir);
+        quiet_t = round(4 * game_get_speed(gamespeed_fps));
+    }
+}
+
+/// Run by an o_npc25 in its Step event while search != "". See the top of this section.
+function stealth_search_step() {
+    var _fps = game_get_speed(gamespeed_fps);
+    if (seeing) {
+        // They can see the burglar: stand still and stare (losing sight restarts the search).
+        walking = false;
+        view_target = point_direction(box_cx(), box_cy(), look_x, look_y);
+        return;
+    }
+    switch (search) {
+        case "turn":
+            walking = false;
+            view_target = search_dir;
+            search_t -= 1;
+            if (search_t <= 0) search = "go";
+            break;
+
+        case "go":
+            go_t += 1;
+            var _left = stealth_npc_walk(search_x, search_y, SEARCH_SPEED);
+            stealth_search_crumb(false);
+            search_dir = view_target;
+            // A burglar hiding in a wardrobe still has a box on the floor in front of it: a
+            // searcher whose spot lies inside it stops in front, not on top of them.
+            var _arrive = SEARCH_ARRIVE;
+            if (stealth_player_hidden()) {
+                var _sx = search_x;
+                var _sy = search_y;
+                with (o_player) {
+                    if (point_distance(_sx, _sy, box_cx(), box_cy()) < 16) _arrive = SEARCH_ARRIVE + 20;
+                }
+            }
+            if (_left <= _arrive) {
+                stealth_search_look(true);
+            } else if (stuck_t > SEARCH_STUCK_TIME * _fps || go_t > SEARCH_GO_MAX * _fps) {
+                if (_left < 48) {
+                    // Blocked right next to the spot (it is under a piece of furniture):
+                    // close enough, look around here.
+                    stealth_search_look(true);
+                } else {
+                    // Blocked (a wall, a locked door) or taking too long: give up and turn back.
+                    stealth_search_back();
+                }
+            }
+            break;
+
+        case "look":
+            // Left, right, left, right... around the way they came.
+            walking = false;
+            search_t += 1;
+            var _swap = max(1, round(SEARCH_LOOK_SWAP * _fps));
+            var _side = ((search_t div _swap) mod 2 == 0) ? 1 : -1;
+            view_target = search_dir + _side * SEARCH_LOOK_TURN;
+            if (search_t >= SEARCH_LOOK_TIME * _fps) {
+                if (stealth_search_wardrobe_near()) {
+                    search = "check";
+                    search_t = 0;
+                    with (search_wardrobe) sfx(snd_wardrobe_open, box_cx(), box_y2());
+                } else {
+                    stealth_search_back();
+                }
+            }
+            break;
+
+        case "check":
+            // Opening the wardrobe they saw the burglar climb into.
+            walking = false;
+            search_t += 1;
+            var _wx = box_cx();
+            var _wy = box_cy();
+            with (search_wardrobe) {
+                _wx = box_cx();
+                _wy = box_y2();
+            }
+            view_target = point_direction(box_cx(), box_cy(), _wx, _wy);
+            if (search_t == round(SEARCH_CHECK_TIME * _fps * 0.5)) {
+                var _found = false;
+                var _box = search_wardrobe;
+                with (o_player) {
+                    if (hidden && hide_prop == _box) _found = true;
+                }
+                if (_found) stealth_bust("Found you hiding in the wardrobe");
+            }
+            if (search_t >= SEARCH_CHECK_TIME * _fps) {
+                with (search_wardrobe) sfx(snd_wardrobe_close, box_cx(), box_y2());
+                stealth_search_back();
+            }
+            break;
+
+        case "back":
+            if (array_length(trail) == 0) {
+                stealth_search_done();
+                break;
+            }
+            var _crumb = trail[array_length(trail) - 1];
+            var _away = stealth_npc_walk(_crumb.x, _crumb.y, SEARCH_BACK_SPEED);
+            if (_away <= SEARCH_BACK_SPEED || stuck_t > SEARCH_STUCK_TIME * _fps) {
+                // Reached this breadcrumb (or cannot: skip it, never teleport).
+                array_pop(trail);
+                stuck_t = 0;
+            }
+            break;
+    }
+}
+
+/// Run by an o_npc25 done looking around: is the wardrobe it saw the burglar climb into
+/// (search_wardrobe) right here, so it can open it? From further away it does not bother.
+function stealth_search_wardrobe_near() {
+    if (search_wardrobe == noone || !instance_exists(search_wardrobe)) return false;
+    var _mx = box_cx();
+    var _wx = 0;
+    var _wy = 0;
+    with (search_wardrobe) {
+        _wx = clamp(_mx, bbox_left, box_x2());
+        _wy = box_y2();
+    }
+    return point_distance(box_cx(), box_cy(), _wx, _wy) < 80;
+}
+
+/// Half the width of this o_npc25's vision cone: a bit wider while it is searching.
+function stealth_npc_view_half() {
+    if (search != "") return STEALTH_VIEW_HALF + SEARCH_VIEW_EXTRA;
+    return STEALTH_VIEW_HALF;
+}
+
+
+// ============================================================== hiding (o_player)
+
+/// Is the burglar hiding in a wardrobe right now?
+function stealth_player_hidden() {
+    var _hidden = false;
+    with (o_player) _hidden = hidden;
+    return _hidden;
+}
+
+/// Run by o_player (2.5D houses): the closest wardrobe or tall cabinet (an o_prop25 whose
+/// look.hide is true, see style25_catalog) that the burglar can climb into: standing in front of
+/// (below) it, within reach, no wall in between. Not in the hideout. Returns it, or noone.
+function player_find_hide() {
+    if (room == hideout) return noone;
+    var _px = box_cx();
+    var _py = box_cy();
+    var _best = pickup_range;
+    var _found = noone;
+    with (o_prop25) {
+        if (look.hide && !no_hide) {
+            var _cx = clamp(_px, bbox_left, box_x2());
+            var _cy = box_y2();
+            var _dist = point_distance(_px, _py, _cx, _cy);
+            if (_py > _cy && _dist < _best && player_can_reach(_px, _py, _cx, _cy, noone)) {
+                _best = _dist;
+                _found = id;
+            }
+        }
+    }
+    return _found;
+}
+
+/// Run by o_player: climb into the wardrobe _prop. Anyone who sees the burglar right now
+/// remembers it: when they come looking (they lose sight of the burglar, so they search where
+/// they last saw them), they open that wardrobe (see stealth_search_step, "check").
+function player_hide(_prop) {
+    hidden = true;
+    hide_prop = _prop;
+    target = noone;
+    use_target = noone;
+    hide_target = noone;
+    with (_prop) sfx(snd_wardrobe_open, box_cx(), box_y2());
+    with (o_npc25) {
+        if (seeing) search_wardrobe = _prop;
+    }
+}
+
+/// Run by o_player: climb out of the wardrobe again. Not while someone awake stands right
+/// where the burglar would step out (that would be an instant bust): then the door stays shut
+/// and a "Someone is right outside" note shows (player_unhide_blocked, player_draw_hidden).
+function player_unhide() {
+    if (player_unhide_blocked()) return;
+    if (instance_exists(hide_prop)) {
+        with (hide_prop) sfx(snd_wardrobe_close, box_cx(), box_y2());
+    }
+    hidden = false;
+    hide_prop = noone;
+}
+
+/// Run by o_player while hiding: does an awake o_npc25 overlap the burglar's box (where they
+/// would step out)?
+function player_unhide_blocked() {
+    var _blocked = false;
+    with (o_npc25) {
+        if (stealth_npc_awake() && place_meeting(x, y, other)) _blocked = true;
+    }
+    return _blocked;
+}
+
+/// Run by o_player in Draw End while hiding: two eyes peeking out of the wardrobe's door
+/// (so you can see where you are) and the "E Leave" prompt above it.
+function player_draw_hidden() {
+    if (!instance_exists(hide_prop)) return;
+    var _x = 0;
+    var _y = 0;
+    var _top = 0;
+    with (hide_prop) {
+        _x = round((art_x1 + art_x2) / 2 / S25) * S25;
+        _y = round((art_y1 + (art_y2 - art_y1) * 0.35) / S25) * S25;
+        _top = art_y1;
+    }
+    var _e = S25;
+    // A dark gap in the door with two eyes that blink now and then
+    draw_box(_x - 5 * _e, _y - 2 * _e, _x + 5 * _e, _y + 2 * _e, make_color_rgb(28, 18, 21), 0.95);   // INK (ART_DIRECTION.md)
+    var _blink = ((current_time div 100) mod 30 == 0);
+    if (!_blink) {
+        draw_box(_x - 3 * _e, _y - _e, _x - _e, _y + _e, c_white, 1);
+        draw_box(_x + _e, _y - _e, _x + 3 * _e, _y + _e, c_white, 1);
+        draw_box(_x - 2 * _e, _y - _e, _x - _e, _y + _e, HUD_DARK, 1);
+        draw_box(_x + 2 * _e, _y - _e, _x + 3 * _e, _y + _e, HUD_DARK, 1);
+    }
+    if (!global.busted && !global.escaped) {
+        if (player_unhide_blocked()) {
+            // Someone stands right outside: leaving now would walk into them. Dimmed prompt.
+            prompt_draw(_x, _top - 16, [""], ["Someone is right outside"], [c_gray]);
+        } else {
+            prompt_draw(_x, _top - 16, ["E"], ["Leave"], [c_white]);
+        }
+    }
+}
+
+/// Run by o_player in Draw End: "E Hide" over the wardrobe in reach.
+function player_draw_hide_prompt() {
+    if (!instance_exists(hide_target)) return;
+    if (global.busted || global.escaped) return;
+    var _x = 0;
+    var _top = 0;
+    with (hide_target) {
+        _x = (art_x1 + art_x2) / 2;
+        _top = art_y1;
+    }
+    prompt_draw(_x, _top - 16, ["E"], ["Hide"], [c_white]);
+}
+
+
+// ============================================================== coins (o_player, o_stealth25)
+
+/// How many coins are left in this house (0 outside a house).
+function coins_left() {
+    if (!house_active()) return 0;
+    if (!variable_struct_exists(global.house, "coins")) return 0;
+    return global.house.coins;
+}
+
+/// Run by o_player every Step in a 2.5D house: C throws a coin the way the burglar faces.
+/// It flies up to COIN_RANGE pixels over furniture, but stops before the first wall or shut door.
+/// o_stealth25 flies it (coins) and makes the noise where it lands (coins_step).
+function player_coin_step() {
+    if (!keyboard_check_pressed(ord("C"))) return;
+    if (room == hideout || coins_left() <= 0) return;
+    global.house.coins -= 1;
+    var _x = box_cx();
+    var _y = box_cy();
+    var _len = max(0, stealth_ray_length(_x, _y, facing, COIN_RANGE) - 8);
+    var _lx = _x + lengthdir_x(_len, facing);
+    var _ly = _y + lengthdir_y(_len, facing);
+    sfx(snd_coin_throw);
+    var _life = max(1, round(COIN_FLIGHT * game_get_speed(gamespeed_fps)));
+    with (o_stealth25) array_push(coins, { x1: _x, y1: _y, x2: _lx, y2: _ly, t: 0, life: _life });
+}
+
+/// Run by o_stealth25 every End Step: coins in the air fly on; the moment one lands it makes a
+/// noise there (people go to look); it then glints on the floor for a second and is gone.
+function coins_step() {
+    var _keep = [];
+    for (var _i = 0; _i < array_length(coins); _i++) {
+        var _c = coins[_i];
+        _c.t += 1;
+        if (_c.t == _c.life) {
+            sfx(snd_coin_land, _c.x2, _c.y2);
+            if (!stealth_paused()) stealth_noise(_c.x2, _c.y2, COIN_NOISE_RADIUS, COIN_NOISE_LOUD);
+        }
+        if (_c.t < _c.life + 60) array_push(_keep, _c);
+    }
+    coins = _keep;
+}
+
+/// Run by o_stealth25 in its Draw event: each coin flying in an arc (with its shadow on the
+/// floor), then a small glint where it landed.
+function coins_draw() {
+    for (var _i = 0; _i < array_length(coins); _i++) {
+        var _c = coins[_i];
+        var _f = min(1, _c.t / _c.life);
+        var _x = lerp(_c.x1, _c.x2, _f);
+        var _y = lerp(_c.y1, _c.y2, _f);
+        var _h = sin(_f * pi) * 30;   // height of the arc
+        if (_f < 1) {
+            draw_box(_x - 2, _y - 1, _x + 2, _y + 1, c_black, 0.35);                  // shadow
+            draw_box(_x - 3, _y - _h - 3, _x + 3, _y - _h + 3, HUD_GOLD, 1);          // the coin
+            draw_box(_x - 1, _y - _h - 3, _x + 1, _y - _h - 1, c_white, 0.9);
+        } else {
+            var _a = 1 - (_c.t - _c.life) / 60;
+            draw_box(_x - 2, _y - 2, _x + 2, _y + 2, HUD_GOLD, _a);
+            if ((current_time div 120) mod 2 == 0) draw_box(_x - 1, _y - 5, _x + 1, _y + 5, c_white, 0.6 * _a);
+        }
+    }
 }

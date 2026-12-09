@@ -4,4 +4,4 @@ if (stealth_paused()) exit;   // the run is over
 clock += 1;
 beam_on = laser_is_on();
 // The laser's own rectangle is the beam; the burglar's collision box is their feet.
-if (beam_on && place_meeting(x, y, o_player)) security_alarm_start();
+if (beam_on && !stealth_player_hidden() && place_meeting(x, y, o_player)) security_alarm_start();

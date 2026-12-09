@@ -77,5 +77,9 @@ function player_draw_prompt() {
         draw_set_valign(fa_top);
     } else if (instance_exists(use_target)) {
         player_draw_use_prompt();   // a door or safe in reach (2.5D rooms, see scr_doors)
+    } else if (hidden) {
+        player_draw_hidden();       // hiding in a wardrobe: peeking eyes and "E Leave" (scr_stealth)
+    } else if (instance_exists(hide_target)) {
+        player_draw_hide_prompt();  // "E Hide" over a wardrobe in reach (scr_stealth)
     }
 }

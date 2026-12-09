@@ -1,0 +1,377 @@
+"""Makes every sound effect and the music of House Heist, from code (no recordings needed).
+
+    python3 tools/make_sounds.py          # run from the project folder (the one with test1.yyp)
+
+Writes small 16-bit mono WAV files (44.1 kHz) to sounds/<name>/<name>.wav and registers each one
+as a GameMaker sound asset (sounds/<name>/<name>.yy, test1.yyp, the 'Sounds' folder) with
+tools/gmyy.py's new_sound(). Run it again after changing a sound: it overwrites them all.
+GameMaker should be closed (or reload the project afterwards).
+
+Every sound is built from a few simple pieces: sine waves (tones), noise (thuds, clanks, hiss),
+envelopes (how the loudness rises and falls) and a simple low-pass filter (makes noise softer).
+A random generator with a fixed seed makes the noise, so every run gives the same files.
+The scripts/scr_audio GML script plays them (sfx(), music_play()).
+"""
+import os, sys, wave
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gmyy import new_sound
+
+RATE = 44100
+RNG = np.random.default_rng(1234)
+
+
+# ============================================================== building blocks
+
+def seconds(n):
+    """Sample times for n seconds."""
+    return np.arange(int(n * RATE)) / RATE
+
+
+def tone(freq, length, kind='sine'):
+    """A tone. freq can be a number or an array (a sweep, one value per sample)."""
+    t = seconds(length)
+    f = np.broadcast_to(np.asarray(freq, dtype=float), t.shape)
+    phase = 2 * np.pi * np.cumsum(f) / RATE
+    if kind == 'sine':
+        return np.sin(phase)
+    if kind == 'tri':
+        return 2 / np.pi * np.arcsin(np.sin(phase))
+    if kind == 'square':   # soft square: a few odd harmonics only
+        return np.sin(phase) + np.sin(3 * phase) / 3 + np.sin(5 * phase) / 5
+    raise ValueError(kind)
+
+
+def noise(length):
+    return RNG.uniform(-1, 1, int(length * RATE))
+
+
+def lowpass(x, cutoff):
+    """One-pole low-pass filter: removes the hiss above `cutoff` Hz (softer, duller sound)."""
+    a = np.exp(-2 * np.pi * cutoff / RATE)
+    y = np.empty_like(x)
+    acc = 0.0
+    for i in range(len(x)):
+        acc = (1 - a) * x[i] + a * acc
+        y[i] = acc
+    return y
+
+
+def highpass(x, cutoff):
+    return x - lowpass(x, cutoff)
+
+
+def env(length, attack, decay_rate):
+    """Quick rise over `attack` seconds, then an exponential fall (decay_rate per second)."""
+    t = seconds(length)
+    e = np.exp(-t * decay_rate)
+    if attack > 0:
+        e *= np.clip(t / attack, 0, 1)
+    return e
+
+
+def fade_out(x, length):
+    n = min(len(x), int(length * RATE))
+    x = x.copy()
+    x[len(x) - n:] *= np.linspace(1, 0, n)
+    return x
+
+
+def place(buf, x, at):
+    """Adds sound x into buf starting at `at` seconds (cut at the end of buf)."""
+    i = int(at * RATE)
+    n = min(len(x), len(buf) - i)
+    if n > 0:
+        buf[i:i + n] += x[:n]
+    return buf
+
+
+def pad_to(x, length):
+    out = np.zeros(int(length * RATE))
+    return place(out, x, 0)
+
+
+def bell(freq, length, decay=6.0, bright=0.5):
+    """A soft chime: a sine with a quieter overtone, fast attack, ringing decay."""
+    e = env(length, 0.004, decay)
+    return e * (tone(freq, length) + bright * 0.4 * tone(freq * 2.01, length) * env(length, 0, decay * 1.8)
+                + bright * 0.15 * tone(freq * 3.0, length) * env(length, 0, decay * 3))
+
+
+def note(name):
+    """'A4' -> frequency in Hz."""
+    names = {'C': -9, 'C#': -8, 'D': -7, 'D#': -6, 'E': -5, 'F': -4, 'F#': -3, 'G': -2, 'G#': -1, 'A': 0, 'A#': 1, 'B': 2}
+    octave = int(name[-1])
+    return 440.0 * 2 ** ((names[name[:-1]] + 12 * (octave - 4)) / 12)
+
+
+def normalise(x, peak):
+    m = np.max(np.abs(x))
+    return x if m == 0 else x * (peak / m)
+
+
+def write_wav(path, x):
+    x = np.clip(x, -1, 1)
+    data = (x * 32767).astype('<i2').tobytes()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(data)
+
+
+# ============================================================== the sounds
+
+def snd_step():
+    """Footstep: a soft, low thud on a wooden floor."""
+    L = 0.14
+    body = lowpass(noise(L), 500) * env(L, 0.003, 38) * 4
+    knock = tone(np.linspace(140, 80, int(L * RATE)), L) * env(L, 0.002, 45) * 0.6
+    return normalise(body + knock, 0.55)
+
+
+def snd_sneak_step():
+    """Sneaking step: the same, much quieter and duller (only you can hear it)."""
+    L = 0.12
+    x = lowpass(noise(L), 280) * env(L, 0.01, 40) * 4
+    return normalise(x, 0.22)
+
+
+def snd_door_creak():
+    """A door creaking open: a wobbly, rising squeak with some wood noise."""
+    L = 0.75
+    t = seconds(L)
+    f = 380 + 160 * t / L + 30 * np.sin(2 * np.pi * 7 * t) + 15 * np.sin(2 * np.pi * 23 * t)
+    sq = tone(f, L, 'tri') * 0.6 + tone(f * 2, L) * 0.2
+    grain = (RNG.uniform(0, 1, len(t)) < 0.02) * RNG.uniform(-1, 1, len(t))   # little cracks in the wood
+    shape = np.clip(t / 0.08, 0, 1) * np.clip((L - t) / 0.25, 0, 1)
+    x = lowpass(sq * shape + lowpass(grain, 2000) * 2 * shape, 3000)
+    return normalise(x, 0.45)
+
+
+def snd_pin_click():
+    """A lock pin setting: a tiny bright click."""
+    L = 0.06
+    x = highpass(noise(L), 2500) * env(L, 0.0005, 160) + tone(3200, L) * env(L, 0, 120) * 0.4
+    return normalise(x, 0.5)
+
+
+def snd_pin_fail():
+    """A pick snapping: a metallic clank."""
+    L = 0.3
+    partials = [620, 1340, 2210, 3170]
+    x = sum(tone(f, L) * env(L, 0.001, 14 + 6 * i) / (i + 1) for i, f in enumerate(partials))
+    x += highpass(noise(L), 1500) * env(L, 0.0005, 60) * 0.8
+    return normalise(x, 0.6)
+
+
+def snd_lock_open():
+    """A lock giving way: two clicks and a low clunk."""
+    L = 0.4
+    buf = np.zeros(int(L * RATE))
+    place(buf, snd_pin_click(), 0.0)
+    place(buf, snd_pin_click() * 0.8, 0.07)
+    clunk = lowpass(noise(0.25), 700) * env(0.25, 0.002, 22) * 3 + tone(110, 0.25) * env(0.25, 0.002, 18)
+    place(buf, clunk, 0.13)
+    return normalise(buf, 0.6)
+
+
+def snd_kick():
+    """A door kicked in: a big bang with a crack of wood."""
+    L = 0.7
+    boom = tone(np.linspace(110, 45, int(L * RATE)), L) * env(L, 0.002, 7)
+    crack = highpass(noise(L), 900) * env(L, 0.0005, 25)
+    thud = lowpass(noise(L), 400) * env(L, 0.001, 12) * 3
+    return normalise(boom + crack * 0.8 + thud, 0.9)
+
+
+def snd_pickup():
+    """Stealing something: a quick two-note coin chime."""
+    L = 0.5
+    buf = np.zeros(int(L * RATE))
+    place(buf, bell(note('E6'), 0.4, 9), 0)
+    place(buf, bell(note('B6'), 0.42, 8), 0.07)
+    return normalise(buf, 0.5)
+
+
+def snd_safe_open():
+    """The safe door swinging open: a heavy clunk and a low metal groan."""
+    L = 1.0
+    t = seconds(L)
+    clunk = lowpass(noise(L), 600) * env(L, 0.001, 20) * 3 + tone(70, L) * env(L, 0.002, 10)
+    groan = tone(140 + 30 * t, L, 'tri') * np.clip((t - 0.1) / 0.2, 0, 1) * np.clip((L - t) / 0.4, 0, 1) * 0.35
+    shine = bell(note('A5'), L, 3, 0.8) * 0.25
+    return normalise(clunk + lowpass(groan, 900) + place(np.zeros(len(t)), shine, 0.25), 0.7)
+
+
+def snd_alert():
+    """'!' - someone spotted you: a short, sharp rising sting."""
+    L = 0.45
+    buf = np.zeros(int(L * RATE))
+    for i, n in enumerate(['E5', 'B5']):
+        x = tone(note(n), 0.3, 'square') * env(0.3, 0.003, 10)
+        place(buf, lowpass(x, 4000), i * 0.07)
+    return normalise(buf, 0.55)
+
+
+def snd_hmm():
+    """'?' - someone heard something: a soft questioning two-note 'hmm?' going up."""
+    L = 0.55
+    t = seconds(L)
+    f = np.where(t < 0.22, note('D4'), note('A4')) * (1 + 0.01 * np.sin(2 * np.pi * 5 * t))
+    x = tone(f, L, 'tri') * np.clip(t / 0.03, 0, 1) * np.exp(-t * 3.5)
+    x = fade_out(lowpass(x, 1200), 0.1)
+    return normalise(x, 0.4)
+
+
+def snd_alarm_loop():
+    """The alarm: a two-second siren that loops without a click (a whole number of cycles)."""
+    L = 2.0
+    # Made three times over and the middle copy kept, so the filter has settled at both ends.
+    t = seconds(3 * L)
+    f = 760 + 260 * np.sin(2 * np.pi * t / 1.0 - np.pi / 2)   # up and down once per second
+    x = lowpass(tone(f, 3 * L, 'square'), 3500)
+    n = int(L * RATE)
+    return normalise(x[n:2 * n], 0.45)
+
+
+def snd_busted():
+    """BUSTED: a falling, sad brass-like sting."""
+    L = 1.6
+    buf = np.zeros(int(L * RATE))
+    for i, n in enumerate(['G4', 'F#4', 'F4']):
+        ln = 0.35 if i < 2 else 1.0
+        x = lowpass(tone(note(n), ln, 'square'), 1800) * env(ln, 0.02, 2.5 if i == 2 else 5)
+        place(buf, x, i * 0.3)
+    return normalise(fade_out(buf, 0.3), 0.6)
+
+
+def snd_results():
+    """The results panel: a short happy jingle (an arpeggio up and a chord)."""
+    L = 1.8
+    buf = np.zeros(int(L * RATE))
+    for i, n in enumerate(['C5', 'E5', 'G5', 'C6']):
+        place(buf, bell(note(n), 0.6, 5), i * 0.11)
+    for n in ['C5', 'E5', 'G5', 'C6']:
+        place(buf, bell(note(n), 1.2, 2.5, 0.3) * 0.6, 0.5)
+    return normalise(fade_out(buf, 0.3), 0.55)
+
+
+def snd_fuse_cut():
+    """Cutting the power: an electric zap that dies down."""
+    L = 0.6
+    t = seconds(L)
+    buzz = tone(np.linspace(240, 60, len(t)), L, 'square') * env(L, 0.001, 6)
+    crackle = highpass(noise(L), 2000) * (RNG.uniform(0, 1, len(t)) < 0.3) * env(L, 0.001, 9)
+    return normalise(buzz * 0.6 + crackle, 0.6)
+
+
+def snd_coin_throw():
+    """Throwing a coin: a quick flick and a whoosh."""
+    L = 0.25
+    t = seconds(L)
+    whoosh = lowpass(noise(L), 1200) * np.sin(np.pi * t / L) ** 2
+    flick = bell(note('A6'), L, 30) * 0.3
+    return normalise(whoosh + flick, 0.35)
+
+
+def snd_coin_land():
+    """A coin landing on the floor: a few bright bounces."""
+    L = 0.8
+    buf = np.zeros(int(L * RATE))
+    for i, (at, loud) in enumerate([(0, 1), (0.16, 0.6), (0.27, 0.4), (0.34, 0.25), (0.39, 0.15)]):
+        place(buf, bell(note('E7') * (1 + 0.01 * i), 0.3, 14) * loud, at)
+    return normalise(buf, 0.6)
+
+
+def snd_wardrobe_open():
+    """Opening a wardrobe: a short wooden creak and a soft knock."""
+    L = 0.4
+    t = seconds(L)
+    f = 520 + 120 * t / L + 20 * np.sin(2 * np.pi * 11 * t)
+    creak = lowpass(tone(f, L, 'tri'), 2000) * np.clip(t / 0.04, 0, 1) * np.clip((L - t) / 0.15, 0, 1) * 0.4
+    knock = lowpass(noise(L), 600) * env(L, 0.001, 40) * 2
+    return normalise(creak + knock, 0.35)
+
+
+def snd_wardrobe_close():
+    """Closing a wardrobe: a soft wooden thump."""
+    L = 0.25
+    x = lowpass(noise(L), 500) * env(L, 0.002, 30) * 3 + tone(150, L) * env(L, 0.002, 30) * 0.4
+    return normalise(x, 0.35)
+
+
+def mus_night():
+    """Cozy night music: soft pads and light chimes, 48 s, looping without a seam.
+    Everything that rings on past the end of the loop is folded back onto its start."""
+    beat = 0.75                      # 80 beats per minute
+    bar = 8 * beat                   # one chord every 6 s
+    chords = [['A3', 'C4', 'E4', 'G4'], ['F3', 'A3', 'C4', 'E4'], ['C3', 'E4', 'G4', 'B4'], ['G3', 'B3', 'D4', 'E4'],
+              ['A3', 'C4', 'E4', 'G4'], ['D3', 'F3', 'A3', 'C4'], ['F3', 'A3', 'C4', 'E4'], ['E3', 'G#3', 'B3', 'D4']]
+    L = bar * len(chords)            # 48 s
+    tail = 4.0
+    buf = np.zeros(int((L + tail) * RATE))
+    # Pads: each chord swells in and out, slightly detuned for warmth, under a soft filter.
+    for i, ch in enumerate(chords):
+        ln = bar + 2.0
+        t = seconds(ln)
+        shape = np.clip(t / 1.8, 0, 1) * np.clip((ln - t) / 2.2, 0, 1)
+        pad = np.zeros(len(t))
+        for n in ch:
+            f = note(n)
+            pad += tone(f, ln) + 0.5 * tone(f * 1.003, ln, 'tri') + 0.3 * tone(f * 0.997, ln)
+        place(buf, lowpass(pad * shape, 900) * 0.18, i * bar)
+        # A deep bass note under each chord
+        b = note(ch[0][:-1] + '2')
+        place(buf, tone(b, ln) * shape * 0.25, i * bar)
+    # Chimes: a slow pentatonic melody, the same pattern every two bars, soft and sparse.
+    scale = ['A5', 'C6', 'D6', 'E6', 'G6', 'A6']
+    pattern = [(0, 3), (2, 1), (3.5, 4), (5, 2), (8, 0), (10, 3), (11, 5), (13.5, 2)]   # (beat, note)
+    for rep in range(len(chords) // 2):
+        for k, (b, n) in enumerate(pattern):
+            if (rep + k) % 3 == 2:
+                continue   # leave some notes out, so it never sounds like a strict loop
+            place(buf, bell(note(scale[(n + rep) % len(scale)]), 2.5, 1.6, 0.4) * 0.12, rep * 2 * bar + b * beat)
+    # Fold the tail back onto the start: the loop is seamless.
+    n = int(L * RATE)
+    out = buf[:n].copy()
+    out[:len(buf) - n] += buf[n:]
+    return normalise(out, 0.6)
+
+
+SOUNDS = [
+    # (name, maker, compression: 0 = uncompressed, 1 = compressed (Ogg); music is compressed)
+    ('snd_step', snd_step, 0),
+    ('snd_sneak_step', snd_sneak_step, 0),
+    ('snd_door_creak', snd_door_creak, 0),
+    ('snd_pin_click', snd_pin_click, 0),
+    ('snd_pin_fail', snd_pin_fail, 0),
+    ('snd_lock_open', snd_lock_open, 0),
+    ('snd_kick', snd_kick, 0),
+    ('snd_pickup', snd_pickup, 0),
+    ('snd_safe_open', snd_safe_open, 0),
+    ('snd_alert', snd_alert, 0),
+    ('snd_hmm', snd_hmm, 0),
+    ('snd_alarm_loop', snd_alarm_loop, 0),
+    ('snd_busted', snd_busted, 0),
+    ('snd_results', snd_results, 0),
+    ('snd_fuse_cut', snd_fuse_cut, 0),
+    ('snd_coin_throw', snd_coin_throw, 0),
+    ('snd_coin_land', snd_coin_land, 0),
+    ('snd_wardrobe_open', snd_wardrobe_open, 0),
+    ('snd_wardrobe_close', snd_wardrobe_close, 0),
+    ('mus_night', mus_night, 1),
+]
+
+
+if __name__ == '__main__':
+    P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for name, maker, comp in SOUNDS:
+        x = maker()
+        path = f'{P}/sounds/{name}/{name}.wav'
+        write_wav(path, x)
+        new_sound(P, name, path, compression=comp)
+        print(f'{name:20s} {len(x) / RATE:6.2f} s')
+    print('done:', len(SOUNDS), 'sounds')

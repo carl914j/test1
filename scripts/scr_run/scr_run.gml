@@ -51,6 +51,7 @@ function heist_complete() {
     global.run.heists += 1;
     if (house_is_room(room)) {
         global.results = house_rate(_cash);   // bonus cash and reputation are added here
+        sfx(snd_results);                     // a little jingle (the music stops, scr_audio)
         return;
     }
     heist_leave();

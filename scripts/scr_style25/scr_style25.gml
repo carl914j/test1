@@ -729,7 +729,7 @@ function style25_wall_draw() {
 /// _w, _h, _sx, _sy: where it is on its sheet (art pixels).
 /// _foot: how deep the part standing on the floor is (art pixels). That part blocks the player.
 function style25_entry(_spr, _sx, _sy, _w, _h, _foot) {
-    return { spr: _spr, sx: _sx, sy: _sy, w: _w, h: _h, foot: _foot, flat: false, light: undefined, bed: false };
+    return { spr: _spr, sx: _sx, sy: _sy, w: _w, h: _h, foot: _foot, flat: false, light: undefined, bed: false, hide: false };
 }
 
 /// Every piece of furniture o_prop25 and o_decor25 can show, by name.
@@ -788,6 +788,9 @@ function style25_catalog() {
         _cat.rug_oval.flat = true;
         _cat.bed_single.bed = true;   // a sleeper lying on it is drawn on top (o_npc25 End Step)
         _cat.bed_double.bed = true;
+        // Big enough to hide in (E Hide, see "hiding" in scr_stealth)
+        _cat.wardrobe.hide = true;
+        _cat.cabinet.hide = true;
 
         // Things that give light: [x offset, height above the floor (art px), radius (art px), colour, flicker]
         _cat.floor_lamp.light = [0, 40, 90, "warm", false];

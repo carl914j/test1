@@ -14,7 +14,8 @@ What it does (all numbers follow the GML code, see the notes in each function):
   * Flood-fills (0-1 Dijkstra) from the burglar's spawn on an 8 px grid of feet positions.
     Each reached position knows the fewest locked doors on the way.
   * Asserts that every o_item (pickup range 52 px from the feet centre), every o_safe and
-    o_fusebox25 (and in the hideout the o_board25 / o_stash25 stations) (use range 52 px, no wall between, fuse box only from below its wall) and the
+    o_fusebox25, every hiding spot (wardrobe / cabinet, from below like the fuse box; at least one per
+    house) (and in the hideout the o_board25 / o_stash25 stations) (use range 52 px, no wall between, fuse box only from below its wall) and the
     o_exit (feet box touching it) can be reached, that no o_item can be grabbed THROUGH a
     wall or shut door (the game has no wall check for o_item pickup; safes, doors and the fuse
     box use player_find_use / player_can_reach, which has one) from a spot that needs no more
@@ -37,6 +38,7 @@ FEET_W, FEET_H = 22, 12
 PICKUP = 52          # style25_player_setup: pickup_range = 52 (scr_style25), also the 2.5D use range of
                      # doors, safes and the fuse box in player_find_use (scr_doors)
 VIEW_RANGE, VIEW_HALF = 300, 35   # scr_stealth macros (people's vision cone)
+HIDE_KINDS = ('wardrobe', 'cabinet')   # catalog entries with hide = true (style25_catalog in scr_style25)
 
 
 def load_catalog(P):
@@ -271,6 +273,24 @@ def check(P, name, png=None, step=8, quiet=False):
         targets.append(((x1 + x2) / 2, y2))
         ok = (pcy > y2) & (np.hypot(pcx - np.clip(pcx, x1, x2), pcy - y2) < PICKUP - 2)
         best(ok, 'fuse box', line_to=lambda px, py, x1=x1, x2=x2, y2=y2: (min(max(px, x1), x2), y2))
+    # Hiding spots (0.5, player_find_hide in scr_stealth): wardrobes and cabinets, used from the
+    # floor in front of (below) their foot box, within reach, no wall or shut door in between.
+    # Not in the hideout (nobody to hide from there).
+    if name != 'hideout':
+        n_hide = 0
+        for i, pr in R.of('o_prop25'):
+            key = pr.get('kind', 'sofa').strip().lower().replace(' ', '_')
+            if key not in HIDE_KINDS or pr.get('no_hide', 'False') == 'True':
+                continue
+            n_hide += 1
+            x1, y1, x2, y2 = prop_foot(i, pr, R.cat)
+            ok = (pcy > y2) & (np.hypot(pcx - np.clip(pcx, x1, x2), pcy - y2) < PICKUP - 2)
+            best(ok, f'hiding spot {key} at ({(x1 + x2) / 2:.0f},{y2:.0f})',
+                 line_to=lambda px, py, x1=x1, x2=x2, y2=y2: (min(max(px, x1), x2), y2))
+        if n_hide == 0:
+            problems.append('no hiding spot (wardrobe / cabinet) in this house')
+        else:
+            infos.append(f'info: {n_hide} hiding spot{"s" if n_hide > 1 else ""}')
     for i, pr in R.of('o_board25'):          # the hideout's planning board: used like the fuse box
         x1, y1, x2, y2 = rect(i)
         targets.append(((x1 + x2) / 2, y2))

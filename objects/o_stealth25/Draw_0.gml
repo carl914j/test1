@@ -12,7 +12,7 @@ with (o_npc25) {
             _col = merge_colour(STEALTH_ORANGE, STEALTH_RED, _detect);
             _alpha = 0.34;
         }
-        stealth_cone_draw(box_cx(), box_cy(), view_dir, _col, _alpha);
+        stealth_cone_draw(box_cx(), box_cy(), view_dir, _col, _alpha, STEALTH_VIEW_RANGE, stealth_npc_view_half());
     }
 }
 
@@ -29,3 +29,6 @@ for (var _i = 0; _i < array_length(rings); _i++) {
 }
 draw_set_alpha(1);
 draw_set_colour(c_white);
+
+// Thrown coins in the air, and their glint where they landed (scr_stealth)
+coins_draw();

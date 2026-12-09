@@ -83,12 +83,15 @@ def vwall(x, y1, y2, style='olive'):
     r.rect('o_wall25', x, y1, x + 16, y2, style=style)
 
 
-def prop(kind, ax, ay, flip=False):
-    """Furniture standing with its bottom middle at (ax, ay)."""
+def prop(kind, ax, ay, flip=False, no_hide=False):
+    """Furniture standing with its bottom middle at (ax, ay). no_hide: a wardrobe / cabinet the
+    burglar cannot climb into (the spec wants 1-3 hiding spots per house)."""
+    kw = {'kind': kind}
     if flip:
-        r.stand('o_prop25', ax, ay, kind=kind, flip=True)
-    else:
-        r.stand('o_prop25', ax, ay, kind=kind)
+        kw['flip'] = True
+    if no_hide:
+        kw['no_hide'] = True
+    r.stand('o_prop25', ax, ay, **kw)
 
 
 def decor(kind, ax, ay):
@@ -229,8 +232,8 @@ decor('table lamp', 2130, 202)
 prop('bed double', 2200, 310)           # feet of a sleeper on a bed: ax, ay - 26
 prop('nightstand', 2270, 240)
 prop('mirror', 2480, 250)
-prop('cabinet', 2560, 250)
-prop('wardrobe', 2780, 256)
+prop('cabinet', 2560, 250, no_hide=True)   # hiding spots: wardrobes 1970 + 3320, cabinet 400
+prop('wardrobe', 2780, 256, no_hide=True)
 prop('armchair', 2620, 600)
 prop('armchair', 2500, 600)
 decor('rug', 2200, 520)
@@ -263,7 +266,7 @@ r.add('o_light25', 1480, 980, radius=80, colour='warm', intensity=0.7)
 # --- Dining hall (x 208-1040, y 1152-1696 visible)
 prop('drawers', 300, 1176)              # sideboards
 prop('cabinet', 400, 1190)
-prop('cabinet', 860, 1190)
+prop('cabinet', 860, 1190, no_hide=True)
 prop('drawers', 960, 1176)
 prop('plant', 240, 1170)
 decor('rug long', 620, 1580)

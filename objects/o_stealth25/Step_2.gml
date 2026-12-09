@@ -1,7 +1,7 @@
 /// The eye meter: fills while anyone sees the burglar, drains slowly when nobody does.
 /// Full = BUSTED. Also ages the sound rings. Runs after everyone has moved and looked.
 /// Also counts the alarm down (see scr_security).
-/// Uses: global.detect, rings, ring_life, and see_rate of every o_npc25 and o_camera25.
+/// Uses: global.detect, rings, ring_life, coins, and see_rate of every o_npc25 and o_camera25.
 /// Being seen is also noted for the house's rating (house_note_seen in scr_score).
 
 // Sound rings: keep the ones that are still showing
@@ -12,6 +12,9 @@ for (var _i = 0; _i < array_length(rings); _i++) {
     if (_ring.t < ring_life) array_push(_keep, _ring);
 }
 rings = _keep;
+
+// Thrown coins fly, land (a noise where they land) and fade (scr_stealth)
+coins_step();
 
 if (stealth_paused()) exit;
 

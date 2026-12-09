@@ -11,6 +11,9 @@ sneaking = false;    // 2.5D rooms: true while Shift is held (half speed, no foo
 step_noise_t = 0;    // counts up while walking; a footstep sound every STEALTH_STEP_EVERY frames
 use_target = noone;  // 2.5D rooms: the door or safe in reach (see scr_doors)
 dust = [];           // 2.5D rooms: dust puffs of footsteps { x, y, t } (see style25_dust_step)
+hidden = false;      // 2.5D houses: true while hiding in a wardrobe (see scr_stealth)
+hide_prop = noone;   // the wardrobe (o_prop25) we are hiding in
+hide_target = noone; // the wardrobe in reach that E would climb into
 
 // Collision box is always 28x28, whatever size the instance has in the room editor.
 image_xscale = 28 / sprite_get_width(sprite_index);

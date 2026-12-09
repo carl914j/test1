@@ -9,6 +9,8 @@
 ///        (o_npc25) whose feet are on a bed is drawn lying on top of it.
 /// flip - mirror it left to right
 /// Lamps, the fireplace and the TV light up by themselves.
+/// The burglar can hide in a wardrobe or a cabinet (E Hide, see scr_stealth).
+/// no_hide - a wardrobe / cabinet that is NOT a hiding spot (keeps houses at 1-3 of them)
 
 // Set by style25_prop_create (declared here so other objects can read them): what it looks
 // like (a style25_catalog entry) and the rectangle its art covers, in room pixels.
