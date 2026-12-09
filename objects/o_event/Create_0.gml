@@ -1,4 +1,7 @@
-display_set_gui_size(1920, 1080);
+/// A random event on the route: a choice with 1 or 2. The event room places one.
+/// Uses: ev (the event: its text and options).
+run_screen_setup();   // a run, and the game controller for the timer and the R / Esc keys (scr_run)
+depth = -100;         // its Draw GUI comes after o_game's HUD, so the event covers the HUD
 var _events = [
     { text: "A stranger offers a tip about the next house.", options: [
         { label: "Pay $100 for it (it may be a scam)", act: function() { global.run.cash -= 100; if (irandom(1) == 0) global.run.picks += 2; } },

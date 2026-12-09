@@ -480,7 +480,8 @@ function laser_draw_beam() {
 // ============================================================== the fuse box (o_fusebox25)
 
 /// Run by an o_fusebox25 once it has been held long enough: the power goes off for good.
-/// Every camera and laser stops, every lamp goes out and the house gets a bit darker.
+/// Every camera and laser stops, every electric lamp goes out and the house gets a bit darker.
+/// Fires keep burning: lights with mains = false (a fireplace's fire, see style25_prop_create).
 /// People who are awake nearby hear the click; sleepers sleep through it.
 function fusebox_cut() {
     if (cut) return;
@@ -496,8 +497,10 @@ function fusebox_cut() {
         beam_on = false;
     }
     with (o_light25) {
-        intensity = 0;   // o_light25's Step keeps flickering lights at intensity * ..., so 0 stays 0
-        power_now = 0;
+        if (mains) {
+            intensity = 0;   // o_light25's Step keeps flickering lights at intensity * ..., so 0 stays 0
+            power_now = 0;
+        }
     }
     with (o_world25) {
         darkness = min(1, darkness + 0.1);

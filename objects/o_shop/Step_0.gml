@@ -1,43 +1,16 @@
-// for (var _i = 0; _i < array_length(items); _i++) {
-//    if (keyboard_check_pressed(ord(string(_i + 1)))) {
-//        var _item = items[_i];
-//        if (global.run.cash >= _item.price) {
-//            global.run.cash -= _item.price;
-//            _item.buy();
-//            message = "Bought: " + _item.name;
-//        } else {
-//            message = "Not enough cash";
-//        }
-//    }
-//}
-
-// Check if player is nearby
-var _player = instance_nearest(x, y, o_player);
-
-if (_player != noone && point_distance(x, y, _player.x, _player.y) < 64) {
-
-    if (!shop_open && keyboard_check_pressed(ord("E"))) {
-        shop_open = true;
-    }
-}
-
-// Shop controls
-if (shop_open) {
-    for (var _i = 0; _i < array_length(items); _i++) {
-        if (keyboard_check_pressed(ord(string(_i + 1)))) {
-            var _item = items[_i];
-
-            if (global.run.cash >= _item.price) {
-                global.run.cash -= _item.price;
-                _item.buy();
-                message = "Bought: " + _item.name;
-            } else {
-                message = "Not enough cash";
-            }
+/// Keys 1-3 buy an item with the run's cash. F or ENTER goes back to the route map.
+/// Uses: items, message.
+for (var _i = 0; _i < array_length(items); _i++) {
+    if (keyboard_check_pressed(ord(string(_i + 1)))) {
+        var _item = items[_i];
+        if (global.run.cash >= _item.price) {
+            global.run.cash -= _item.price;
+            _item.buy();
+            message = "Bought: " + _item.name;
+        } else {
+            message = "Not enough cash";
         }
     }
-
-    if (keyboard_check_pressed(ord("F"))) {
-        shop_open = false;
-    }
 }
+
+if (keyboard_check_pressed(ord("F")) || keyboard_check_pressed(vk_enter)) room_goto(map);

@@ -7,7 +7,7 @@ function run_start() {
     global.run = {
         cash: 0,
         banked: 0,               // how much of global.loot_value is already sold
-        cut: 0.8 + 0.05 * global.save.up_cut,   // the fence pays 80% of the value, more with upgrades
+        cut: 0.8 + 0.05 * min(global.save.up_cut, 4),   // fence pays 80%, +5% per upgrade (max 4, so never over 100%)
         picks: 3 + global.save.up_picks,
         heists: 0,
         node: 0,                 // where you are on the map
@@ -105,6 +105,16 @@ function map_enter(_i) {
         case "den":   room_goto(den);      break;
         case "event": room_goto(event);    break;
     }
+}
+
+/// Run in the Create event of the screens between houses: the route map (o_map), the shop
+/// (o_shop), the dice den (o_dice) and the event (o_event). Their rooms have no burglar, so
+/// this makes sure a run is going and creates the game controller (o_game: the timer, R to
+/// give up and Esc to quit) that o_player would otherwise create.
+function run_screen_setup() {
+    display_set_gui_size(1920, 1080);
+    if (!variable_global_exists("run")) run_start();   // lets you test the room on its own
+    if (!instance_exists(o_game)) instance_create_depth(0, 0, 0, o_game);
 }
 
 function map_label(_kind) {

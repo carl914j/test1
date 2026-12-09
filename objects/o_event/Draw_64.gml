@@ -1,3 +1,4 @@
+/// The event screen: what happened and the options. Uses: ev.
 draw_box(0, 0, 1920, 1080, make_color_rgb(26, 24, 34), 1);
 draw_set_halign(fa_left);
 draw_set_valign(fa_top);

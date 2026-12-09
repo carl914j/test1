@@ -1,3 +1,5 @@
+/// The node under the mouse (only ones you can go to), and a left click goes there (map_enter).
+/// Uses: hover.
 var _mx = device_mouse_x_to_gui(0);
 var _my = device_mouse_y_to_gui(0);
 hover = -1;

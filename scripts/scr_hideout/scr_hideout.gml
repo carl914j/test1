@@ -15,6 +15,8 @@
 /// moment ago count (more lockpicks, a better fence cut).
 
 
+#macro LOCK_ZONE_MAX 0.33   // the widest the lockpick's green zone gets (0.18 + 0.03 x 5 levels), see o_lockpick
+
 /// Is the planning panel open? (The burglar stands still, Esc closes the panel instead of quitting.)
 function hideout_menu_is_open() {
     var _open = false;
@@ -37,14 +39,15 @@ function hideout_start_run() {
 }
 
 /// Run by o_hideout in its Step event while the panel is open: keys 1, 2, 3 ... buy the next
-/// level of an upgrade if the stash has enough. Uses: upgrades.
+/// level of an upgrade if the stash has enough and the upgrade is not at its top level yet.
+/// Uses: upgrades.
 function hideout_buy_step() {
     for (var _i = 0; _i < array_length(upgrades); _i++) {
         if (keyboard_check_pressed(ord(string(_i + 1)))) {
             var _up = upgrades[_i];
             var _level = variable_struct_get(global.save, _up.key);
             var _cost = _up.price * (_level + 1);
-            if (global.save.stash >= _cost) {
+            if (_level < _up.most && global.save.stash >= _cost) {
                 global.save.stash -= _cost;
                 variable_struct_set(global.save, _up.key, _level + 1);
                 save_write();
@@ -95,7 +98,11 @@ function hideout_draw_menu() {
         draw_set_halign(fa_right);
         var _price_col = (global.save.stash >= _cost) ? HUD_GOLD : make_color_rgb(150, 150, 160);
         if (bought_t > 0 && bought_i == _i) _price_col = HUD_GREEN;
-        ui_text(_px2 - 80, _y, money_string(_cost), 32, _price_col, 1);
+        if (_level >= _up.most) {
+            ui_text(_px2 - 80, _y, "MAX", 32, HUD_GREEN, 1);   // top level: nothing more to buy
+        } else {
+            ui_text(_px2 - 80, _y, money_string(_cost), 32, _price_col, 1);
+        }
     }
 
     // What the next run starts with (the same numbers run_start uses)

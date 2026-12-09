@@ -1,3 +1,5 @@
+/// The route map: the roads, the nodes (coloured by where you can go), cash and lockpicks.
+/// Uses: hover.
 draw_box(0, 0, 1920, 1080, make_color_rgb(24, 26, 34), 1);
 
 // Routes

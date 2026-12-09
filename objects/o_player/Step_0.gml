@@ -43,6 +43,7 @@ if (_my != 0) {
         while (!place_meeting(x, y + sign(_my), o_wall)) y += sign(_my);
     }
 }
+if (style25_active()) style25_keep_in_room();   // 2.5D rooms: the room's edges stop you (scr_style25)
 
 // --- Footsteps: walking makes a sound the people in the house can hear (2.5D rooms only)
 if (style25_active()) stealth_footsteps();

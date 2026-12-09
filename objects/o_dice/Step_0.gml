@@ -1,3 +1,5 @@
+/// H or L guesses whether the next card is higher or lower, betting a quarter of the cash
+/// (at least $50). ENTER goes back to the route map. Uses: card, result, bet.
 bet = max(50, round(global.run.cash * 0.25));
 var _guess = 0;
 if (keyboard_check_pressed(ord("H"))) _guess = 1;

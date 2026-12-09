@@ -3,6 +3,7 @@
 /// colour    - "warm", "fire", "cool", "tv" or "white"
 /// intensity - 1 is normal, lower is dimmer
 /// flicker   - flickers like a fire
+/// mains     - runs on electricity: cutting the fuse box puts it out (a fireplace's fire is not)
 visible = false;
 col = style25_light_colour(colour);
 power_now = intensity;

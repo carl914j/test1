@@ -6,10 +6,12 @@ if (!variable_global_exists("save")) save_load();
 depth = -100;   // its Draw GUI comes after o_game's HUD, so the panel covers the HUD
 
 // "key" is the field in global.save that the upgrade raises. Each level costs more.
+// "most" is the highest level: the sweet spot must stay smaller than the bar (see LOCK_ZONE_MAX),
+// and the fence never pays more than the loot is worth (80% + 4 x 5% = 100%).
 upgrades = [
-    { name: "Extra lockpick at the start", key: "up_picks", price: 100 },
-    { name: "Wider lockpick sweet spot",   key: "up_zone",  price: 150 },
-    { name: "Better fence cut",            key: "up_cut",   price: 200 },
+    { name: "Extra lockpick at the start", key: "up_picks", price: 100, most: 5 },
+    { name: "Wider lockpick sweet spot",   key: "up_zone",  price: 150, most: 5 },
+    { name: "Better fence cut",            key: "up_cut",   price: 200, most: 4 },
 ];
 menu_open = false;   // true while the planning panel is up (the burglar stands still)
 bought_t = 0;        // frames left of the green flash on a price just paid

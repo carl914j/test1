@@ -22,6 +22,8 @@
 ///       SILENT - no alarm and no kicks
 ///       CLEAN  - everything in the house stolen
 ///       SPEEDY - out within the par time
+///     GHOST and SILENT are only given in 2.5D houses: the flat rooms have nobody who can
+///     catch you, so there they are always missed (a flat house is rank B at best).
 ///     4 badges = rank S, 3 = A, 2 = B, 1 = C, 0 = D. The rank gives reputation (S 5, A 3,
 ///     B 2, C 1, D 0), paid into global.save.rep when the run ends, and bonus cash
 ///     (S +20%, A +10% of what the house's loot sold for).
@@ -251,6 +253,16 @@ function house_rate(_cash) {
     var _speedy = (_time <= _h.par);
     var _speedy_why = "Out within par " + score_time_text(_h.par, false);
     if (!_speedy) _speedy_why = "Slower than par " + score_time_text(_h.par, false);
+
+    // The friend's flat rooms (tutorial, level1-3) have nobody and nothing that can see or hear
+    // you, so GHOST and SILENT would come for free there. Only 2.5D houses can earn them:
+    // a flat house is rated on CLEAN and SPEEDY only (rank B at best).
+    if (!style25_active()) {
+        _ghost = false;
+        _silent = false;
+        _ghost_why = "Nobody here to sneak past";
+        _silent_why = "No alarm here to beat";
+    }
 
     // Left empty-handed: every badge is lost (rank D, no reputation, no bonus)
     if (_empty) {

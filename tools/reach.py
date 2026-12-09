@@ -1,0 +1,423 @@
+"""Reachability check for a 2.5D room (one built with o_world25), reusable for every house.
+
+    python3 tools/reach.py <room> [<room> ...] [--project P] [--png out.png] [--step 8]
+
+What it does (all numbers follow the GML code, see the notes in each function):
+  * Rasterises what blocks the burglar's FEET (22 x 12 px box, o_player + style25_player_setup):
+      - o_wall25 rectangles, o_prop25 foot boxes (catalog in scr_style25.gml), o_safe boxes,
+      - static (non-blinking) o_laser25 beams: touching one sets the alarm off, so they count as walls,
+      - shut doors (o_door25): an UNLOCKED door is NOT rasterised as blocked even though it is
+        shut at the start - the burglar (and patrols) open it with E, so treating it as a wall
+        would wrongly cut off the rooms behind it (cost 0 to pass). A LOCKED door is passable with
+        a cost of 1 (picking it). Both kinds DO block reach lines (loot through a door).
+      - the room's edges.
+  * Flood-fills (0-1 Dijkstra) from the burglar's spawn on an 8 px grid of feet positions.
+    Each reached position knows the fewest locked doors on the way.
+  * Asserts that every o_item (pickup range 52 px from the feet centre), every o_safe and
+    o_fusebox25 (and in the hideout the o_board25 / o_stash25 stations) (use range 52 px, no wall between, fuse box only from below its wall) and the
+    o_exit (feet box touching it) can be reached, that no o_item can be grabbed THROUGH a
+    wall or shut door (the game has no wall check for o_item pickup; safes, doors and the fuse
+    box use player_find_use / player_can_reach, which has one) from a spot that needs no more
+    locked doors than the proper one (checked with a conservative 52 + 2 px range), and that every patrol segment of every o_npc25
+    route is clear of walls, furniture and safes (people walk in straight lines, see
+    stealth_patrol_step; doors are fine, they open them). Patrol points must not stand on a laser.
+  * Info (not asserted): which targets stay reachable while avoiding the base vision cones of the
+    talkers (they never move) - a readable safe route should exist for most loot.
+
+Exit code 0 = every assertion passed. --png writes a debug image (reached feet centres in green,
+locked-door-only areas in orange, blockers in grey, targets as circles).
+"""
+import sys, os, re, math, heapq
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import numpy as np
+from gmyy import _loadyy
+
+S25 = 2
+FEET_W, FEET_H = 22, 12
+PICKUP = 52          # style25_player_setup: pickup_range = 52 (scr_style25), also the 2.5D use range of
+                     # doors, safes and the fuse box in player_find_use (scr_doors)
+VIEW_RANGE, VIEW_HALF = 300, 35   # scr_stealth macros (people's vision cone)
+
+
+def load_catalog(P):
+    """name -> (w, h, foot) in art pixels, parsed from style25_catalog()."""
+    g = open(f'{P}/scripts/scr_style25/scr_style25.gml').read()
+    cat = {}
+    for m in re.finditer(r'(\w+):\s+style25_entry\((\w+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\)', g):
+        cat[m.group(1)] = (int(m.group(5)), int(m.group(6)), int(m.group(7)))
+    return cat
+
+
+def gm_round(v):
+    """GameMaker's round(): halves go to the even number (like Python's)."""
+    return round(v)
+
+
+class RoomData:
+    def __init__(self, P, name):
+        self.P, self.name = P, name
+        y = _loadyy(f'{P}/rooms/{name}/{name}.yy')
+        self.W, self.H = y['roomSettings']['Width'], y['roomSettings']['Height']
+        self.insts = []
+        for L in y['layers']:
+            for i in L.get('instances', []):
+                pr = {p['propertyId']['name']: p['value'] for p in i.get('properties', [])}
+                self.insts.append((i['objectId']['name'], i, pr))
+        self.cat = load_catalog(P)
+
+    def of(self, obj):
+        return [(i, pr) for o, i, pr in self.insts if o == obj]
+
+
+def rect(i):
+    """spr_block is 32x32 with its origin at 0,0."""
+    x1, y1 = i['x'], i['y']
+    x2, y2 = x1 + 32 * i['scaleX'], y1 + 32 * i['scaleY']
+    return min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
+
+
+def prop_foot(i, pr, cat):
+    """o_prop25's collision box after style25_prop_create (the foot of the art)."""
+    x1, y1, x2, y2 = rect(i)
+    key = pr.get('kind', 'sofa').strip().lower().replace(' ', '_')
+    w, h, foot = cat.get(key, cat['table'])
+    ax = gm_round((x1 + x2) / 2 / S25) * S25
+    ay = gm_round(y2 / S25) * S25
+    art_x1 = ax - (w // 2) * S25
+    fw, fh = max(1, w - 2) * S25, max(1, foot) * S25
+    return art_x1 + S25, ay - fh, art_x1 + S25 + fw, ay
+
+
+def safe_rect(i):
+    """o_safe uses spr_loot: 64x64, origin in the middle."""
+    return (i['x'] - 32 * abs(i['scaleX']), i['y'] - 32 * abs(i['scaleY']),
+            i['x'] + 32 * abs(i['scaleX']), i['y'] + 32 * abs(i['scaleY']))
+
+
+def player_feet(i):
+    """o_player Create makes a 28x28 box at x, y; style25_player_setup keeps its bottom middle."""
+    cx, by = i['x'] + 14, i['y'] + 28
+    return cx - 11, by - 12
+
+
+def fill(mask, r, val=True):
+    x1, y1, x2, y2 = [int(math.floor(v)) for v in r[:2]] + [int(math.ceil(v)) for v in r[2:]]
+    mask[max(0, y1):max(0, y2), max(0, x1):max(0, x2)] = val
+
+
+def check(P, name, png=None, step=8, quiet=False):
+    R = RoomData(P, name)
+    W, H = int(R.W), int(R.H)
+    walls = np.zeros((H, W), bool)       # walls only (o_wall25): block reach lines
+    block = np.zeros((H, W), bool)       # everything that stops the feet
+    door_id = np.full((H, W), -1, np.int32)
+    lasers = np.zeros((H, W), bool)
+    doors = []
+    for i, pr in R.of('o_wall25'):
+        fill(walls, rect(i))
+    block |= walls
+    for i, pr in R.of('o_prop25'):
+        fill(block, prop_foot(i, pr, R.cat))
+    for i, pr in R.of('o_safe'):
+        fill(block, safe_rect(i))
+    for i, pr in R.of('o_stash25'):          # the hideout's stash: solid (child of o_wall), spr_block rect
+        fill(block, rect(i))
+    for i, pr in R.of('o_laser25'):
+        x1, y1, x2, y2 = rect(i)
+        # the beam runs along the middle of the rectangle; widen it to 2 px so it rasterises
+        if x2 - x1 >= y2 - y1:
+            r = (x1, (y1 + y2) / 2 - 1, x2, (y1 + y2) / 2 + 1)
+        else:
+            r = ((x1 + x2) / 2 - 1, y1, (x1 + x2) / 2 + 1, y2)
+        fill(lasers, r)
+        if pr.get('blink', 'False') != 'True':
+            fill(block, r)
+    for i, pr in R.of('o_door25'):
+        locked = pr.get('locked', 'False') == 'True'
+        doors.append(dict(rect=rect(i), locked=locked, pins=int(float(pr.get('pins', 3)))))
+        fill(door_id, rect(i), len(doors) - 1)
+
+    # Summed-area tables so "does the feet box at (X, Y) touch anything" is O(1).
+    def sat(m):
+        s = np.zeros((H + 1, W + 1), np.int64)
+        s[1:, 1:] = m.astype(np.int64).cumsum(0).cumsum(1)
+        return s
+    sb = sat(block)
+
+    def box_sum(s, X, Y, w=FEET_W, h=FEET_H):
+        if X < 0 or Y < 0 or X + w > W or Y + h > H:
+            return 1
+        return s[Y + h, X + w] - s[Y, X + w] - s[Y + h, X] + s[Y, X]
+
+    pl = R.of('o_player')
+    assert len(pl) == 1, f'{name}: needs exactly one o_player, found {len(pl)}'
+    sx, sy = player_feet(pl[0][0])
+    sx, sy = int(round(sx)), int(round(sy))
+    ox, oy = sx % step, sy % step
+    nx, ny = (W - ox) // step + 1, (H - oy) // step + 1
+
+    def cell_door(X, Y):
+        sub = door_id[max(0, Y):Y + FEET_H, max(0, X):X + FEET_W]
+        ids = sub[sub >= 0]
+        return int(ids[0]) if ids.size else -1
+
+    INF = 1 << 30
+    cost = np.full((ny, nx), INF, np.int32)
+    free = np.zeros((ny, nx), bool)
+    dcell = np.full((ny, nx), -1, np.int32)
+    for gy in range(ny):
+        for gx in range(nx):
+            X, Y = ox + gx * step, oy + gy * step
+            if box_sum(sb, X, Y) == 0:
+                free[gy, gx] = True
+                dcell[gy, gx] = cell_door(X, Y)
+    g0 = ((sy - oy) // step, (sx - ox) // step)
+    problems, infos = [], []
+    if not free[g0]:
+        problems.append(f'spawn feet box at ({sx},{sy}) is inside something')
+    cost[g0] = 0
+    pq = [(0, g0)]
+    while pq:
+        c, (gy, gx) = heapq.heappop(pq)
+        if c > cost[gy, gx]:
+            continue
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            ny_, nx_ = gy + dy, gx + dx
+            if 0 <= ny_ < ny and 0 <= nx_ < nx and free[ny_, nx_]:
+                d = dcell[ny_, nx_]
+                add = 1 if (d >= 0 and doors[d]['locked'] and d != dcell[gy, gx]) else 0
+                if c + add < cost[ny_, nx_]:
+                    cost[ny_, nx_] = c + add
+                    heapq.heappush(pq, (c + add, (ny_, nx_)))
+    reached = cost < INF
+    gys, gxs = np.nonzero(reached)
+    pcx = ox + gxs * step + FEET_W / 2      # feet centres of every reached position
+    pcy = oy + gys * step + FEET_H / 2
+    pcost = cost[gys, gxs]
+
+    def line_clear(mask, x1, y1, x2, y2):
+        n = int(max(abs(x2 - x1), abs(y2 - y1))) + 1
+        for k in range(n):
+            t = k / max(1, n - 1)
+            x, y = int(x1 + (x2 - x1) * t), int(y1 + (y2 - y1) * t)
+            if 0 <= x < W and 0 <= y < H and mask[y, x]:
+                return False
+        return True
+
+    shut = walls.copy()
+    for d in doors:
+        fill(shut, d['rect'])
+
+    def best(ok_mask, label, line_to=None):
+        idx = np.nonzero(ok_mask)[0]
+        if line_to is not None:
+            idx = [k for k in idx if line_clear(shut, pcx[k], pcy[k], *line_to(pcx[k], pcy[k]))]
+        if len(idx) == 0:
+            problems.append(f'{label}: NOT reachable')
+            return None
+        c = int(min(pcost[k] for k in idx))
+        infos.append(f'{label}: ok' + (f' (behind {c} locked door{"s" if c > 1 else ""})' if c else ''))
+        return c
+
+    def through_wall(ok_mask, label, line_to, legit_cost):
+        """Fail when the target can be used THROUGH a wall or shut door from a reached position.
+
+        Only o_item pickup lacks a wall check (o_player takes the nearest o_item by distance).
+        Safes, doors and the fuse box go through player_find_use / player_can_reach, which
+        refuses a use with an o_wall25 or shut o_door25 on the line, so they need no such check.
+        A level must not put an o_item within reach of a spot on the far side of a wall. ok_mask is the (wider, conservative) reach mask. It is only a problem
+        when that spot is no harder to get to (fewer or equal locked doors) than the proper one.
+        """
+        worst = None
+        for k in np.nonzero(ok_mask)[0]:
+            if line_clear(shut, pcx[k], pcy[k], *line_to(pcx[k], pcy[k])):
+                continue
+            if legit_cost is not None and pcost[k] > legit_cost:
+                continue
+            if worst is None or pcost[k] < pcost[worst]:
+                worst = k
+        if worst is not None:
+            problems.append(f'{label}: can be grabbed THROUGH a wall from feet centre '
+                            f'({pcx[worst]:.0f},{pcy[worst]:.0f})'
+                            + (f' (behind {pcost[worst]} locked doors, proper spot: {legit_cost})'
+                               if legit_cost is not None else ''))
+
+    targets = []
+    for i, pr in R.of('o_item'):
+        x1, y1, x2, y2 = rect(i)
+        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+        targets.append((cx, cy))
+        label = f"item {pr.get('item_name', 'Item')} ${pr.get('item_value', 100)} at ({cx:.0f},{cy:.0f})"
+        dist = np.hypot(pcx - cx, pcy - cy)
+        to_item = lambda px, py, cx=cx, cy=cy: (cx, cy)
+        n_before = len(problems)
+        c = best(dist < PICKUP - 2, label, line_to=to_item)
+        if len(problems) > n_before and (dist < PICKUP - 2).any():
+            problems[-1] = f'{label}: only reachable THROUGH a wall or shut door'
+        through_wall(dist < PICKUP + 2, label, to_item, c)
+    for i, pr in R.of('o_safe'):
+        a, b, c_, d = safe_rect(i)
+        nxp, nyp = np.clip(pcx, a, c_), np.clip(pcy, b, d)
+        targets.append(((a + c_) / 2, (b + d) / 2))
+        label = f"safe {pr.get('item_name', '?')} ${pr.get('item_value', 1)}"
+        dist = np.hypot(pcx - nxp, pcy - nyp)
+        to_safe = lambda px, py, a=a, b=b, c_=c_, d=d: (min(max(px, a), c_ - 1) - np.sign(min(max(px, a), c_ - 1) - px),
+                                                        min(max(py, b), d - 1) - np.sign(min(max(py, b), d - 1) - py))
+        # Safes go through player_find_use / player_can_reach (no wall or shut door on the
+        # line), which best() already models with line_to, so no through_wall check here.
+        best(dist < PICKUP - 2, label, line_to=to_safe)
+    for i, pr in R.of('o_fusebox25'):
+        x1, y1, x2, y2 = rect(i)
+        targets.append(((x1 + x2) / 2, y2))
+        ok = (pcy > y2) & (np.hypot(pcx - np.clip(pcx, x1, x2), pcy - y2) < PICKUP - 2)
+        best(ok, 'fuse box', line_to=lambda px, py, x1=x1, x2=x2, y2=y2: (min(max(px, x1), x2), y2))
+    for i, pr in R.of('o_board25'):          # the hideout's planning board: used like the fuse box
+        x1, y1, x2, y2 = rect(i)
+        targets.append(((x1 + x2) / 2, y2))
+        ok = (pcy > y2) & (np.hypot(pcx - np.clip(pcx, x1, x2), pcy - y2) < PICKUP - 2)
+        best(ok, 'planning board', line_to=lambda px, py, x1=x1, x2=x2, y2=y2: (min(max(px, x1), x2), y2))
+    for i, pr in R.of('o_stash25'):          # the hideout's stash: used like a safe (player_find_use)
+        a, b, c_, d = rect(i)
+        nxp, nyp = np.clip(pcx, a, c_), np.clip(pcy, b, d)
+        targets.append(((a + c_) / 2, (b + d) / 2))
+        dist = np.hypot(pcx - nxp, pcy - nyp)
+        best(dist < PICKUP - 2, 'stash', line_to=lambda px, py, a=a, b=b, c_=c_, d=d: (
+            min(max(px, a), c_ - 1) - np.sign(min(max(px, a), c_ - 1) - px),
+            min(max(py, b), d - 1) - np.sign(min(max(py, b), d - 1) - py)))
+    for i, pr in R.of('o_exit'):
+        x1, y1, x2, y2 = rect(i)
+        fx1, fy1 = pcx - FEET_W / 2, pcy - FEET_H / 2
+        ok = (fx1 < x2) & (fx1 + FEET_W > x1) & (fy1 < y2) & (fy1 + FEET_H > y1)
+        best(ok, f'exit at ({x1:.0f},{y1:.0f})')
+    if not R.of('o_exit'):
+        problems.append('no o_exit')
+    for k, d in enumerate(doors):
+        x1, y1, x2, y2 = d['rect']
+        near = np.hypot(pcx - np.clip(pcx, x1, x2), pcy - np.clip(pcy, y1, y2)) < PICKUP - 2
+        if not near.any():
+            problems.append(f'door at ({x1:.0f},{y1:.0f}) cannot be reached')
+
+    # People: patrol segments clear of walls/furniture/safes, nobody standing inside a wall.
+    hard = walls.copy()
+    hard |= block & ~lasers   # block minus beams = walls + props + safes
+    sh = sat(hard)
+    sl = sat(lasers)
+    for i, pr in R.of('o_npc25'):
+        x1, y1, x2, y2 = rect(i)
+        fx, fy = (x1 + x2) / 2, y2   # feet: bottom middle of the block
+        kind = pr.get('kind', 'sleeper').strip().lower()
+        if kind == 'patrol':
+            pts = []
+            for part in pr.get('route', '').split(';'):
+                nums = [n for n in part.split(',') if n.strip()]
+                if len(nums) >= 2:
+                    pts.append((float(nums[0]), float(nums[1])))
+            if len(pts) < 2:
+                problems.append(f'patrol at ({fx:.0f},{fy:.0f}): route needs 2+ points')
+                continue
+            for a in range(len(pts)):
+                (ax, ay), (bx, by) = pts[a], pts[(a + 1) % len(pts)]
+                n = int(max(abs(bx - ax), abs(by - ay))) + 1
+                bad = False
+                for t in range(n):
+                    cx = ax + (bx - ax) * t / max(1, n - 1)
+                    cy = ay + (by - ay) * t / max(1, n - 1)
+                    X, Y = int(round(cx - FEET_W / 2)), int(round(cy - FEET_H / 2))
+                    if box_sum(sh, X, Y) != 0:
+                        problems.append(f'patrol segment ({ax:.0f},{ay:.0f})->({bx:.0f},{by:.0f}) hits a wall/furniture near ({cx:.0f},{cy:.0f})')
+                        bad = True
+                        break
+                if not bad:
+                    infos.append(f'patrol segment ({ax:.0f},{ay:.0f})->({bx:.0f},{by:.0f}): clear')
+            for (ax, ay) in pts:
+                if box_sum(sl, int(ax - FEET_W / 2), int(ay - FEET_H / 2)) != 0:
+                    problems.append(f'patrol point ({ax:.0f},{ay:.0f}) stands on a laser')
+        else:
+            X, Y = int(round(fx - FEET_W / 2)), int(round(fy - FEET_H))
+            if box_sum(sh, X, Y) != 0 and kind != 'sleeper':
+                problems.append(f'{kind} at ({fx:.0f},{fy:.0f}) stands inside a wall or furniture')
+
+    # Info: what stays reachable while keeping out of the talkers' base cones (no glances).
+    talkers = []
+    ang = {'down': 270, 'up': 90, 'left': 180, 'right': 0}
+    for i, pr in R.of('o_npc25'):
+        if pr.get('kind', 'sleeper').strip().lower() == 'talker':
+            x1, y1, x2, y2 = rect(i)
+            talkers.append(((x1 + x2) / 2, y2 - FEET_H / 2, ang.get(pr.get('facing', 'down').strip().lower(), 270)))
+    if talkers:
+        see = hard  # walls and furniture block sight (stealth_line_blocked uses o_wall: walls, props, doors, safes)
+        seen = np.zeros(len(pcx), bool)
+        for k in range(len(pcx)):
+            for (tx, ty, ta) in talkers:
+                dist = math.hypot(pcx[k] - tx, pcy[k] - ty)
+                if dist > VIEW_RANGE:
+                    continue
+                a = math.degrees(math.atan2(-(pcy[k] - ty), pcx[k] - tx))
+                if abs((a - ta + 180) % 360 - 180) > VIEW_HALF:
+                    continue
+                if line_clear(see | shut, tx, ty, pcx[k], pcy[k]) or dist < 4:
+                    seen[k] = True
+                    break
+        # flood again over unseen reached cells only
+        ok_cells = np.zeros((ny, nx), bool)
+        ok_cells[gys[~seen], gxs[~seen]] = True
+        vis = np.zeros((ny, nx), bool)
+        stack = [g0] if ok_cells[g0] else []
+        while stack:
+            gy, gx = stack.pop()
+            if vis[gy, gx]:
+                continue
+            vis[gy, gx] = True
+            for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                a, b = gy + dy, gx + dx
+                if 0 <= a < ny and 0 <= b < nx and ok_cells[a, b] and not vis[a, b]:
+                    stack.append((a, b))
+        sel = vis[gys, gxs]
+        hidden_ok = 0
+        for (cx, cy) in targets:
+            if (np.hypot(pcx[sel] - cx, pcy[sel] - cy) < PICKUP + 8).any():
+                hidden_ok += 1
+        infos.append(f'info: {hidden_ok}/{len(targets)} targets reachable without crossing a talker\'s base cone')
+
+    if png:
+        from PIL import Image
+        img = np.zeros((H, W, 3), np.uint8)
+        img[:] = (30, 30, 40)
+        img[block] = (120, 120, 120)
+        img[lasers] = (255, 40, 40)
+        img[door_id >= 0] = (150, 90, 40)
+        for k in range(len(pcx)):
+            x, y = int(pcx[k]), int(pcy[k])
+            img[max(0, y - 2):y + 2, max(0, x - 2):x + 2] = (60, 200, 90) if pcost[k] == 0 else (240, 150, 40)
+        im = Image.fromarray(img)
+        from PIL import ImageDraw
+        dr = ImageDraw.Draw(im)
+        for (cx, cy) in targets:
+            dr.ellipse([cx - PICKUP, cy - PICKUP, cx + PICKUP, cy + PICKUP], outline=(255, 214, 74))
+        im.save(png)
+
+    if not quiet:
+        print(f'== {name} ({W}x{H}, step {step}px): {int(reached.sum())} feet positions reached')
+        for s in infos:
+            print('   ' + s)
+        for s in problems:
+            print('   FAIL ' + s)
+        print(f'   {"OK" if not problems else "FAILED"}')
+    return problems
+
+
+if __name__ == '__main__':
+    args = sys.argv[1:]
+    P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the project folder
+    png, step = None, 8
+    if '--project' in args:
+        k = args.index('--project'); P = args[k + 1]; del args[k:k + 2]
+    if '--png' in args:
+        k = args.index('--png'); png = args[k + 1]; del args[k:k + 2]
+    if '--step' in args:
+        k = args.index('--step'); step = int(args[k + 1]); del args[k:k + 2]
+    bad = 0
+    for n in args:
+        out = png if (png and len(args) == 1) else (png.replace('.png', f'_{n}.png') if png else None)
+        bad += len(check(P, n, out, step))
+    sys.exit(1 if bad else 0)

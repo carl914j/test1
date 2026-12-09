@@ -1,3 +1,4 @@
+/// The dice den screen: the card, the bet, the cash and the last result. Uses: card, result, bet.
 draw_box(0, 0, 1920, 1080, make_color_rgb(20, 30, 24), 1);
 draw_set_halign(fa_center);
 draw_set_valign(fa_middle);

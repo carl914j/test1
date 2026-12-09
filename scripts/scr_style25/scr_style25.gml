@@ -835,8 +835,9 @@ function style25_prop_create() {
     if (is_array(look.light)) {
         var _l = look.light;
         var _lx = (art_x1 + art_x2) / 2 + (flip ? -_l[0] : _l[0]) * S25;
+        var _electric = (_l[3] != "fire");   // a fireplace keeps burning when the power is cut
         instance_create_depth(_lx, _ay - _l[1] * S25, 0, o_light25,
-            { radius: _l[2], colour: _l[3], flicker: _l[4], intensity: 1 });
+            { radius: _l[2], colour: _l[3], flicker: _l[4], intensity: 1, mains: _electric });
     }
 }
 
@@ -876,6 +877,16 @@ function style25_player_setup() {
     pickup_range = 52;
     facing = 270;
     draw_angle = 270;
+}
+
+/// Run by o_player right after it moves (2.5D rooms): the room's edges are walls, so the
+/// burglar's feet never leave the room (the camera stops at the edges, so outside the room
+/// you would be off screen, e.g. in the night around the penthouse tower).
+function style25_keep_in_room() {
+    if (bbox_left < 0) x -= bbox_left;
+    if (bbox_top < 0) y -= bbox_top;
+    if (box_x2() > room_width) x -= box_x2() - room_width;
+    if (box_y2() > room_height) y -= box_y2() - room_height;
 }
 
 /// Run by o_player in its Draw event in a 2.5D room.

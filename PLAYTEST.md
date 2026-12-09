@@ -1,0 +1,234 @@
+# House Heist - playtest guide (branch `claude/heist-25d`)
+
+Welcome! This branch turns House Heist into a stealth game in a new "2.5D" night look.
+Everything here was written and checked **without GameMaker** (there was no engine available),
+so this is the very first time it runs for real. Please read "Check these first" before you
+play, and tell us whatever breaks.
+
+---
+
+## 1. What is new on this branch
+
+- **2.5D night style** - a 3/4 view (you see the fronts of walls and furniture), pixel art drawn
+  at 2x, things lower on the screen are drawn in front (you can walk behind a sofa), a dark-blue
+  night with pools of lamp light, and snow outside. A room uses this look when it contains an
+  `o_world25`. Your friend's flat rooms (`tutorial`, `level1`-`level3`) are untouched.
+- **Stealth** - people live in the houses: sleepers, talkers and guards on patrol with fixed,
+  learnable rhythms. Awake people have a vision cone on the floor. Being seen fills the **eye
+  meter** at the top; full = **BUSTED** (the run is over). Walking makes footstep noise; hold
+  Shift to sneak. Darkness makes you harder to spot. No combat - being seen is failure.
+- **Doors** - E opens a door (quiet creak). Locked doors (padlock) start the **lockpick** game;
+  F **kicks** a locked door in (very loud, wakes people, hurts your rating).
+- **Security** - sweeping **cameras** (blue cones), **lasers** (red beams, some blink), an
+  **alarm** (10 s to reach the exit before the police arrive) and a **fuse box** (hold E for 2 s:
+  cameras, lasers and lamps all switch off for good).
+- **Scoring** - a **speedrun timer** (m:ss.hh) for the whole run, a best time in the save file,
+  and a **results panel** after each house with up to 4 badges: GHOST (never seen, no alarm, no
+  kicks, nobody woken), SILENT (no alarm, no kicks), CLEAN (everything stolen), SPEEDY (under par
+  time). 4 badges = rank S ... 0 = D. Ranks give reputation and bonus cash.
+- **Four new houses** - `h_cottage` (easy), `h_townhouse` (medium), `h_apartment`
+  (medium-hard) and `h_mansion` (the boss). The route map now uses them: first the tutorial or
+  the cottage, then the townhouse OR the apartment (random per run), then the mansion.
+- **Hideout** - the den between runs is now a 2.5D room: a planning board (upgrades, start the
+  run), a stash safe (shows stash, reputation, best time) and a front door out.
+- Also: loot pixel art, house titles on arrival, footstep dust, "!" and "?" alert marks.
+
+## 2. Controls
+
+| Key | What it does |
+|---|---|
+| WASD / arrow keys | walk |
+| Shift (hold) | sneak: half speed, no footstep noise (2.5D rooms) |
+| E or Space | steal the item in reach |
+| E | open a door / pick a lock / pick a safe / use the planning board |
+| E (hold 2 s) | cut the power at a fuse box |
+| F | kick a locked door in (loud!) |
+| Lockpick game | E or Space when the moving needle is in the green zone; Q gives up |
+| E / Space / Enter | close the results panel after a house |
+| Mouse click | choose the next stop on the route map |
+| 1-3 | buy in the shop / on the planning board; pick an option in an event |
+| H / L, Enter | dice den: bet higher / lower, Enter leaves |
+| R | give up and start a new run (goes back to the FIRST room in the Room Order) |
+| Esc | quit the game (in the hideout's planning panel: closes the panel; Q does too) |
+
+## 3. How to try it quickly
+
+**Normal start:** press Run (F5). The first room is `hideout`. Walk to the cork board on the
+top wall and press E (or simply walk out of the front door at the bottom), then click a gold
+circle on the route map.
+
+**Jump straight into one room** (any house, or the `test25` test house with one of everything):
+
+1. Open the **Room Manager** / **Room Order** list (in GameMaker 2024 it is reached from the
+   Asset Browser's menu; where exactly can differ between IDE versions).
+2. Drag the room you want (e.g. `h_mansion`) to the **top** of the list. The top room is the
+   one the game starts in.
+3. Run the game. A run is started automatically, so you have lockpicks and a timer.
+4. **Move `hideout` back to the top when you are done!** Otherwise the game starts in a house.
+
+Good to know when testing a room on its own:
+- R (and "Press R" on the BUSTED screen) goes to the first room in the list, so it restarts
+  the room you moved there - handy for retrying.
+- Leaving a house on its own takes you to the route map. The mansion only shows the "you won"
+  end screen when you reach it through the map.
+- Your stash/reputation/best time live in `save.json` in `%LOCALAPPDATA%\test1\`. Delete the
+  file to start with an empty stash.
+
+## 4. House by house: what to try
+
+Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
+
+### test25 (test house, not on the map)
+- [ ] Sleeper by the sofa: walk near him -> "?" fills; sneak (Shift) -> he stays asleep.
+- [ ] Two talkers in the kitchen glance away on a fixed rhythm (every 5 s / 7 s).
+- [ ] The guard patrols the living room; his cone is blocked by walls and furniture.
+- [ ] Kitchen door opens with E; the bathroom door is locked (3 pins): pick it, or kick it (F)
+      and watch everyone react.
+- [ ] Safe in the bathroom (3 pins, Jewels $2500) behind a static laser: go round its end.
+- [ ] Blinking laser across the front doorway (2 s on / 2 s off); camera in the kitchen.
+- [ ] Fuse box outside, right of the front door: hold E 2 s -> camera, lasers and lamps go off.
+- [ ] Touch a laser -> alarm, 10 s countdown; reach the exit in time = escaped but no SILENT badge.
+
+### h_cottage (easy, par 75 s) - Mum walks fridge <-> sofa (~17 s per trip), Dad sleeps
+- [ ] Route 1 (fast, lit): enter the front door while Mum is at the fridge, grab the TV from
+      its right side or above, pick the **bedroom lock (2 pins)** - Mum cannot see that door.
+- [ ] Route 2 (dark): walk round in the snow to the back doorway; take wine and cash in the
+      kitchen while Mum is at the sofa (her back to you); hide behind the table when she returns.
+- [ ] Bathroom (unlocked door): the necklace, nobody can see it.
+- [ ] Bedroom: **sneak** to the watch next to Dad; the laptop on the desk is far enough to walk.
+- [ ] Out the front door -> results panel. A careful run should get GHOST + SILENT.
+
+### h_townhouse (medium, par 120 s) - guard loop in the west (~33 s), 2 talkers, 1 sleeper, 1 camera
+- [ ] Route 1 (fast, lit): front door -> entry -> hall under the camera (time its sweep) ->
+      **study lock (3 pins)** -> laptop + **safe** (gold coins) -> back out.
+- [ ] Route 2 (dark): round the right side in the snow to the kitchen's back door -> cash ->
+      **fuse box** in the kitchen's top-right corner (camera and lamps die) -> dark hall.
+- [ ] Route 3 (west): pick the bedroom lock (3 pins) in a gap of the guard's loop, OR go
+      through the bathroom (open doorway at the far west) and its door into the bedroom.
+- [ ] Dining room: stand right **below the table** - a blind spot of both talkers - to take the silver.
+- [ ] Living room (TV, camera) is free while the guard is in the hall.
+
+### h_apartment (medium-hard, par 140 s) - penthouse, guard (~77 s loop), 2 cameras, 2 lasers, sleeper
+- [ ] Entry corridor: two **blinking lasers** with offset rhythm - walk through the lower one the
+      moment it goes off and the upper one is off when you get there.
+- [ ] Route 1 (fast, lit): into the hall while the guard is in the living room, cross under
+      cameras A and B in their ~1 s gap (every 10 s), **pick the office lock (3 pins)** while
+      camera B looks west -> laptop + safe.
+- [ ] Route 2 (power cut): pick the **closet lock (3 pins)** between the lasers, cut the power
+      at the fuse box -> cameras and lasers dead, only the guard is left.
+- [ ] Route 3 (dark side): master bedroom door -> sneak past the sleeper -> balcony door ->
+      snowy balcony -> the office's balcony door (no lock, no camera).
+- [ ] Small loot in the bedrooms and bathroom. Exit: front door, down the stairs on the landing.
+
+### h_mansion (boss, par 200 s) - 2 guards, butler + maid, 2 sleepers, 3 cameras, laser grid, vault
+- [ ] Route 1 (front, lit): grand hall under camera 2 -> grand arch in a gap of both guards ->
+      gallery: weave the 3 lasers **right, left, right**, then left along the top -> **vault
+      lock (4 pins)** under camera 1 -> safe (diamonds) + 3 gold items.
+- [ ] Route 2 (servants' door, dark): round the right side in the snow -> utility room ->
+      **fuse box** while guard 2 is away (he waits 3 s next to it each loop and hears the click)
+      -> all cameras and gallery lasers dead -> kitchen behind the talkers, or the spine -> vault.
+- [ ] Kitchen: the maid glances right every 8 s (towards the utility door); wait for her to
+      turn back. Below the table is their blind spot.
+- [ ] Side loot: library, dining hall (guard 1's loop), master suite (lock, 2 pins, sleeper),
+      guest room (sleeper, laptop).
+- [ ] Reached via the map: escaping ends the run with the win screen and can set a best time.
+
+### hideout
+- [ ] E at the planning board opens the panel; 1-3 buy upgrades from the stash; Enter starts a run.
+- [ ] Standing next to the stash safe shows stash, reputation and best time.
+- [ ] Walking out of the front door also starts a run. No eye meter here.
+
+## 5. Known limitations - check these first
+
+None of this has ever been compiled or run in GameMaker. It was checked with a GML syntax/name
+checker, a project-file checker, a room renderer and a path-finding check (every item, safe,
+fuse box and exit is reachable; patrol routes do not cross walls). So please check, in order:
+
+1. **Does it compile?** Look at the Output window for errors on the first Run. The checker still
+   reports 17 known warnings (false alarms in older code); real compile errors are possible.
+2. **The first frame of a 2.5D room**: the camera, lighting and art are built at room start
+   (`o_world25`, `style25_assets()` paints sprites from pixel strings). Look for black screens,
+   missing art, a camera not following the burglar, or a flash of wrong colours.
+3. **Window size / alt-tab**: the night lighting is drawn on a surface. If the window is
+   minimised or resized, check the darkness comes back correctly.
+4. **Pixel crispness**: art should be sharp 4x4 blocks on a 1920x1080 screen. Blurry = check
+   "Interpolate colours between pixels" is off and the window/view sizes.
+5. **Timing**: patrol loops, camera sweeps and laser rhythms are counted in frames at 60 fps.
+   If the routes in section 4 feel off (gaps too short, guards out of sync), tune them (section 7).
+6. **Vision cones**: do walls and furniture really block sight? Is darkness helping as expected?
+   Could a guard see you through a closed door? Can you get BUSTED unfairly at a doorway?
+7. **Depth sorting**: walking behind/in front of furniture, beds and doors; NPCs and the burglar
+   overlapping walls at the top of a room.
+8. **Doors**: patrols open closed doors on their way - check they never get stuck. Open doors
+   should not block anyone. Kicking should shake the screen and wake people.
+9. **Performance** in `h_mansion` (the biggest room, many people and cameras doing line-of-sight
+   checks every frame). Watch for slowdown.
+10. **Room flow**: hideout -> map -> house -> results -> map ... -> mansion -> win screen;
+    BUSTED -> R -> hideout; Esc quits. The timer should stop on results panels and in the hideout.
+11. **Save file**: an old `save.json` from before this branch should still load (new fields get
+    defaults). Best time appears only after winning a run.
+12. **Your friend's rooms** (`tutorial`, `level1`-`level3`) should look and play exactly as before.
+    In them you can't earn GHOST/SILENT, so rank B is the best there - that is on purpose.
+13. **Not done**: no sounds (the project has none), no gamepad support, people never chase or
+    search for you (seen = caught, by design), no minimap.
+
+## 6. How the levels are built (and how to edit one)
+
+The 2.5D rooms were **not drawn by hand** in the room editor: each one is built by a small
+Python script that writes the room's `.yy` file. They now live in the repo, in `tools/`:
+
+```
+tools/
+  gmyy.py          helpers that write GameMaker files (objects, scripts, rooms) + project check
+  reach.py         path check: can every item/safe/fuse box/exit be reached? patrols clear of walls?
+  render_room.py   draws a 2.5D room to a PNG (approximate, no GameMaker needed)
+  burglar.py       the burglar's pixel art, used by render_room.py
+  rooms/           one script per room: test25, h_cottage, h_townhouse, h_apartment,
+                   h_mansion, hideout, screens (map, shop, den, event)
+```
+
+The scripts are plain text with no GameMaker resources, so GameMaker ignores the folder. You need
+Python 3 (plus `numpy` and `Pillow` for `reach.py` / `render_room.py`: `pip install numpy pillow`).
+Run everything **from the project folder** (the one with `test1.yyp`), with GameMaker closed
+(or reload the project afterwards):
+
+```
+python3 tools/rooms/h_cottage.py                 # rebuild one room from its script
+python3 tools/gmyy.py                            # must print "project files OK"
+python3 tools/reach.py h_cottage                 # must print OK
+python3 tools/render_room.py . h_cottage out.png --night   # look at out.png
+```
+
+The top of each room script is its README: a map of the rooms and the intended routes. Inside,
+`r.rect('o_wall25', x1, y1, x2, y2, style=...)` places a wall's **foot** (walls are drawn 96 px
+taller upwards), `r.stand('o_prop25', x, y, kind='sofa')` places furniture by where it stands,
+`o_npc25` lines set people (`kind='sleeper' / 'talker' / 'patrol'`, routes, rhythms), and
+`o_camera25`, `o_laser25`, `o_fusebox25`, `o_door25` (`locked=True, pins=3`), `o_safe`, `o_item`
+set up security and loot. Change a number, re-run the script, re-run `reach.py`.
+
+**Important:** re-running a script **overwrites** that room. If you also edit the same room in the
+room editor, your editor changes are lost the next time the script runs. Pick one way per room
+(it is fine to stop using the script and edit a room only in the IDE from then on).
+`tutorial` and `level1`-`level3` have no scripts - they are your friend's, edit them in the IDE.
+
+## 7. Tuning numbers (where the macros are)
+
+All `#macro` lines sit at the top of their script, each with a comment:
+
+| Script | What you can tune |
+|---|---|
+| `scr_stealth` | `STEALTH_VIEW_RANGE` 300 (how far people see), `STEALTH_VIEW_HALF` 35 (cone half-angle), `STEALTH_STEP_EVERY` 20, `STEALTH_STEP_RADIUS` 120, `STEALTH_STEP_LOUD` 0.25 (footsteps), `STEALTH_DRAIN` 0.003 (eye meter drain) |
+| `scr_security` | `ALARM_TIME` 10 s, `CAMERA_VIEW_HALF` 28, `FUSE_HOLD_TIME` 2 s, `FUSE_NOISE_RADIUS` 200, `LASER_WARN_TIME` 0.3 s |
+| `scr_doors` | `DOOR_CREAK_RADIUS` 60, `DOOR_KICK_RADIUS` 400, `DOOR_KICK_LOUD` 1, `LOCK_MISS_RADIUS` 80, `LOCK_MISS_LOUD` 0.35 |
+| `scr_score` | `SCORE_SEEN_MIN` 0.02 (how much being seen counts), results panel timings; `house_par()` = par time per house |
+| `scr_hideout` | `LOCK_ZONE_MAX` 0.33 (widest lockpick green zone with upgrades) |
+| `scr_style25` | `S25` 2 (pixel size), `S25_WALL_H` 48 (wall height in art pixels), `S25_VIEW_W/H` 960x540 (camera), `S25_NIGHT` (night colour) |
+| `scr_run` | `run_start()` (lockpicks: 3 + upgrades, fence cut 80%), `map_build()` (which houses appear where) |
+
+Per-object settings (a guard's route and waits, a camera's angles and sweep time, a laser's
+on/off times, a door's pins, a safe's value) are instance variables in the room - change them in
+the room script (or in the room editor's Variables / Creation Code if you edit a room by hand).
+Player speed is `move_speed` in `o_player`'s Create event; the 2.5D values are set in
+`style25_player_setup()` in `scr_style25`.
+
+Have fun, and good luck staying unseen!

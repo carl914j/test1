@@ -40,4 +40,14 @@ if (keyboard_check_pressed(ord("R"))) {
 
 // Esc quits - except in the hideout while the planning panel is open: there Esc closes the
 // panel (o_hideout End Step, which runs after this).
-if (keyboard_check_pressed(vk_escape) && !hideout_menu_is_open()) game_end();
+// Quitting in the middle of a run counts as giving up (like R): a quarter of the cash and the
+// reputation earned so far are kept. run_end does nothing if the run is already over.
+if (keyboard_check_pressed(vk_escape) && !hideout_menu_is_open()) {
+    if (variable_global_exists("run") && room != hideout) {
+        // Quitting on the boss house's results panel still counts as a won run.
+        var _won = variable_global_exists("results") && is_struct(global.results)
+            && variable_global_exists("map") && global.map[global.run.node].kind == "boss";
+        run_end(_won);
+    }
+    game_end();
+}
