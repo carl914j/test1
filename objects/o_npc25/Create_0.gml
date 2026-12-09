@@ -76,6 +76,23 @@ if (kind == "patrol") {
     }
 }
 
+// Searching (see "searching" in scr_stealth): walking to a noise or to where they last saw
+// the burglar, looking around, and walking back. home_x, home_y: where they stand (feet centre).
+search = "";             // "", "turn", "go", "look", "check" or "back"
+search_t = 0;            // frames into the current part of the search
+search_x = box_cx();     // the spot they are going to look at
+search_y = box_cy();
+search_dir = base_dir;   // which way they look around at the spot
+search_wardrobe = noone; // the wardrobe they saw the burglar climb into (they open it), or noone
+search_ignore = [];      // furniture they stood in when the search started (a bed): never blocks them
+trail = [];              // breadcrumbs { x, y } of the way there, walked backwards to get home
+stuck_t = 0;             // frames they have been blocked in a row
+go_t = 0;                // frames walking to the spot so far
+home_x = box_cx();
+home_y = box_cy();
+q_pop = 0;               // 1 when a search starts, back to 0 quickly: the "?" bounces in
+alert_sfx_t = 0;         // frames until the "!" sting may play again (no sting spam at a cone's edge)
+
 // Sleepers on a bed (an o_prop25 "bed single" / "bed double" under their feet) are drawn
 // just in front of it. The bed is looked up on the first End Step, once every prop exists.
 on_bed = noone;       // the bed they lie on, or noone

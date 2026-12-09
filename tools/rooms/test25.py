@@ -55,6 +55,9 @@ r.add('o_prop25', 434, 558, kind='coffee table')
 r.add('o_prop25', 314, 596, kind='sofa side')
 r.add('o_prop25', 556, 572, kind='armchair side', flip=True)
 r.add('o_prop25', 434, 728, kind='tv desk')
+# A wardrobe against the top wall between the floor lamp and the nightstand (0.5: hide in it
+# with E). The guard walks past it: hide when he comes, but not while he can see you.
+r.add('o_prop25', 736, 268, kind='wardrobe')
 
 # --- Kitchen
 r.add('o_prop25', 984, 280, kind='counter')

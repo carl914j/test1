@@ -7,7 +7,7 @@
 ///     against a camera than against a person, and sneaking does not help at all.
 ///   - A laser (o_laser25) is a red beam between two small posts on the floor. Some blink on and
 ///     off. Touching a beam that is on sets off the ALARM.
-///   - ALARM: everyone in the house wakes up and looks at the burglar, and the police arrive in
+///   - ALARM: everyone in the house wakes up and hunts the burglar, and the police arrive in
 ///     ALARM_TIME seconds. Reach the exit before that and you still get away (but the house
 ///     counts as "alarm raised": global.run_alarm). Kicking a door in while a camera watches
 ///     also sets the alarm off.
@@ -51,8 +51,8 @@ function security_alarm_start() {
         _py = box_cy();
     }
 
-    // Every person in the house hears it at full volume and looks at the burglar:
-    // sleepers get up, the others stop and turn round (their "?" is full).
+    // Every person in the house hears it at full volume and goes to look where the burglar is:
+    // sleepers get up, the others turn round and search there (their "?" is full).
     with (o_npc25) stealth_npc_hear(_px, _py, 1);
 
     // A big sound ring and a jolt of the screen, so the player feels it.
@@ -72,10 +72,13 @@ function security_alarm_step() {
     }
 }
 
-/// Run every step while the alarm rings: every person in the house keeps facing the burglar.
-/// Sleepers who are up stay up with their eyes open (quiet_t stays 0), sleepers still lying
-/// down get up, and talkers and patrols stand still and stare (alert_t never runs out).
-/// Uses o_npc25's kind, state, look_x, look_y, heard, heard_x, heard_y, quiet_t, alert_t.
+/// Run every step while the alarm rings: everyone in the house hunts the burglar.
+/// Sleepers still lying down get up; sleepers who are up stay up with their eyes open
+/// (quiet_t stays 0). Everyone who is up and not already on their way to look (searching
+/// "", or walking back) starts a new search towards where the burglar is NOW
+/// (stealth_search_start in scr_stealth), so after looking around they head for you again.
+/// While the burglar hides in a wardrobe nobody is re-sent towards them (they lost track).
+/// Uses o_npc25's kind, state, heard, heard_x, heard_y, quiet_t, search.
 function security_alarm_keep_watching() {
     if (!instance_exists(o_player)) return;
     var _px = 0;
@@ -84,10 +87,8 @@ function security_alarm_keep_watching() {
         _px = box_cx();
         _py = box_cy();
     }
-    var _fps = game_get_speed(gamespeed_fps);
+    var _hidden = stealth_player_hidden();
     with (o_npc25) {
-        look_x = _px;
-        look_y = _py;
         if (kind == "sleeper") {
             if (state == "awake") {
                 quiet_t = 0;
@@ -96,9 +97,10 @@ function security_alarm_keep_watching() {
                 heard_x = _px;
                 heard_y = _py;
             }
-        } else {
-            alert_t = max(alert_t, 2 * _fps);
         }
+        // Not while the burglar hides in a wardrobe: then nobody knows where they are, and the
+        // ongoing searches simply end (walk back) - so climbing out later is not an instant bust.
+        if (stealth_npc_awake() && !_hidden && (search == "" || search == "back")) stealth_search_start(_px, _py);
     }
 }
 
@@ -183,6 +185,7 @@ function camera_sweep_angle() {
 /// Same rules as people (stealth_line_blocked), but with the camera's own range and cone.
 function camera_sees_player() {
     if (!instance_exists(o_player)) return -1;
+    if (stealth_player_hidden()) return -1;   // hiding in a wardrobe (scr_stealth)
     var _px = eye_x;
     var _py = eye_y;
     with (o_player) {
@@ -365,7 +368,7 @@ function laser_beam_segments(_x1, _y1, _x2, _y2, _lift) {
     // ("with" runs the code as each person, so box_cx()/box_y2() are theirs;
     //  the local variables above can still be used inside it.)
     with (o_player) {
-        _pieces = laser_hide_behind(_pieces, box_cx(), box_y2(), 16, _flat, _x1, _y1, _lift);
+        if (!hidden) _pieces = laser_hide_behind(_pieces, box_cx(), box_y2(), 16, _flat, _x1, _y1, _lift);
     }
     with (o_npc25) {
         var _half = 16;                                   // standing: 32 px wide
@@ -507,6 +510,7 @@ function fusebox_cut() {
         ambient = merge_color(c_white, S25_NIGHT, night ? clamp(darkness, 0, 1) : 0);
     }
     stealth_noise(box_cx(), box_y2() + 8, FUSE_NOISE_RADIUS, 1, false, noone, true);   // awake people only
+    sfx(snd_fuse_cut, box_cx(), box_y2());
 }
 
 /// Where the fuse box's panel is drawn: its top-left corner and size, in room pixels.

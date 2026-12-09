@@ -10,6 +10,12 @@ sneaking = style25_active() && keyboard_check(vk_shift);
 
 if (instance_exists(o_lockpick)) exit;   // stand still while picking a lock
 
+// Hiding in a wardrobe (2.5D houses, see scr_stealth): nothing happens until E climbs out.
+if (hidden) {
+    if (keyboard_check_pressed(ord("E"))) player_unhide();
+    exit;
+}
+
 // --- Input: WASD or arrow keys
 var _dx = (keyboard_check(vk_right) || keyboard_check(ord("D"))) - (keyboard_check(vk_left) || keyboard_check(ord("A")));
 var _dy = (keyboard_check(vk_down) || keyboard_check(ord("S"))) - (keyboard_check(vk_up) || keyboard_check(ord("W")));
@@ -73,8 +79,16 @@ target = _target;
 if (style25_active()) {
     // 2.5D rooms: E opens a door or picks a lock, F kicks a locked door in (see scr_doors).
     use_target = noone;
+    hide_target = noone;
     if (target == noone) use_target = player_find_use();
+    // A wardrobe to hide in, when there is nothing else to use (scr_stealth).
+    if (target == noone && use_target == noone) hide_target = player_find_hide();
     player_use_step();
+    if (hide_target != noone && keyboard_check_pressed(ord("E"))) {
+        player_hide(hide_target);
+        exit;
+    }
+    player_coin_step();   // C throws a coin (scr_stealth)
 } else if (target == noone && keyboard_check_pressed(ord("E"))) {
     // Other rooms: E next to a locked box starts the lockpick game.
     var _lock = collision_circle(_px, _py, pickup_range, o_safe, false, true);
@@ -96,6 +110,7 @@ if (target != noone && (keyboard_check_pressed(ord("E")) || keyboard_check_press
     // "+$650" floating up from where the item was
     var _popup = instance_create_depth(_target_x, _target_y - 14, -30, o_popup);
     _popup.text = "+" + money_string(target.item_value);
+    sfx(snd_pickup);   // scr_audio
 
     instance_destroy(target);
     target = noone;

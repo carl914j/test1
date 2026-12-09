@@ -1,4 +1,4 @@
-/// HUD: the eye meter (top middle), lockpicks left (next to it), "SNEAKING" while Shift is held,
+/// HUD: the eye meter (top middle), lockpicks and coins left (next to it), "SNEAKING" while Shift is held,
 /// and while the alarm rings a red flashing screen edge and "ALARM  9.4" (see scr_security).
 /// Hidden once the end screen is up. Everything here is in HUD pixels (1920 x 1080).
 if (stealth_paused()) exit;
@@ -56,6 +56,24 @@ draw_box(_lx + 56, 46, _lx + 60, 54, _icon_col, _a);         // hook at the tip
 draw_set_halign(fa_left);
 draw_set_valign(fa_middle);
 ui_text(_lx + 70, 57, string(_picks), 30, _icon_col, _a);
+
+// --- Coins left (C throws one, see scr_stealth): a small panel right of the lockpicks.
+//     Not in the hideout (no house there, so no coins).
+if (house_active()) {
+    var _kx = _lx + 130;
+    var _coins = coins_left();
+    var _coin_col = (_coins > 0) ? HUD_GOLD : STEALTH_RED;
+    draw_panel(_kx, 24, _kx + 118, 88, 18, HUD_DARK, 0.82 * _a);
+    draw_set_colour(make_color_rgb(28, 18, 21));   // INK outline (ART_DIRECTION.md)
+    draw_set_alpha(_a);
+    draw_circle(_kx + 38, 56, 15, false);    // the coin's rim
+    draw_set_colour(_coin_col);
+    draw_circle(_kx + 38, 56, 12, false);    // its face
+    draw_set_colour(c_white);
+    draw_set_alpha(1);
+    draw_box(_kx + 33, 48, _kx + 37, 52, c_white, 0.7 * _a);   // shine
+    ui_text(_kx + 66, 57, string(_coins), 30, (_coins > 0) ? c_white : STEALTH_RED, _a);
+}
 draw_set_valign(fa_top);
 
 // --- "ALARM  9.4" under the meter while the alarm rings

@@ -4,7 +4,7 @@
 // and the prompt in Draw End.
 if (style25_active()) {
     style25_dust_draw();     // footstep dust under the feet
-    style25_draw_player();
+    if (!hidden) style25_draw_player();   // hiding in a wardrobe: only the eyes show (Draw End)
     exit;
 }
 

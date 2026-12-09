@@ -13,6 +13,9 @@ if (score_timer_running()) global.time_frames += 1;
 // The results panel after a house: its animation, and E / Space / Enter to go on.
 results_step();
 
+// Which music plays: the night music, the alarm siren, or nothing (scr_audio).
+audio_step();
+
 // The loot counter rolls up to the new total and "pops" when something is stolen.
 if (global.loot_value != last_loot) {
     last_loot = global.loot_value;

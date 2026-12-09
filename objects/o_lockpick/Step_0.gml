@@ -15,6 +15,7 @@ if (keyboard_check_pressed(ord("E")) || keyboard_check_pressed(vk_space)) {
     if (needle >= zone_x && needle <= zone_x + zone_w) {
         pin += 1;
         spd *= 1.2;
+        sfx(snd_pin_click);   // scr_audio
         zone_x = random_range(0.05, 0.95 - zone_w);
         if (pin >= lock.pins) {
             // Open: a door swings open; a safe's loot appears where it was, ready to steal with E.
@@ -25,6 +26,7 @@ if (keyboard_check_pressed(ord("E")) || keyboard_check_pressed(vk_space)) {
     } else {
         global.run.picks -= 1;   // the pick breaks
         flash = 1;
+        sfx(snd_pin_fail);
         lock_noise(lock, LOCK_MISS_RADIUS, LOCK_MISS_LOUD);   // snap! (2.5D rooms only)
         if (global.run.picks <= 0) { instance_destroy(); exit; }
     }

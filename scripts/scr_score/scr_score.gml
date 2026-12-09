@@ -190,6 +190,7 @@ function house_start() {
         loot_taken: 0,
         loot_total: _total,
         par: house_par(room),
+        coins: COIN_START,   // coins to throw in this house (C, see scr_stealth)
     };
 }
 

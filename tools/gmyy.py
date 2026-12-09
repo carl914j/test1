@@ -9,6 +9,7 @@ Use these instead of hand-writing JSON, so new assets match the IDE's format exa
                props=[('kind', 'string', 'sleeper'), ('route', 'string', '')], parent=None, sprite='spr_block')
     add_event(P, 'o_player', 'Step_2')            # registers the event in the .yy (write the .gml yourself)
     new_script(P, 'scr_stealth')                  # creates the .yy and an empty .gml if missing
+    new_sound(P, 'snd_step', 'path/to/snd_step.wav')   # copies the .wav into sounds/snd_step/ and registers it
     Room(P, 'h25_cottage', 1600, 1152)            # see the Room class below
     check_project(P)                              # every .yy referenced by test1.yyp exists, events have .gml files...
 
@@ -47,7 +48,7 @@ def _prop_line(name, vt, val):
 
 
 def add_resource(P, name, folder):
-    """Registers an asset in test1.yyp (folder: objects, scripts, rooms, sprites)."""
+    """Registers an asset in test1.yyp (folder: objects, scripts, rooms, sprites, sounds)."""
     yyp = f'{P}/test1.yyp'
     s = open(yyp).read()
     line = '    {"id":{"name":"%s","path":"%s/%s/%s.yy",},},\n' % (name, folder, name, name)
@@ -138,6 +139,88 @@ def new_script(P, name):
     if not os.path.exists(f'{d}/{name}.gml'):
         open(f'{d}/{name}.gml', 'w').write('')
     add_resource(P, name, 'scripts')
+
+
+def add_folder(P, name, path):
+    """Adds an asset browser folder to test1.yyp (e.g. 'Sounds', 'folders/Sounds.yy') if it is missing."""
+    yyp = f'{P}/test1.yyp'
+    s = open(yyp).read()
+    if f'"folderPath":"{path}"' in s:
+        return
+    line = ('    {"$GMFolder":"","%%Name":"%s","folderPath":"%s","name":"%s","resourceType":"GMFolder",'
+            '"resourceVersion":"2.0",},\n') % (name, path, name)
+    a = s.index('  "Folders":[\n')
+    b = s.index('  ],', a)
+    s = s[:b] + line + s[b:]
+    open(yyp, 'w').write(s)
+
+
+def _wav_info(path):
+    """(sample rate, channels, bits per sample, seconds) of a .wav file."""
+    import wave
+    with wave.open(path, 'rb') as w:
+        return w.getframerate(), w.getnchannels(), w.getsampwidth() * 8, w.getnframes() / float(w.getframerate())
+
+
+def new_sound(P, name, wav, compression=0, volume=1.0, preload=False):
+    """Creates sounds/<name>/<name>.yy + <name>.wav (copied from `wav`) and registers it in test1.yyp,
+    in the 'Sounds' folder. Format: a GameMaker 2024.14 GMSound "v2" resource.
+    compression: 0 uncompressed (short effects), 1 compressed (Ogg, decompressed while playing),
+    2 uncompressed on load, 3 compressed + streamed (long music). Overwrites an existing sound."""
+    import shutil
+    d = f'{P}/sounds/{name}'
+    os.makedirs(d, exist_ok=True)
+    dst = f'{d}/{name}.wav'
+    if os.path.abspath(wav) != os.path.abspath(dst):
+        shutil.copyfile(wav, dst)
+    rate, chans, bits, secs = _wav_info(dst)
+    s = ('{\n  "$GMSound":"v2",\n  "%%Name":"%s",\n  "audioGroupId":{\n    "name":"audiogroup_default",\n'
+         '    "path":"audiogroups/audiogroup_default",\n  },\n  "bitDepth":%d,\n  "channelFormat":%d,\n'
+         '  "compression":%d,\n  "compressionQuality":4,\n  "conversionMode":0,\n  "duration":%s,\n'
+         '  "exportDir":"",\n  "name":"%s",\n  "parent":{\n    "name":"Sounds",\n    "path":"folders/Sounds.yy",\n'
+         '  },\n  "preload":%s,\n  "resourceType":"GMSound",\n  "resourceVersion":"2.0",\n  "sampleRate":%d,\n'
+         '  "soundFile":"%s.wav",\n  "volume":%s,\n}') % (
+        name, 1 if bits == 16 else 0, 0 if chans == 1 else 1, compression, repr(round(secs, 6)), name,
+        'true' if preload else 'false', rate, name, repr(float(volume)))
+    open(f'{d}/{name}.yy', 'w').write(s)
+    add_folder(P, 'Sounds', 'folders/Sounds.yy')
+    add_resource(P, name, 'sounds')
+
+
+def _check_sound(P, path, y):
+    """Problems with one GMSound .yy (see new_sound)."""
+    probs = []
+    d = os.path.dirname(path)
+    need = ('audioGroupId', 'bitDepth', 'channelFormat', 'compression', 'duration', 'name', 'parent',
+            'preload', 'resourceType', 'resourceVersion', 'sampleRate', 'soundFile', 'volume')
+    for k in need:
+        if k not in y:
+            probs.append(f"sound {y.get('name')}: missing field {k}")
+    if y.get('resourceType') != 'GMSound':
+        probs.append(f"sound {y.get('name')}: resourceType should be GMSound")
+    if os.path.basename(d) != y.get('name'):
+        probs.append(f"sound {y.get('name')}: folder name does not match")
+    f = f"{d}/{y.get('soundFile', '')}"
+    if not y.get('soundFile') or not os.path.exists(f):
+        probs.append(f"sound {y.get('name')}: sound file {f} is missing")
+        return probs
+    if f.endswith('.wav'):
+        try:
+            rate, chans, bits, secs = _wav_info(f)
+        except Exception as e:
+            return probs + [f"sound {y.get('name')}: unreadable wav: {e}"]
+        if rate != y.get('sampleRate'):
+            probs.append(f"sound {y.get('name')}: sampleRate {y.get('sampleRate')} but the wav is {rate} Hz")
+        if (bits == 16) != (y.get('bitDepth') == 1):
+            probs.append(f"sound {y.get('name')}: bitDepth does not match the wav ({bits} bit)")
+        if (chans == 1) != (y.get('channelFormat') == 0):
+            probs.append(f"sound {y.get('name')}: channelFormat does not match the wav ({chans} channels)")
+        if abs(secs - float(y.get('duration', 0))) > 0.01:
+            probs.append(f"sound {y.get('name')}: duration {y.get('duration')} but the wav lasts {secs:.3f} s")
+    ag = y.get('audioGroupId') or {}
+    if ag.get('name') != 'audiogroup_default':
+        probs.append(f"sound {y.get('name')}: audio group {ag.get('name')} (only audiogroup_default exists)")
+    return probs
 
 
 def _owner_of_prop(P, obj, prop):
@@ -265,6 +348,11 @@ def check_project(P):
             for k in ('parentObjectId', 'spriteId'):
                 if y.get(k) and y[k]['name'] not in names and not os.path.exists(f"{P}/{y[k]['path']}"):
                     probs.append(f"{y['name']}: {k} {y[k]['name']} does not exist")
+        if path.startswith(f'{P}/sounds/'):
+            probs += _check_sound(P, path, y)
+            par = (y.get('parent') or {}).get('path', '')
+            if par.startswith('folders/') and not any(f['folderPath'] == par for f in yyp.get('Folders', [])):
+                probs.append(f"sound {y.get('name')}: parent folder {par} is not in test1.yyp's Folders")
         if path.startswith(f'{P}/rooms/'):
             for L in y['layers']:
                 for i in L.get('instances', []):
@@ -286,7 +374,9 @@ def check_project(P):
     for rn in yyp['RoomOrderNodes']:
         if rn['roomId']['name'] not in names:
             probs.append(f"room order lists {rn['roomId']['name']} which is not a resource")
-    for d in ('objects', 'scripts', 'rooms'):
+    for d in ('objects', 'scripts', 'rooms', 'sounds'):
+        if not os.path.isdir(f'{P}/{d}'):
+            continue
         for n in os.listdir(f'{P}/{d}'):
             if n not in names and os.path.isdir(f'{P}/{d}/{n}'):
                 probs.append(f'{d}/{n} exists on disk but is not in test1.yyp')
