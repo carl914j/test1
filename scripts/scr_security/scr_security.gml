@@ -223,17 +223,16 @@ function security_camera_sees_player() {
 }
 
 /// Run by o_stealth25 in its Draw event (after the night lighting): the cones of the cameras
-/// that still have power. Cool blue while sweeping, red while they see the burglar.
+/// that still have power, drawn additively like a beam of light (stealth_cone_draw).
+/// Cool blue while sweeping, red while they see the burglar (ART_DIRECTION.md 3.6).
 function security_draw_cones() {
     with (o_camera25) {
         if (!disabled) {
-            var _col = CAMERA_BLUE;
-            var _alpha = 0.18;
             if (seeing) {
-                _col = STEALTH_RED;
-                _alpha = 0.34;
+                stealth_cone_draw(eye_x, eye_y, view_dir, STEALTH_RED, 0.20, 0.04, 0.55, range, CAMERA_VIEW_HALF);
+            } else {
+                stealth_cone_draw(eye_x, eye_y, view_dir, CAMERA_BLUE, 0.08, 0.02, 0.30, range, CAMERA_VIEW_HALF);
             }
-            stealth_cone_draw(eye_x, eye_y, view_dir, _col, _alpha, range, CAMERA_VIEW_HALF);
         }
     }
 }
@@ -444,19 +443,22 @@ function laser_draw_beam() {
     if (disabled) return;
 
     if (beam_on) {
+        // ART_DIRECTION.md 3.6: an additive halo 6 room px wide (alpha about 0.25, gently
+        // pulsing) and a solid 2 room px core at alpha 0.9. The red glow on the floor under the
+        // beam is part of the light map (style25_laser_light in scr_night25).
         var _pulse = 0.5 + 0.5 * sin(current_time / 140);
         gpu_set_blendmode(bm_add);
         draw_set_colour(LASER_RED);
-        draw_set_alpha(0.25 + 0.1 * _pulse);
-        laser_draw_pieces(_pieces, _flat, _x1, _y1, 6);    // soft glow round the beam
-        draw_set_alpha(0.85 + 0.15 * _pulse);
-        laser_draw_pieces(_pieces, _flat, _x1, _y1, 2);    // the beam itself
-        draw_set_colour(c_white);
-        draw_set_alpha(1);
+        draw_set_alpha(0.2 + 0.1 * _pulse);
+        laser_draw_pieces(_pieces, _flat, _x1, _y1, 6);    // soft halo round the beam
         // Glowing tips
         if (_show1) draw_sprite_ext(spr_glow, 0, _x1, _y1, 16 / 96, 16 / 96, 0, LASER_RED, 0.7);
         if (_show2) draw_sprite_ext(spr_glow, 0, _x2, _y2, 16 / 96, 16 / 96, 0, LASER_RED, 0.7);
         gpu_set_blendmode(bm_normal);
+        draw_set_alpha(0.9);
+        laser_draw_pieces(_pieces, _flat, _x1, _y1, 2);    // the beam itself
+        draw_set_colour(c_white);
+        draw_set_alpha(1);
         return;
     }
 
@@ -486,7 +488,9 @@ function laser_draw_beam() {
 /// Every camera and laser stops, every electric lamp goes out and the house gets a bit darker.
 /// Fires keep burning: lights with mains = false (a fireplace's fire, see style25_prop_create).
 /// People who are awake nearby hear the click; sleepers sleep through it.
-function fusebox_cut() {
+/// _quiet: true when the power was already off before the burglar came (the "Power cut" twist,
+/// house_mod_start in scr_map): then there is no click to hear and no sound plays.
+function fusebox_cut(_quiet = false) {
     if (cut) return;
     cut = true;
     progress = 0;
@@ -509,6 +513,7 @@ function fusebox_cut() {
         darkness = min(1, darkness + 0.1);
         style25_ambients();   // amb_in / amb_out follow the new darkness (scr_night25)
     }
+    if (_quiet) return;
     stealth_noise(box_cx(), box_y2() + 8, FUSE_NOISE_RADIUS, 1, false, noone, true);   // awake people only
     sfx(snd_fuse_cut, box_cx(), box_y2());
 }

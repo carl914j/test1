@@ -722,7 +722,7 @@ function style25_paint_decor() {
 ///      (from the top of the wall down to its foot), amb_out over the outside walls;
 ///   2. every o_light25 adds its pool of light (style25_falloff, made into global.s25_light);
 ///   3. lit outside windows throw warm light on the snow below them, inner windows a little
-///      moonlight on the floor, street lamps a wedge of light.
+///      moonlight on the floor, street lamps a wedge of light, laser beams a red line.
 /// Uses (o_world25): amb_in, amb_out.
 function style25_light_map(_vx, _vy) {
     var _in = amb_in;
@@ -753,7 +753,20 @@ function style25_light_map(_vx, _vy) {
     }
     with (o_prop25) style25_prop_wedge(_vx, _vy);
     with (o_decor25) style25_prop_wedge(_vx, _vy);
+    with (o_laser25) style25_laser_light(_vx, _vy);
     gpu_set_blendmode(bm_normal);
+}
+
+/// Run by o_laser25 (from style25_light_map, additive blending): while the beam is on, the
+/// floor under it glows red - a line 16 room px wide, (255,40,40) at alpha 0.25
+/// (ART_DIRECTION.md 3.6). Mirrored in style25_light_at. Uses: beam_on, beam_x1 .. beam_y2.
+function style25_laser_light(_vx, _vy) {
+    if (!beam_on) return;
+    draw_set_colour(make_color_rgb(255, 40, 40));
+    draw_set_alpha(0.25);
+    draw_line_width(beam_x1 - _vx, beam_y1 - _vy, beam_x2 - _vx, beam_y2 - _vy, 16);
+    draw_set_alpha(1);
+    draw_set_colour(c_white);
 }
 
 /// Run by o_wall25 (from style25_light_map, additive blending): the light its windows throw.

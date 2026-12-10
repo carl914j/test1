@@ -379,9 +379,7 @@ function house_mod_start() {
         with (o_safe) item_value = round(item_value * 1.5);
     }
     if (global.house_mod == "power") {
-        with (o_fusebox25) fusebox_cut();   // scr_security
-        with (o_npc25) heard = 0;           // nobody heard that click: it was cut before you came
-        with (o_stealth25) rings = [];
+        with (o_fusebox25) fusebox_cut(true);   // scr_security; quiet: it was cut before you came
     }
 }
 

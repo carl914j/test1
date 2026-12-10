@@ -1,32 +1,39 @@
 /// Vision cones (people and security cameras) and sound rings on the floor. Drawn after the
-/// night lighting (o_world25, depth -14000), so they are never darkened: yellow while someone
-/// looks around, orange to red while they can see the burglar (cameras: blue, then red).
+/// night lighting (o_world25, depth -14000), so they are never darkened. The cones are drawn
+/// additively like beams of light (stealth_cone_draw): warm yellow while someone looks around,
+/// orange to red while they can see the burglar (cameras: blue, then red). ART_DIRECTION.md 3.6.
+/// Uses: rings, ring_life, coins, global.detect.
 var _detect = 0;
 if (variable_global_exists("detect")) _detect = global.detect;
 
 with (o_npc25) {
     if (stealth_npc_eyes_open()) {
-        var _col = STEALTH_YELLOW;
-        var _alpha = 0.2;
         if (seeing) {
-            _col = merge_colour(STEALTH_ORANGE, STEALTH_RED, _detect);
-            _alpha = 0.34;
+            stealth_cone_draw(box_cx(), box_cy(), view_dir, merge_colour(STEALTH_ORANGE, STEALTH_RED, _detect),
+                0.20, 0.04, 0.55, STEALTH_VIEW_RANGE, stealth_npc_view_half());
+        } else {
+            stealth_cone_draw(box_cx(), box_cy(), view_dir, STEALTH_CONE,
+                0.10, 0.02, 0.30, STEALTH_VIEW_RANGE, stealth_npc_view_half());
         }
-        stealth_cone_draw(box_cx(), box_cy(), view_dir, _col, _alpha, STEALTH_VIEW_RANGE, stealth_npc_view_half());
     }
 }
 
 // Security cameras' cones (blue, red while they see the burglar; see scr_security)
 security_draw_cones();
 
-// Sound rings: grow outwards to how far the sound was heard, and fade
+// Sound rings: grow outwards to how far the sound was heard, and fade. Each ring is 2 room
+// pixels thick (two circles, r and r - 1), its radius snapped to whole art pixels.
+draw_set_circle_precision(32);
+draw_set_colour(STEALTH_RING);
 for (var _i = 0; _i < array_length(rings); _i++) {
     var _ring = rings[_i];
     var _t = _ring.t / ring_life;
-    draw_set_colour(c_white);
-    draw_set_alpha(0.3 * (1 - _t));
-    draw_circle(_ring.x, _ring.y, _ring.radius * (0.3 + 0.7 * _t), true);
+    var _r = round(_ring.radius * (0.3 + 0.7 * _t) / S25) * S25;
+    draw_set_alpha(0.45 * (1 - _t));
+    draw_circle(_ring.x, _ring.y, _r, true);
+    draw_circle(_ring.x, _ring.y, _r - 1, true);
 }
+draw_set_circle_precision(24);
 draw_set_alpha(1);
 draw_set_colour(c_white);
 

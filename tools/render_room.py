@@ -6,6 +6,8 @@
 # Approximate: it reimplements floors, walls, props/decor (catalog parsed from scr_style25.gml),
 # lights, items and the player. Any OTHER object is drawn as a labelled box of its instance rect,
 # so new objects still show where they are. Cameras (with their sweep), lasers and the fuse box are drawn.
+# 0.5 QA: awake people get their additive vision cone (from where they stand, a patrol from its first route point),
+# cameras the cone at one end of the sweep, and lasers a red floor glow in the light map.
 import sys, os, re, json, glob, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image, ImageDraw, ImageFilter
@@ -343,6 +345,21 @@ def draw_cone(x, y, ang, rng, half, rgba):
         a = ang - half + 2 * half * k / 16; L = ray_len(x, y, a, rng)
         pts.append((x + math.cos(math.radians(a)) * L, y - math.sin(math.radians(a)) * L))
     overlay_poly(pts, rgba)
+def add_cone(x, y, ang, rng, half, col, a0, a1, edge):
+    """An additive vision cone like stealth_cone_draw (0.5 QA): alpha a0 at the eye to a1 at the
+    far end, edge lines 2 px wide at alpha edge. Draws onto img right away (call it in `late`)."""
+    global img, dr
+    pts = [(x, y)]
+    for k in range(17):
+        a = ang - half + 2 * half * k / 16; L = ray_len(x, y, a, rng)
+        pts.append((x + math.cos(math.radians(a)) * L, y - math.sin(math.radians(a)) * L))
+    m = Image.new('L', img.size, 0); ImageDraw.Draw(m).polygon(pts, fill=255)
+    e_ = Image.new('L', img.size, 0); ImageDraw.Draw(e_).line([pts[1], pts[0], pts[-1]], fill=255, width=2)
+    H_, W_ = img.size[1], img.size[0]; yy_, xx_ = np.mgrid[0:H_, 0:W_]
+    d = np.clip(np.hypot(xx_ - x, yy_ - y) / rng, 0, 1)
+    al = (np.asarray(m) / 255.0) * (a0 + (a1 - a0) * d) + (np.asarray(e_) / 255.0) * edge
+    arr = np.asarray(img).astype(np.float32); arr[..., :3] += al[..., None] * np.array(col, dtype=np.float32)
+    img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), 'RGBA'); dr = ImageDraw.Draw(img)
 def draw_camera(x1, y1, x2, y2, pr):
     e = S; ox = snap((x1 + x2) / 2); oy = snap(y2 - 40 * S); a = float(pr.get('angle_a', 200))
     box(dr, ox - 2 * e, oy - 4 * e, ox + 2 * e, oy - 3 * e, (86, 90, 102, 255)); box(dr, ox - e, oy - 3 * e, ox + e, oy, (28, 28, 34, 255))
@@ -353,8 +370,8 @@ def draw_camera(x1, y1, x2, y2, pr):
 def camera_late(x1, y1, x2, y2, pr):
     ex, ey = (x1 + x2) / 2, y2 + 2; a = float(pr.get('angle_a', 200)); b = float(pr.get('angle_b', 340)); rng = float(pr.get('range', 320))
     # the whole sweep, very faint, then the cone at both ends of the sweep
-    lo, hi = min(a, b), max(a, b); draw_cone(ex, ey, (lo + hi) / 2, rng, (hi - lo) / 2 + 28, (90, 200, 255, 28))
-    draw_cone(ex, ey, a, rng, 28, (90, 200, 255, 50)); draw_cone(ex, ey, b, rng, 28, (90, 200, 255, 50))
+    lo, hi = min(a, b), max(a, b); draw_cone(ex, ey, (lo + hi) / 2, rng, (hi - lo) / 2 + 28, (90, 200, 255, 14))
+    add_cone(ex, ey, a, rng, 28, (90, 200, 255), 0.08, 0.02, 0.30)   # security_draw_cones (additive, 0.5)
     ox = snap((x1 + x2) / 2); oy = snap(y2 - 40 * S); box(dr, ox + 3 * S, oy + S, ox + 4 * S, oy + 2 * S, (255, 40, 40, 255))
 def laser_ends(x1, y1, x2, y2):
     if x2 - x1 >= y2 - y1: return (x1, (y1 + y2) / 2, x2, (y1 + y2) / 2)
@@ -456,6 +473,16 @@ for i in insts:
             box(dr, ox + 12 * S, oy + 7 * S, ox + 24 * S, oy + 23 * S, (35, 26, 33, 255)); box(dr, ox + 13 * S, oy + 8 * S, ox + 23 * S, oy + 22 * S, (96, 128, 90, 255))
             dr.text((fx - 6, fy - 64), 'zz', fill=(255, 255, 255, 255))
         draws.append((d, sleeper))
+    elif o == 'o_npc25':
+        # Awake people: their vision cone (stealth_cone_draw, additive since 0.5 QA) from the feet
+        # centre (a patrol: its first route point, facing the second); the person is a labelled box.
+        k_ = pr.get('kind', 'sleeper').strip().lower(); fx, fy = (x1 + x2) / 2, y2 - 6
+        ang = {'up': 90, 'left': 180, 'right': 0}.get(pr.get('facing', 'down').strip().lower(), 270)
+        pts_ = [q.split(',') for q in pr.get('route', '').split(';') if q.count(',') >= 1]
+        if k_ == 'patrol' and len(pts_) >= 2:
+            fx, fy = float(pts_[0][0]), float(pts_[0][1]); ang = math.degrees(math.atan2(-(float(pts_[1][1]) - fy), float(pts_[1][0]) - fx))
+        late.append(lambda fx=fx, fy=fy, ang=ang: add_cone(fx, fy, ang, 300, 35, (255, 220, 140), 0.10, 0.02, 0.30))
+        draws.append((-fy - 6, lambda fx=fx, fy=fy, k_=k_: (dr.rectangle([fx - 11, fy - 46, fx + 11, fy + 6], outline=(240, 140, 60, 255), width=2), dr.text((fx - 14, fy - 58), k_, fill=(240, 140, 60, 255)))))
     elif o == 'o_exit':
         draws.append((35, lambda a=(x1, y1, x2, y2): (dr.rectangle([a[0], a[1], a[2] - 1, a[3] - 1], outline=(46, 204, 113, 255), width=3), dr.text((a[0] + 4, a[1] + 4), 'EXIT', fill=(46, 204, 113, 255)))))
     else:
@@ -493,6 +520,11 @@ if NIGHT:
     for wx, wy, outside, fy in WINS:
         if outside: add_blob(wx, fy + 10 * S, 22 * S, 10 * S, (255, 170, 90), 0.45)
         else: add_blob(wx, fy, 36 * S, 36 * S, (120, 150, 230), 0.18)
+    for i in insts:   # the red floor glow under laser beams (style25_laser_light, 0.5 QA): 16 px, (255,40,40) at 0.25
+        if i['objectId']['name'] == 'o_laser25':
+            bx1, by1, bx2, by2 = laser_ends(*rect(i)); gl = Image.new('L', (W, H), 0)
+            ImageDraw.Draw(gl).line([(bx1, by1), (bx2, by2)], fill=255, width=16)
+            lm += (np.asarray(gl) / 255.0)[..., None] * np.array([255, 40, 40]) / 255 * 0.25
     for r in propl:   # street lamp wedges (style25_prop_wedge)
         if r['L']['wedge'] and r['light']:
             lx, _, _, col, inten, by = r['light']; c_ = np.array(COLS.get(col, COLS['warm'])) / 255

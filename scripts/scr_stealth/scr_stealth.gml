@@ -54,6 +54,10 @@
 #macro STEALTH_RED         make_color_rgb(235, 64, 52)
 #macro STEALTH_ORANGE      make_color_rgb(255, 146, 44)
 #macro STEALTH_YELLOW      make_color_rgb(255, 222, 96)
+#macro STEALTH_CONE        make_color_rgb(255, 220, 140)   // an awake person's vision cone (ART_DIRECTION.md 3.6)
+#macro STEALTH_RING        make_color_rgb(255, 236, 200)   // sound rings on the floor
+#macro STEALTH_INK_CHAR    make_color_rgb(35, 26, 33)      // outline of the "!" and "?" (INK_CHAR)
+#macro STEALTH_BANG_HI     make_color_rgb(255, 180, 170)   // the highlight pixel of the "!"
 
 
 // ============================================================== basics
@@ -107,7 +111,9 @@ function stealth_read_route(_text) {
 /// _ignore: a shut door that does not muffle this sound (the sound is made at that door itself,
 /// e.g. a pick snapping in its lock), or noone.
 /// _awake_only: true = only people who are awake hear it (a quiet click), sleepers do not.
+/// Nothing in the hideout: nobody lives there to hear it, and no sound ring is shown.
 function stealth_noise(_x, _y, _radius, _loudness, _through_walls = false, _ignore = noone, _awake_only = false) {
+    if (room == hideout) return;
     with (o_npc25) {
         var _ex = box_cx();
         var _ey = box_cy();
@@ -247,10 +253,12 @@ function stealth_ray_length(_x, _y, _dir, _range) {
     return _lo;
 }
 
-/// A see-through vision cone on the floor, fading out towards its far end.
+/// A vision cone on the floor, drawn like a beam of light (ART_DIRECTION.md 3.6): ADDITIVE, so it
+/// brightens the dark floor instead of greying it, _alpha at the eye fading to _alpha_end at the
+/// far end, with a thin line (2 room px, _edge_alpha) along both sides.
 /// _range and _half (how far, and half the width in degrees) are the people's unless given:
 /// security cameras (scr_security) pass their own.
-function stealth_cone_draw(_x, _y, _dir, _col, _alpha, _range = STEALTH_VIEW_RANGE, _half = STEALTH_VIEW_HALF) {
+function stealth_cone_draw(_x, _y, _dir, _col, _alpha, _alpha_end, _edge_alpha, _range = STEALTH_VIEW_RANGE, _half = STEALTH_VIEW_HALF) {
     var _rays = 16;
     var _xs = [];
     var _ys = [];
@@ -260,8 +268,9 @@ function stealth_cone_draw(_x, _y, _dir, _col, _alpha, _range = STEALTH_VIEW_RAN
         var _len = stealth_ray_length(_x, _y, _a, _range);
         _xs[_i] = _x + lengthdir_x(_len, _a);
         _ys[_i] = _y + lengthdir_y(_len, _a);
-        _as[_i] = _alpha * (1 - 0.8 * _len / _range);
+        _as[_i] = lerp(_alpha, _alpha_end, _len / _range);   // a ray stopped by a wall ends brighter
     }
+    gpu_set_blendmode(bm_add);
     draw_primitive_begin(pr_trianglelist);
     for (var _i = 0; _i < _rays; _i++) {
         draw_vertex_colour(_x, _y, _col, _alpha);
@@ -269,6 +278,12 @@ function stealth_cone_draw(_x, _y, _dir, _col, _alpha, _range = STEALTH_VIEW_RAN
         draw_vertex_colour(_xs[_i + 1], _ys[_i + 1], _col, _as[_i + 1]);
     }
     draw_primitive_end();
+    // The two edges
+    draw_set_alpha(_edge_alpha);
+    draw_line_width_colour(_x, _y, _xs[0], _ys[0], 2, _col, _col);
+    draw_line_width_colour(_x, _y, _xs[_rays], _ys[_rays], 2, _col, _col);
+    draw_set_alpha(1);
+    gpu_set_blendmode(bm_normal);
 }
 
 
@@ -459,14 +474,93 @@ function stealth_npc_draw() {
     draw_sprite_ext(_spr, _frame, _cx, _by, _flip * S25, S25, 0, c_white, 1);
 }
 
+/// The "!" and "?" marks as pixel glyphs (ART_DIRECTION.md 3.6): "#" is the body colour,
+/// "h" a highlight pixel, "." empty. stealth_draw_glyph adds the 1 art px INK_CHAR outline.
+function stealth_glyph_rows(_name) {
+    if (_name == "!") {
+        return [   // 3 x 9 art px
+            "h##",
+            "###",
+            "###",
+            "###",
+            "###",
+            ".#.",
+            "...",
+            "###",
+            "###",
+        ];
+    }
+    return [       // "?": 5 x 9 art px
+        ".###.",
+        "#####",
+        "##.##",
+        "...##",
+        "..##.",
+        "..##.",
+        ".....",
+        "..##.",
+        "..##.",
+    ];
+}
+
+/// Draws a pixel glyph (stealth_glyph_rows) with its middle at _cx and its bottom edge at
+/// _bottom (room px), _scale whole times bigger than normal (1 art px = S25 * _scale room px),
+/// in _col with a 1 art px INK_CHAR outline. Positions are snapped to whole art pixels.
+function stealth_draw_glyph(_name, _cx, _bottom, _scale, _col, _alpha) {
+    var _rows = stealth_glyph_rows(_name);
+    var _h = array_length(_rows);
+    var _w = string_length(_rows[0]);
+    var _e = S25 * _scale;
+    // Top-left corner of the outline box (one art px round the body)
+    var _left = round(_cx / S25) * S25 - floor((_w + 2) / 2) * _e;
+    var _top = round(_bottom / S25) * S25 - (_h + 2) * _e;
+    // The outline: every empty cell (also the ring round the glyph) next to a body pixel
+    for (var _gy = -1; _gy <= _h; _gy++) {
+        for (var _gx = -1; _gx <= _w; _gx++) {
+            if (stealth_glyph_filled(_rows, _gx, _gy)) continue;
+            var _near = false;
+            for (var _ny = -1; _ny <= 1; _ny++) {
+                for (var _nx = -1; _nx <= 1; _nx++) {
+                    if (stealth_glyph_filled(_rows, _gx + _nx, _gy + _ny)) _near = true;
+                }
+            }
+            if (_near) {
+                var _ox = _left + (_gx + 1) * _e;
+                var _oy = _top + (_gy + 1) * _e;
+                draw_box(_ox, _oy, _ox + _e, _oy + _e, STEALTH_INK_CHAR, _alpha);
+            }
+        }
+    }
+    // The body
+    for (var _gy = 0; _gy < _h; _gy++) {
+        for (var _gx = 0; _gx < _w; _gx++) {
+            var _c = string_char_at(_rows[_gy], _gx + 1);
+            if (_c == ".") continue;
+            var _pc = (_c == "h") ? STEALTH_BANG_HI : _col;
+            var _px = _left + (_gx + 1) * _e;
+            var _py = _top + (_gy + 1) * _e;
+            draw_box(_px, _py, _px + _e, _py + _e, _pc, _alpha);
+        }
+    }
+}
+
+/// Is the cell (_gx, _gy) of a glyph's rows part of the glyph? Cells outside the rows are not.
+function stealth_glyph_filled(_rows, _gx, _gy) {
+    if (_gy < 0 || _gy >= array_length(_rows)) return false;
+    if (_gx < 0 || _gx >= string_length(_rows[_gy])) return false;
+    return (string_char_at(_rows[_gy], _gx + 1) != ".");
+}
+
 /// Run by o_npc25 in Draw End (after the night lighting, so it stays readable):
-/// "z" while asleep, a "?" that grows with what they heard, "!" when they see you,
-/// "..." while chatting.
+/// "z" while asleep, a "?" that fills with what they heard, "!" when they see you,
+/// "..." while chatting. "!" and "?" are pixel glyphs (stealth_draw_glyph) that pop in at
+/// 2x for a few frames, then settle at 1x (whole scales only, ART_DIRECTION.md 3.6).
 function stealth_npc_draw_marks() {
     var _cx = box_cx();
     var _head = box_y2() - 58;   // just above the head of someone standing
     var _lying = (kind == "sleeper" && state == "sleep");
     if (_lying) _head = box_y2() - 34;
+    var _mark_y = _head + 8;     // bottom edge of a glyph: about where the old text marks sat
 
     draw_set_halign(fa_center);
     draw_set_valign(fa_middle);
@@ -475,32 +569,39 @@ function stealth_npc_draw_marks() {
         // Floating "z"s, slowly rising and fading
         for (var _k = 0; _k < 2; _k++) {
             var _t = ((current_time / 1400) + _k * 0.5) mod 1;
-            ui_text(_cx + 10 + _t * 12, _head - _t * 22, "z", 9 + 5 * _t, c_white, 0.9 * (1 - _t));
+            ui_text(_cx + 10 + _t * 12, _head - _t * 22, "z", 9 + 5 * _t, make_color_rgb(200, 200, 215), 0.8 * (1 - _t));
         }
     }
 
     if (seeing) {
-        // Pops in big the moment they spot the burglar (seen_pop, see o_npc25 Step), then settles.
-        ui_text_shadow(_cx, _head - 4 - 6 * seen_pop, "!", 22 * (1 + 0.8 * seen_pop), STEALTH_RED, 1);
+        // Pops in at 2x the moment they spot the burglar (seen_pop, see o_npc25 Step: drawn at
+        // 0.9, 0.8 ... 0.4 = 6 frames above 0.35), then 1x.
+        var _bang_scale = (seen_pop > 0.35) ? 2 : 1;
+        stealth_draw_glyph("!", _cx, _mark_y - 6 * seen_pop, _bang_scale, STEALTH_RED, 1);
     } else if (search != "") {
-        // Searching: a "?" that bounces in when the search starts (q_pop), orange while
-        // they open a wardrobe.
+        // Searching: a "?" that bounces in when the search starts (q_pop: 2x for its first
+        // 6 frames), orange while they open a wardrobe.
         var _bounce = abs(sin(q_pop * pi * 2)) * q_pop;
         var _qcol = (search == "check") ? STEALTH_ORANGE : STEALTH_YELLOW;
-        ui_text_shadow(_cx, _head - 4 - 10 * _bounce, "?", 20 * (1 + 0.5 * q_pop), _qcol, 1);
+        var _q_scale = (q_pop > 0.72) ? 2 : 1;
+        stealth_draw_glyph("?", _cx, _mark_y - 10 * _bounce, _q_scale, _qcol, 1);
     } else if (kind == "sleeper" && state == "wake") {
-        ui_text_shadow(_cx, _head - 4, "!?", 18, STEALTH_ORANGE, 1);
+        // Getting up: "!?" side by side
+        stealth_draw_glyph("!", _cx - 5 * S25, _mark_y, 1, STEALTH_ORANGE, 1);
+        stealth_draw_glyph("?", _cx + 3 * S25, _mark_y, 1, STEALTH_ORANGE, 1);
     } else if (stealth_npc_eyes_open() && (alert_t > 0 || kind == "sleeper")) {
-        ui_text_shadow(_cx, _head - 4, "?", 20, STEALTH_YELLOW, 1);   // looking for what they heard
+        stealth_draw_glyph("?", _cx, _mark_y, 1, STEALTH_YELLOW, 1);   // looking for what they heard
     } else if (heard > 0.02) {
-        // The "?" grows with every sound they hear, and shrinks again while it is quiet.
-        ui_text_shadow(_cx, _head - 4, "?", 8 + 12 * heard, STEALTH_YELLOW, 0.4 + 0.6 * heard);
+        // The "?" fades in with every sound they hear, and out again while it is quiet;
+        // nearly full, it jumps to 2x (whole scales only).
+        var _h_scale = (heard >= 0.75) ? 2 : 1;
+        stealth_draw_glyph("?", _cx, _mark_y, _h_scale, STEALTH_YELLOW, 0.4 + 0.6 * heard);
     } else if (kind == "talker" && !glancing) {
         // Speech bubble
         draw_panel(_cx - 13, _head - 13, _cx + 13, _head + 3, 5, c_white, 0.9);
         ui_text(_cx, _head - 6, "...", 10, HUD_DARK, 0.6 + 0.4 * sin(current_time / 220));
     } else if (kind == "sleeper" && state == "awake") {
-        ui_text(_cx + 8, _head, "z", 9, c_white, 0.6);   // yawning, about to lie down again
+        ui_text(_cx + 8, _head, "z", 9, make_color_rgb(200, 200, 215), 0.8);   // yawning, about to lie down again
     }
 
     draw_set_halign(fa_left);

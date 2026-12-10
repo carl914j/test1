@@ -193,10 +193,15 @@ function house_start() {
         loot_total: _total,
         par: house_par(room),
         // coins to throw in this house (C, see scr_stealth): 2 free ones plus any bought in the shop
-        coins: COIN_START + ((variable_global_exists("run") && is_struct(global.run)) ? global.run.coins : 0),
+        coins: COIN_START,
     };
     // Bought coins are packed for this house; whatever is not thrown here is left behind.
-    if (variable_global_exists("run") && is_struct(global.run)) global.run.coins = 0;
+    // Only 2.5D houses have coins (C does nothing in the friend's flat rooms): there the bought
+    // coins stay in the bag for the next house.
+    if (style25_active() && variable_global_exists("run") && is_struct(global.run)) {
+        global.house.coins += global.run.coins;
+        global.run.coins = 0;
+    }
 }
 
 /// Is a house being tracked right now?

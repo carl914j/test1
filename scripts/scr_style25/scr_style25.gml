@@ -1080,9 +1080,22 @@ function style25_draw_player() {
 }
 
 /// Run by o_player (stealth_footsteps) on every footstep while walking (not sneaking):
-/// a little puff of dust at the burglar's feet. Uses: dust.
+/// a little puff of dust at the burglar's feet. On snow it is a puff of snow (style25_on_snow).
+/// Uses: dust.
 function style25_dust_add() {
-    array_push(dust, { x: box_cx() + random_range(-3, 3), y: box_y2() - 2, t: 0 });
+    var _fx = box_cx() + random_range(-3, 3);
+    var _fy = box_y2() - 2;
+    array_push(dust, { x: _fx, y: _fy, t: 0, snow: style25_on_snow(box_cx(), _fy) });
+}
+
+/// Is the point (room px) on snow: outside the house, and not on a dirt path?
+function style25_on_snow(_x, _y) {
+    if (style25_is_indoors(_x, _y)) return false;
+    var _dirt = false;
+    with (o_floor25) {
+        if (string_pos("dirt", string_lower(style)) > 0 && _x >= bbox_left && _x < box_x2() && _y >= bbox_top && _y < box_y2()) _dirt = true;
+    }
+    return !_dirt;
 }
 
 /// Run by o_player at the start of its Step event (2.5D rooms): the puffs age and the old
@@ -1098,13 +1111,20 @@ function style25_dust_step() {
 }
 
 /// Run by o_player in its Draw event (2.5D rooms), before the burglar: each puff is three
-/// small pale squares that drift apart, rise a little and fade. Uses: dust.
+/// small squares that drift apart, rise a little and fade. Indoors (and on dirt) grey-brown
+/// dust (150,140,130) at alpha 0.35, on snow white (226,230,240) at alpha 0.5
+/// (ART_DIRECTION.md 3.6). Uses: dust.
 function style25_dust_draw() {
-    var _col = make_color_rgb(206, 200, 188);
     for (var _i = 0; _i < array_length(dust); _i++) {
         var _puff = dust[_i];
+        var _col = make_color_rgb(150, 140, 130);
+        var _a0 = 0.35;
+        if (_puff.snow) {
+            _col = make_color_rgb(226, 230, 240);
+            _a0 = 0.5;
+        }
         var _k = _puff.t / 18;           // 0 -> 1 over its life
-        var _a = 0.45 * (1 - _k);
+        var _a = _a0 * (1 - _k);
         var _spread = round(1 + 3 * _k) * S25;   // whole art pixels, so the puff stays crisp
         var _rise = round(1.5 * _k) * S25;
         var _px = round(_puff.x / S25) * S25;
@@ -1132,7 +1152,8 @@ function style25_light_colour(_name) {
 ///     not snow) 0.283, outside 0.177, both times the room's darkness factor (1 at darkness 0.75);
 ///   - plus every o_light25: its pool, with the same falloff (style25_falloff), times its power
 ///     and the brightness of its colour;
-///   - plus the warm patches under lit outside windows and the moonlight under inner windows.
+///   - plus the warm patches under lit outside windows and the moonlight under inner windows;
+///   - plus the red line of light under a laser beam that is on.
 /// Daylight rooms are always 1.
 function style25_light_at(_x, _y) {
     var _night = false;
@@ -1171,6 +1192,15 @@ function style25_light_at(_x, _y) {
                     _light += style25_falloff(_moon) * 0.18 * 0.65;
                 }
             }
+        }
+    }
+    // the red glow under a laser beam that is on (style25_laser_light): 16 room px wide,
+    // (255,40,40) at 0.25
+    with (o_laser25) {
+        if (beam_on) {
+            var _bx = clamp(_x, min(beam_x1, beam_x2), max(beam_x1, beam_x2));
+            var _by = clamp(_y, min(beam_y1, beam_y2), max(beam_y1, beam_y2));
+            if (point_distance(_x, _y, _bx, _by) < 8) _light += 0.25 * 0.44;
         }
     }
     return clamp(_light, 0, 1);
