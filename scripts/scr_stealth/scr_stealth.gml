@@ -390,7 +390,7 @@ function stealth_npc_draw() {
     }
     var _frame = _first + (walking ? 1 + ((walk_t div 10) mod 2) : 0);
 
-    draw_sprite_ext(spr_shadow, 0, _cx, _by - 2, 24 / 64, 9 / 64, 0, c_white, 0.45);
+    draw_sprite_ext(spr_shadow, 0, _cx, _by - 2, 24 / 64, 9 / 64, 0, c_white, 0.5);   // v0.5 art: person shadows 0.5 (ART_DIRECTION G8)
     draw_sprite_ext(_spr, _frame, _cx, _by, _flip * S25, S25, 0, c_white, 1);
 }
 

@@ -83,8 +83,8 @@ r.add('o_item', 1180, 620, 0.625, 0.625, item_name='Watch', item_value=650)
 r.add('o_safe', 1368, 610, 48 / 64, 28 / 64, item_name='Jewels', item_value=2500, pins=3)
 
 # --- Extra lights
-r.add('o_light25', 592, 940, radius=60, colour='warm')
-r.add('o_light25', 1150, 360, radius=80, colour='warm', intensity=0.8)
+r.add('o_light25', 592, 940, radius=51, colour='warm')   # v0.5 art: radius 60 x 0.85 (ART_DIRECTION G6)
+r.add('o_light25', 1150, 360, radius=68, colour='warm', intensity=0.8)   # v0.5 art: radius 80 x 0.85 (ART_DIRECTION G6)
 
 # --- People (phase A: stealth). stand() takes where the feet are (bottom middle).
 # Dad asleep on the floor by the sofa, just below the laptop's coffee table:
@@ -119,5 +119,52 @@ r.rect('o_fusebox25', 656, 912, 680, 928)
 # --- Exit and the burglar
 r.add('o_exit', 560, 1088, 2.0, 1.0)
 r.add('o_player', 576, 1010)
+
+# ======================================================================= v0.5 art: dressing
+# (art track, ART_DIRECTION G10 / 3.5) Walk-over decor only (o_decor25: it never blocks the
+# burglar or the people), plus a few props out in the snow away from the routes.
+# Things hung on a wall stand on the FOOT of their wall: (x, the y of the foot's bottom edge).
+
+
+def decor(kind, ax, ay):
+    """Walk-over decor, feet (bottom middle) at (ax, ay)."""
+    r.stand('o_decor25', ax, ay, kind=kind)
+
+
+def prop(kind, ax, ay):
+    """A blocking prop, feet (bottom middle) at (ax, ay). Only used out in the snow."""
+    r.stand('o_prop25', ax, ay, kind=kind)
+
+
+# Living room: a small picture between the clock and the window, a sconce right of the
+# fireplace, books and a mug on the coffee table.
+decor('picture_small', 322, 272)                              # 310-334: clear of the clock (to 305) and the window (from 342)
+decor('wall_sconce', 488, 272)
+decor('books', 418, 548)
+decor('mug', 452, 552)
+# Kitchen: a clock above the counter, a plate and a teapot on the table.
+decor('wall_clock', 940, 272)
+decor('plate', 1124, 394)
+decor('teapot', 1180, 392)                                   # right end of the table, clear of the Cash
+# Bathroom: a candle by the bath.
+decor('candle', 1030, 600)
+# Outside: a porch sconce left of the front door, the mailbox and two pines well away
+# from the path to the exit (x 560-624 below the bottom wall).
+decor('wall_sconce', 536, 928)
+prop('mailbox', 470, 1010)
+prop('pine', 120, 300)
+prop('pine', 1500, 1060)
+
+
+# ======================================================================= v0.5 art: G10 lights and rugs
+# (art track, review fix) ART_DIRECTION G10: at least 2 light sources in every room over 4000 art px2
+# and a rug in every room over 3000 art px2. Only walk-over o_decor25, against walls or on furniture,
+# away from loot and patrol paths. Mostly candles (light radius 14 art px, fire, they stay lit after
+# a power cut), so the stealth light (style25_light_at) only changes in a small spot round each one.
+# Kitchen (only the light over the table, no rug): a candle on the counter, a rug under the table
+decor('candle', 1040, 290)
+decor('rug', 1150, 470)
+# Bathroom (only the candle by the bath): a candle on the sink
+decor('candle', 1210, 586)
 
 r.save()
