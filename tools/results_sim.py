@@ -14,9 +14,9 @@ It checks (exit code 1 if any fails):
   * a skip at any frame >= RESULTS_MIN_WAIT lands on ALL_SHOWN, replays no tick or stamp, plays
     the slam at most once, and a second press closes the panel,
   * every tally tick pitch is within 0.9 .. 1.3,
-  * layout (0.8): the right-column lines (+REP 500, bonus 550, bane 596, Fence Order 636), the
-    close-calls line in the left column (660) and the "Press E" prompt (py2 - 50 = py1 + 710)
-    never overlap, at their real sizes (24-36 px) with the longest texts, and stay in the panel,
+  * layout (0.8, 0.9): the right-column lines (+REP 500, bonus 550, bane 596, Fence Order 636),
+    the close-calls line (648) and the getaway's "Spare 0.8 s  +$40 by a hair" line (680, 0.9)
+    in the left column and the "Press E" prompt (py2 - 50 = py1 + 710) never overlap, at their real sizes (24-36 px) with the longest texts, and stay in the panel,
   * juice: for each impact event the trauma is 0 within 45 frames, every camera offset is a
     whole number of art pixels (S25), the distance gain at 0 / 120 / 410 / 700 px matches
     AUDIO_NEAR / AUDIO_FAR / AUDIO_FAR_GAIN, a far hit (gain < JUICE_FREEZE_MIN_GAIN) never
@@ -267,7 +267,9 @@ def layout_checks():
         ('bane', text_box(rx, py1 + 596, 'Bane bonus +$1,234  +1 REP', 24, 'c')),
         ('order', text_box(rx, py1 + 636, 'Order filled +$800  +1 REP', 24, 'c')),
         ('order missed', text_box(rx, py1 + 636, 'Order missed: Gold coins', 24, 'c')),
-        ('nerve', text_box(lx, py1 + 660, 'Nerve x4 +$100', 24, 'l')),
+        ('nerve', text_box(lx, py1 + 648, 'Nerve x4 +$100', 24, 'l')),
+        ('spare', text_box(lx, py1 + 680, 'Spare 1.4 s  +$40 by a hair', 22, 'l')),
+        ('badge 4 mark', (lx + 24 - 22 * 1.6, py1 + 586 - 22 * 1.6, lx + 24 + 22 * 1.6, py1 + 586 + 22 * 1.6)),
         ('badge 4 why', text_box(lx + 66, py1 + 310 + 3 * 92 + 20, 'Out in 1:58, par 2:00, half the loot', 22, 'l')),
         ('press', text_box(cx, py2 - 50, 'Press E, Space or Enter to continue', 26, 'c')),
     ]
@@ -462,8 +464,11 @@ def mock_pngs(folder):
                     text(x, y, sx, px, col, 'lm')
                     x += w
             n1 = 'Nerve x3'
-            text(lx, py1 + 660, n1, 24, (232, 232, 234), 'lm')
-            text(lx + d.textlength(n1, font=font(24 * 0.8)), py1 + 660, f' +${round(75 * kk)}', 24, (255, 214, 74), 'lm')
+            text(lx, py1 + 648, n1, 24, (232, 232, 234), 'lm')
+            text(lx + d.textlength(n1, font=font(24 * 0.8)), py1 + 648, f' +${round(75 * kk)}', 24, (255, 214, 74), 'lm')
+            s1 = 'Spare 0.8 s'
+            text(lx, py1 + 680, s1, 22, (235, 64, 52), 'lm')
+            text(lx + d.textlength(s1, font=font(22 * 0.8)), py1 + 680, f'  +${round(40 * kk)} by a hair', 22, (255, 214, 74), 'lm')
         if t == impact_time():
             d.rectangle((0, 0, 1920, 1080), fill=(255, 255, 255, int(255 * M['RESULTS_FLASH_ALPHA'])))
         if t >= all_shown():

@@ -98,11 +98,13 @@ function score_run_seconds() {
 }
 
 /// Should the run timer count this frame? Run by o_game in its Step event.
-/// Not in the hideout, not while the results panel is up, and not once the run is over.
+/// Not in the hideout, not during the getaway beat or while the results panel is up, and not
+/// once the run is over.
 function score_timer_running() {
     if (room == hideout) return false;
     if (global.escaped || global.busted) return false;
     if (results_open()) return false;
+    if (getaway_active()) return false;   // the getaway beat: the time is the moment you touched the exit (scr_run)
     if (global.run.over) return false;
     return true;
 }
@@ -469,6 +471,14 @@ function house_rate(_cash) {
     var _nerve_cash = _nerve * NERVE_CASH;
     global.run.cash += _nerve_cash;
 
+    // --- Out the door with the alarm about to run out (the getaway beat, scr_run): BY A HAIR
+    //     pays BY_A_HAIR_CASH. _spare is the seconds of alarm left at the exit (-1: no alarm).
+    var _spare = -1;
+    if (variable_global_exists("getaway_spare")) _spare = global.getaway_spare;
+    var _hair_cash = 0;
+    if (_spare >= 0 && _spare < GETAWAY_HAIR) _hair_cash = BY_A_HAIR_CASH;
+    global.run.cash += _hair_cash;
+
     // Only count the house as robbed when something was actually stolen
     if (_h.loot_taken > 0) global.run.houses += 1;
 
@@ -490,6 +500,8 @@ function house_rate(_cash) {
         order_rep: _order_rep,     // the REP it paid (0 when missed)
         nerve: _nerve,             // close calls counted (nerve_step)
         nerve_cash: _nerve_cash,   // what they paid
+        spare: _spare,             // seconds of alarm left at the exit (-1: no alarm, scr_run)
+        hair_cash: _hair_cash,     // what a BY A HAIR getaway paid (0 otherwise)
         t: 0,          // frames since the panel opened (for the badges popping in)
         done: false,   // true once the player pressed a key to leave
     };
@@ -670,7 +682,8 @@ function results_draw() {
         ui_text(_rx, _py1 + 550, _bonus_text, 30, HUD_GOLD, (_r.bonus > 0) ? 1 : 0.5);
         results_draw_bane(_r, _rx, _py1 + 596, _count);   // the TWISTS bane bonus, if this house had one
         results_draw_order(_r, _rx, _py1 + 636, _count);  // the Fence Order, if this house had one
-        results_draw_nerve(_r, _lx, _py1 + 660, _count);  // close calls (left column), if any
+        results_draw_nerve(_r, _lx, _py1 + 648, _count);  // close calls (left column), if any
+        results_draw_spare(_r, _lx, _py1 + 680, _count);  // the alarm seconds left at the exit, if it rang
     }
 
     // --- How to go on (once everything is shown)
@@ -937,6 +950,24 @@ function results_draw_nerve(_r, _x, _y, _count) {
     draw_set_halign(fa_left);
     ui_text(_x, _y, _part1, _px, c_white, 1);
     ui_text(_x + ui_text_width(_part1, _px), _y, _part2, _px, HUD_GOLD, 1);
+    draw_set_halign(fa_center);
+}
+
+
+/// The seconds of alarm left when you got out (the getaway beat, scr_run), from _x (left
+/// aligned) at _y: "Spare 0.8 s" in red, and " +$40 by a hair" in gold (counting up with
+/// _count, 0..1) when it was under GETAWAY_HAIR. Nothing when the alarm did not ring.
+function results_draw_spare(_r, _x, _y, _count) {
+    if (!variable_struct_exists(_r, "spare")) return;
+    if (_r.spare < 0) return;
+    var _px = 22;
+    var _part1 = "Spare " + string_format(floor(_r.spare * 10) / 10, 1, 1) + " s";   // rounded down, like the stamp
+    draw_set_halign(fa_left);
+    ui_text(_x, _y, _part1, _px, SCORE_RED, 1);
+    if (variable_struct_exists(_r, "hair_cash") && _r.hair_cash > 0) {
+        var _part2 = "  +" + money_string(round(_r.hair_cash * _count)) + " by a hair";
+        ui_text(_x + ui_text_width(_part1, _px), _y, _part2, _px, HUD_GOLD, 1);
+    }
     draw_set_halign(fa_center);
 }
 

@@ -1058,8 +1058,22 @@ function style25_keep_in_room() {
 
 /// Run by o_player in its Draw event in a 2.5D room.
 function style25_draw_player() {
-    var _cx = round(box_cx() / S25) * S25;
-    var _by = round(box_y2() / S25) * S25;
+    // The getaway beat (heist_getaway_begin in scr_run): the burglar slides GETAWAY_SLIDE px out
+    // through the exit, the way they faced, and fades out over the first GETAWAY_FADE frames.
+    var _slide_x = 0;
+    var _slide_y = 0;
+    var _alpha = 1;
+    if (getaway_active()) {
+        var _gone = GETAWAY_TIME - global.getaway_t;   // frames since the exit was touched
+        var _k = clamp(1 - global.getaway_t / GETAWAY_TIME, 0, 1);
+        var _dist = GETAWAY_SLIDE * results_ease_out(_k);   // fast, then settling (scr_score)
+        _slide_x = lengthdir_x(_dist, global.getaway_dir);
+        _slide_y = lengthdir_y(_dist, global.getaway_dir);
+        _alpha = clamp(1 - _gone / GETAWAY_FADE, 0, 1);
+        if (_alpha <= 0) return;   // gone: nothing left to draw
+    }
+    var _cx = round((box_cx() + _slide_x) / S25) * S25;
+    var _by = round((box_y2() + _slide_y) / S25) * S25;
 
     // Which way: side view for left/right, otherwise towards or away from the camera.
     var _dx = lengthdir_x(1, facing);
@@ -1075,8 +1089,8 @@ function style25_draw_player() {
     var _moving = (x != xprevious || y != yprevious);
     var _frame = _first + (_moving ? 1 + ((walk_t div 8) mod 2) : 0);
 
-    draw_sprite_ext(spr_shadow, 0, _cx, _by - 2, 24 / 64, 9 / 64, 0, c_white, 0.5);
-    draw_sprite_ext(global.s25_burglar, _frame, _cx, _by, _flip * S25, S25, 0, c_white, 1);
+    draw_sprite_ext(spr_shadow, 0, _cx, _by - 2, 24 / 64, 9 / 64, 0, c_white, 0.5 * _alpha);
+    draw_sprite_ext(global.s25_burglar, _frame, _cx, _by, _flip * S25, S25, 0, c_white, _alpha);
 }
 
 /// Run by o_player (stealth_footsteps) on every footstep while walking (not sneaking):

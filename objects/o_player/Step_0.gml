@@ -12,19 +12,20 @@ if (knock_cd > 0) knock_cd -= 1;
 if (style25_active()) style25_dust_step();   // the dust puffs of earlier footsteps fade (scr_style25)
 // Stop aiming a coin or holding a knock when one of the exits below stops the step (they skip
 // player_coin_step and player_knock_step).
-if (global.escaped || global.busted || results_open() || hideout_menu_is_open() || instance_exists(o_lockpick) || hidden) {
+if (global.escaped || global.busted || results_open() || getaway_active() || hideout_menu_is_open() || instance_exists(o_lockpick) || hidden) {
     coin_aim_reset();   // scr_stealth
     knock_reset();
     knock_can = false;  // no "Q Knock" prompt left over
     knock_buffer = false;   // a Q kept from a hitstop must not knock after these exits
 }
 // A press kept from a hitstop must not fire later, after one of these exits (see the freeze below).
-if (global.escaped || global.busted || results_open() || hideout_menu_is_open()) {
+if (global.escaped || global.busted || results_open() || getaway_active() || hideout_menu_is_open()) {
     coin_buffer = false;
     e_buffer = false;
 }
 if (global.escaped || global.busted) exit;   // the run is over: stand still
 if (results_open()) exit;   // the house is done: stand still while its results are shown (scr_score)
+if (getaway_active()) exit;   // out the door: the getaway beat plays, nothing more to do here (scr_run)
 if (hideout_menu_is_open()) exit;   // the hideout's planning panel is up (scr_hideout)
 if (juice_frozen()) {   // a hitstop after a kick or being spotted: stand still a few frames (scr_juice)
     // Keep a quick tap of C or E made during the freeze for the first Step after it.
@@ -154,27 +155,30 @@ draw_angle += angle_difference(_look, draw_angle) * 0.3;
 
 // --- Steal it with E or Space
 if (target != noone && (e_pressed || keyboard_check_pressed(vk_space))) {
+    // Is it the house's Fence Order item (scr_map)? Checked before it goes in the bag.
+    var _is_order = (house_order_name() != "" && target.item_name == house_order_name() && !house_order_filled());
     array_push(global.inventory, { item_name: target.item_name, item_value: target.item_value, item_icon: target.icon });
     global.loot_value += target.item_value;
 
-    // "+$650" floating up from where the item was
-    var _popup = instance_create_depth(_target_x, _target_y - 14, -30, o_popup);
-    _popup.text = "+" + money_string(target.item_value);
-    sfx(snd_pickup);   // scr_audio
+    // "+$650" floating up from where the item was, with a sound (and more) that grows with
+    // the item's value: small, mid, big, or the Fence Order (loot_pickup_fx in scr_juice)
+    loot_pickup_fx(target.item_name, target.item_value, _target_x, _target_y, _is_order);
 
     instance_destroy(target);
     target = noone;
 }
 
-// --- Extraction: sell the loot, rate the house (results panel), then back to the map or the end.
+// --- Extraction: the getaway beat, then sell the loot, rate the house (results panel), then back
+//     to the map or the end.
 //     The hideout's front door starts a fresh run instead (scr_hideout).
 if (place_meeting(x, y, o_exit)) {
     target = noone;
     use_target = noone;   // no "E Open" prompt left over while the results panel is up
+    hide_target = noone;  // nor an "E Hide" during the getaway beat
     if (room == hideout) {
         hideout_start_run();
     } else {
-        heist_complete();
+        heist_getaway_begin();   // the getaway beat; heist_complete follows when it is over (scr_run)
     }
     exit;
 }

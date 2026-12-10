@@ -2,6 +2,8 @@
 /// End screen once the exit of the last level is reached, or BUSTED once someone caught you
 /// (with the debrief: bust_debrief_lines, and the next-unlock bar: bust_draw_unlock, in scr_game).
 /// First Night tips just above the control bar (tip_draw in scr_game).
+/// The getaway stamp in the middle of the screen while the burglar slips out (getaway_draw, scr_run),
+/// with the loot bar stamp kept up, frozen, during it (loot_stamp_draw, scr_juice).
 /// Everything here is in HUD pixels: the HUD is always 1920 x 1080.
 var _gw = display_get_gui_width();
 var _gh = display_get_gui_height();
@@ -105,6 +107,16 @@ if (banner_t > 0 && !global.escaped && !global.busted && !results_open() && !_al
 
 // --- First Night tip (only in the first runs, in a 2.5D house that is going on: tip_draw in scr_game)
 tip_draw();
+draw_set_valign(fa_middle);
+
+// --- The getaway stamp ("CLEAN GETAWAY", "BY A HAIR  0.8 s" ...) while the burglar slips out
+//     of the exit (getaway_draw in scr_run)
+getaway_draw();
+// ... and a loot-bar stamp that was up at the touch (HOUSE CLEARED / BIG SCORE - GET OUT) stays
+// on screen, frozen, while the rest of the stealth HUD is hidden (stealth_paused, o_stealth25)
+if (getaway_active() && variable_global_exists("loot_bar") && is_struct(global.loot_bar)) {
+    loot_stamp_draw(global.loot_bar, 1);
+}
 draw_set_valign(fa_middle);
 
 // --- End screen

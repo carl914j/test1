@@ -163,12 +163,14 @@ function music_stop_when_silent(_channel) {
 
 /// Should the night music play in this room right now?
 /// Yes in the 2.5D rooms (houses and the hideout) and on the route screens (map, shop, den,
-/// event); no in the friend's flat rooms, once you are busted or have escaped, and while a
-/// house's results panel is up (its jingle plays instead).
+/// event); no in the friend's flat rooms, once you are busted or have escaped, during the
+/// getaway beat (silence, then a door slam) and while a house's results panel is up (its jingle
+/// plays instead).
 function audio_music_wanted() {
     if (!variable_global_exists("busted")) return false;
     if (global.busted || global.escaped) return false;
     if (results_open()) return false;
+    if (getaway_active()) return false;   // the getaway beat: the music fades out (scr_run)
     if (style25_active()) return true;
     return !house_is_room(room);   // the route screens
 }
@@ -269,8 +271,9 @@ function audio_heartbeat() {
 /// Run by o_game every Step: the night music (with its tension layer), the alarm siren and the
 /// heartbeat follow what is going on.
 function audio_step() {
+    // (Not during the getaway beat: heist_getaway_begin cut the siren dead, it must not start again.)
     var _alarm = variable_global_exists("alarm_on") && global.alarm_on && !global.busted && !global.escaped
-        && !results_open() && style25_active();
+        && !results_open() && !getaway_active() && style25_active();
     var _music = audio_music_volume();
     var _tension = audio_tension();
     if (audio_music_wanted()) {
