@@ -9,19 +9,36 @@ var _fps = game_get_speed(gamespeed_fps);
 q_pop = max(0, q_pop - 0.05);
 alert_sfx_t = max(0, alert_sfx_t - 1);
 
-// --- Heard enough (the "?" is full): go and look. A sleeper lying down first has to get up
-//     (stealth_sleeper_step starts the search once they stand).
-if (heard >= 1 && stealth_npc_awake()) {
-    heard = 0;
-    stealth_search_start(heard_x, heard_y);
-}
-
-// --- The routine, or the search
-if (kind == "sleeper") stealth_sleeper_step();
-if (search != "") {
-    stealth_search_step();
+// --- Frozen by the HEY! slip window (slip_holds in scr_score): the watcher who filled the eye
+//     meter stands still and stares at the burglar for up to 0.6 s - no routine, no search, no
+//     walking. What they hear waits. Their eyes still work (below): the slip needs to know
+//     whether they still see the burglar.
+if (slip_holds(id)) {
+    walking = false;
+    var _fx = box_cx();
+    var _fy = box_cy();
+    var _bx = _fx;
+    var _by = _fy;
+    with (o_player) {
+        _bx = box_cx();
+        _by = box_cy();
+    }
+    view_target = point_direction(_fx, _fy, _bx, _by);
 } else {
-    stealth_npc_routine();
+    // --- Heard enough (the "?" is full): go and look. A sleeper lying down first has to get up
+    //     (stealth_sleeper_step starts the search once they stand).
+    if (heard >= 1 && stealth_npc_awake()) {
+        heard = 0;
+        stealth_search_start(heard_x, heard_y);
+    }
+
+    // --- The routine, or the search
+    if (kind == "sleeper") stealth_sleeper_step();
+    if (search != "") {
+        stealth_search_step();
+    } else {
+        stealth_npc_routine();
+    }
 }
 
 // --- Footfall rings: a hint for the player only, nobody hears them (scr_juice)

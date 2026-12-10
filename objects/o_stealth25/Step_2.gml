@@ -7,6 +7,7 @@
 /// or undefined when nobody sees the burglar - the BUSTED screen explains a bust with it.
 /// Also shows the First Night tips about being seen and about the loot (tip_try in scr_game),
 /// and last of all looks for close calls (nerve_step in scr_score).
+/// A full meter goes through slip_step (scr_score): the HEY! slip window, then BUSTED.
 
 // Sound rings: keep the ones that are still showing
 var _keep = [];
@@ -75,7 +76,9 @@ if (_gain > 0) {
 } else {
     global.detect = max(0, global.detect - STEALTH_DRAIN);
 }
-if (global.detect >= 1) stealth_bust("Spotted!");   // cause "spotted" (the default)
+// Full meter: BUSTED - unless the house's HEY! slip window opens, or is open and the burglar
+// breaks line of sight in time (slip_step in scr_score).
+slip_step();
 
 // First Night tips (only in the first runs, each once: tip_try in scr_game)
 if (_gain > 0 && global.detect > 0.25) tip_try("seen", "You're being seen. Hold SHIFT to sneak and stay out of lamp light.");

@@ -17,6 +17,13 @@
 
 
 #macro LOCK_ZONE_MAX 0.33   // the widest the lockpick's green zone gets (0.18 + 0.03 x 5 levels), see o_lockpick
+// The lockpick's feel (o_lockpick, 0.9 "tumblers"; tools/lock_sim.py checks the numbers):
+#macro LOCK_PERFECT_SHARE   0.34   // the middle share of the green zone that is a PERFECT hit
+#macro LOCK_SPEEDUP         1.2    // the needle speeds up this much after a good hit (as before)
+#macro LOCK_SPEEDUP_PERFECT 1.1    // ... and only this much after a perfect one
+#macro LOCK_SHAKE           10     // GUI px the panel jolts sideways on a miss (x 0.6 per frame)
+#macro LOCK_PIN_POP         6      // frames a set pin takes to spring up (ease-out)
+#macro LOCK_OPEN_HOLD       6      // reserved: a hold before the lock opens (not used: it opens at once)
 #macro HIDEOUT_REP_PER_LEVEL 4   // reputation needed per upgrade level already bought (level 1 needs none)
 
 /// Is the planning panel open? (The burglar stands still, Esc closes the panel instead of quitting.)

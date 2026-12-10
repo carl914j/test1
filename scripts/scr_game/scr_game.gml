@@ -122,7 +122,8 @@ function bust_seconds_text(_seconds) {
 /// worked better. Uses global.bust_info (stealth_bust): { cause, watch }, where watch is the
 /// quickest watcher when the meter filled { who, close, light, sneak, rate, searching } or
 /// undefined. The seconds are the time to fill an EMPTY meter (stealth_spot_seconds).
-/// Returns [line1, line2].
+/// Returns [line1, line2] (o_game draws exactly two). When the HEY! slip window played a part,
+/// line 2 starts with the slip note (bust_slip_line).
 function bust_debrief_lines() {
     var _info = variable_global_exists("bust_info") ? global.bust_info : undefined;
     if (!is_struct(_info)) return [global.bust_reason, "Hold SHIFT to sneak and keep out of lamp light."];
@@ -147,13 +148,32 @@ function bust_debrief_lines() {
     var _how = _w.sneak ? "sneaking" : "walking";
     var _line1 = "A " + _who + " saw you " + bust_light_word(_w.light) + " while " + _how + " - "
         + _secs + " s to spot you";
+    // The HEY! slip window (slip_bust in scr_score): say why it did not save you. o_game draws
+    // exactly two lines, so the short slip note goes in front of the "what if" on line 2.
+    var _slip_line = bust_slip_line(_info);
+    if (_slip_line != "") return [_line1, _slip_line + "  " + bust_better_line(_w, true)];
     return [_line1, bust_better_line(_w)];
+}
+
+/// The short HEY! slip note of a "spotted" bust by a person (_info: global.bust_info), or "" when
+/// the slip played no part. It goes in front of the "what if" on the debrief's second line.
+/// _info.slip (slip_bust in scr_score): "ended" (the window ran out with the burglar still in
+/// sight) or "used" (this house's slip was already gone); _info.slip_secs is how long the window
+/// was (0.6 s, 0.9 s on a gentle first night).
+function bust_slip_line(_info) {
+    if (!variable_struct_exists(_info, "slip")) return "";
+    var _secs = 0.6;
+    if (variable_struct_exists(_info, "slip_secs")) _secs = _info.slip_secs;
+    if (_info.slip == "ended") return "You had " + bust_seconds_text(_secs) + " s and stayed in sight.";
+    if (_info.slip == "used") return "Your slip was already used.";
+    return "";
 }
 
 /// The best "what if" for a person who spotted you (_w: global.bust_watch): sneaking right
 /// there, or sneaking in an unlit spot (light 0.283, an indoor floor with no lamp) when that is
-/// quicker to get away with. Never slower than what really happened.
-function bust_better_line(_w) {
+/// quicker to get away with. Never slower than what really happened. _short (optional): use the
+/// short "did it right" text, for a line that already starts with the slip note.
+function bust_better_line(_w, _short = false) {
     var _best = "";
     var _best_s = stealth_spot_seconds(_w.rate);   // what really happened
     if (!_w.sneak) {
@@ -170,7 +190,10 @@ function bust_better_line(_w) {
             _best = "Sneaking in an unlit spot: " + bust_seconds_text(_dark) + " s";
         }
     }
-    if (_best == "") _best = "You did it right and still got seen: time their look-aways, or wait in the dark.";
+    if (_best == "") {
+        _best = "You did it right and still got seen: time their look-aways, or wait in the dark.";
+        if (_short) _best = "Wait in the dark for a look-away.";   // after a slip note
+    }
     return _best;
 }
 

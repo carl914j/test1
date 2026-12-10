@@ -4,6 +4,9 @@
 /// HIDDEN in a wardrobe). In a house, under the loot panel (top left): a bar of the house's loot
 /// taken, four badge chips (GH SI CL SP, greyed and slashed once lost), the SPEEDY par countdown
 /// and a short message when a badge is lost.
+/// Right of the eye meter the SLIP pip (gold: this house's HEY! slip is still there, grey: used),
+/// and while the slip window is open a red screen edge and a white / red blinking meter
+/// (slip_step in scr_score).
 /// Uses: gem_light, gem_band, gem_pop, toasts, badge_prev, badge_house, chip_pop (Create).
 /// Hidden once the end screen is up. Everything here is in HUD pixels (1920 x 1080).
 if (stealth_paused()) exit;
@@ -16,6 +19,18 @@ var _a = 1;
 
 // The alarm's red flashing glow, under the panels
 security_draw_alarm_tint();
+
+// The HEY! slip window (slip_step in scr_score): a pulsing red edge round the whole screen,
+// 4 strips 40 px thick, under the panels
+var _slip_open = slip_open();
+if (_slip_open) {
+    var _gh = display_get_gui_height();
+    var _vig = 0.35 * (0.7 + 0.3 * sin(global.slip_t * 0.6));
+    draw_box(0, 0, _gw, 40, STEALTH_RED, _vig * _a);
+    draw_box(0, _gh - 40, _gw, _gh, STEALTH_RED, _vig * _a);
+    draw_box(0, 40, 40, _gh - 40, STEALTH_RED, _vig * _a);
+    draw_box(_gw - 40, 40, _gw, _gh - 40, STEALTH_RED, _vig * _a);
+}
 
 // Is anyone (or any camera) looking right now?
 var _seen = false;
@@ -42,9 +57,10 @@ draw_circle(_ex, _ey, max(2, _open * 0.45), false);
 draw_set_colour(c_white);
 draw_set_alpha(1);
 
-// --- The meter
+// --- The meter (a little shorter in a house: the SLIP pip sits at its right end)
+var _show_slip = house_active() && room != hideout;
 var _bx1 = _cx - 108;
-var _bx2 = _cx + 166;
+var _bx2 = _show_slip ? _cx + 136 : _cx + 166;
 draw_box(_bx1 - 2, 45, _bx2 + 2, 47, UI_BORDER, _a);   // a 2 px frame (ART_DIRECTION.md 3.2)
 draw_box(_bx1 - 2, 65, _bx2 + 2, 67, UI_BORDER, _a);
 draw_box(_bx1 - 2, 47, _bx1, 65, UI_BORDER, _a);
@@ -52,7 +68,44 @@ draw_box(_bx2, 47, _bx2 + 2, 65, UI_BORDER, _a);
 draw_box(_bx1, 47, _bx2, 65, c_black, 0.55 * _a);
 var _fill = _a;
 if (_seen) _fill = _a * (0.75 + 0.25 * sin(current_time / 60));   // flickers while you are seen
-draw_box(_bx1, 47, _bx1 + (_bx2 - _bx1) * global.detect, 65, _col, _fill);
+if (_slip_open) {
+    // The slip window: the full bar blinks white / red every 4 frames
+    var _blink = ((global.slip_t div 4) mod 2 == 0) ? c_white : STEALTH_RED;
+    draw_box(_bx1, 47, _bx2, 65, _blink, _a);
+} else {
+    draw_box(_bx1, 47, _bx1 + (_bx2 - _bx1) * global.detect, 65, _col, _fill);
+}
+
+// --- The SLIP pip right of the meter (inside its panel, left of the lockpicks panel): a 10 x 10
+//     diamond, gold while this house's HEY! slip is still there (slip_available in scr_score),
+//     grey with a red slash once used. "SLIP" under it. Only in a house.
+if (_show_slip) {
+    var _pip_x = _cx + 163;   // the meter's frame ends at _cx + 138, the panel at _cx + 190
+    var _pip_y = 50;
+    var _slip_ok = slip_available();
+    var _pip_col = _slip_ok ? HUD_GOLD : make_color_rgb(110, 110, 120);
+    var _ink_pip = make_color_rgb(28, 18, 21);   // INK (ART_DIRECTION.md)
+    var _pip_w = [2, 6, 10, 6, 2];              // a diamond from 5 rows, 2 px each: 10 x 10
+    for (var _pr = 0; _pr < 5; _pr++) {          // 2 px outline first, then the fill
+        var _phw = _pip_w[_pr] / 2;
+        draw_box(_pip_x - _phw - 2, _pip_y - 5 + _pr * 2 - 2, _pip_x + _phw + 2, _pip_y - 5 + _pr * 2 + 4, _ink_pip, _a);
+    }
+    for (var _pf = 0; _pf < 5; _pf++) {
+        var _fhw = _pip_w[_pf] / 2;
+        draw_box(_pip_x - _fhw, _pip_y - 5 + _pf * 2, _pip_x + _fhw, _pip_y - 5 + _pf * 2 + 2, _pip_col, _a);
+    }
+    if (!_slip_ok) {
+        // the red slash: 2 px steps from lower left to upper right
+        for (var _ps = 0; _ps < 7; _ps++) {
+            draw_box(_pip_x - 7 + _ps * 2, _pip_y + 5 - _ps * 2, _pip_x - 5 + _ps * 2, _pip_y + 7 - _ps * 2, STEALTH_RED, _a);
+        }
+    }
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_middle);
+    ui_text(_pip_x, 73, "SLIP", 14, _slip_ok ? HUD_GOLD : make_color_rgb(110, 110, 120), _a);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+}
 
 // --- The shadow gem: how lit the burglar is, left of the eye meter (stealth_light_band).
 //     Light makes people spot you quicker (stealth_see_rate). Not in daylight rooms.

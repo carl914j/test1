@@ -6,7 +6,8 @@
 /// Then the guard thoughts (scr_juice, drawing only): last-known-position ghosts, noise pins and
 /// intent lines, and the coin aim / knock previews.
 /// Uses: rings, ring_life, coins, global.detect (and o_player's coin aim and knock, see
-/// coin_aim_draw and knock_aim_draw).
+/// coin_aim_draw and knock_aim_draw), and the red "!!" over a watcher frozen by the HEY! slip
+/// window (global.slip_t, global.slip_who: slip_step in scr_score).
 var _detect = 0;
 if (variable_global_exists("detect")) _detect = global.detect;
 
@@ -62,3 +63,16 @@ knock_aim_draw();
 
 // Thrown coins in the air, and their glint where they landed (scr_stealth)
 coins_draw();
+
+// The HEY! slip window (slip_step in scr_score): a red "!!" pulsing over the frozen watcher's
+// head while the burglar still has time to break line of sight. Two pixel glyphs 24 px apart
+// (each is 20 px wide with its outline at 2x, so they never overlap even at the pulse's 2.3x).
+if (slip_open() && instance_exists(global.slip_who)) {
+    var _bang = 2 * (1 + 0.15 * sin(global.slip_t * 0.6));
+    with (global.slip_who) {
+        var _bcx = box_cx();
+        var _bottom = box_y2() - 58 - 6;   // 6 px above the top of the head
+        stealth_draw_glyph("!", _bcx - 12, _bottom, _bang, STEALTH_RED, 1);
+        stealth_draw_glyph("!", _bcx + 12, _bottom, _bang, STEALTH_RED, 1);
+    }
+}
