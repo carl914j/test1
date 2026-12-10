@@ -688,4 +688,15 @@ decor('rug', 2080, 1484)
 # (route 2, 'SERVANTS' DOOR, DARK'), so it gets no light. A rug only:
 decor('rug oval', 3000, 1700)
 
+# ======================================================================= 1.0 floor talk: creaky boards
+# (scr_stealth "floor talk") Loose planks (o_decor25 "creak board"): along the spine from the
+# library door to the gallery archway (the way to the vault), one on the spine's east half
+# towards the master suite door, and one in the gallery on the top row from the last laser gap
+# back left to the vault door. Both guards walk the spine (y 1040). Stepping onto one creaks:
+# 140 px walking, 100 px sneaking (tools/reach.py --floor checks where they are).
+decor('creak board', 1000, 990)   # spine: library door -> gallery archway
+decor('creak board', 1380, 1000)  # spine: just before the gallery archway (guard 1 waits 110 px away)
+decor('creak board', 2200, 990)   # spine: towards the master suite door
+decor('creak board', 1640, 548)   # gallery: the top row, right gap -> vault door
+
 r.save(order_after='h_apartment')

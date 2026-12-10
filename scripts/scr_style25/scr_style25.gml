@@ -814,6 +814,7 @@ function style25_catalog() {
         var _s = TopDownHouse_SmallItems;
         var _m = -1;   // painted at runtime (global.s25_made, see style25_assets): the art sheets have no beds
         var _d = -2;   // painted at runtime (global.s25_decor, see style25_paint_decor in scr_night25)
+        var _c = -3;   // drawn with boxes in style25_prop_draw (no sheet at all): the creaky board
         _cat = {
             // living room
             sofa:           style25_entry(_f,  24, 167, 49, 26, 12),
@@ -857,6 +858,7 @@ function style25_catalog() {
             rug_long:       style25_entry(_f, 168,  64, 32, 48,  0),
             rug_oval:       style25_entry(_f, 133,  50, 22, 12,  0),
             table_lamp:     style25_entry(_f,   2, 261, 13, 23,  4),
+            creak_board:    style25_entry(_c,   0,   0, 16,  3,  1),   // a loose plank: creaks underfoot (scr_stealth, 1.0)
 
             // --- v0.5 decor (ART_DIRECTION 3.5). Small things for tables, shelves and corners
             //     (o_decor25, from TopDownHouse_SmallItems):
@@ -898,6 +900,7 @@ function style25_catalog() {
         _cat.rug.flat = true;
         _cat.rug_long.flat = true;
         _cat.rug_oval.flat = true;
+        _cat.creak_board.flat = true;   // lies in the floor; never blocks (o_decor25 only)
         _cat.bed_single.bed = true;   // a sleeper lying on it is drawn on top (o_npc25 End Step)
         _cat.bed_double.bed = true;
         // Big enough to hide in (E Hide, see "hiding" in scr_stealth)
@@ -1001,8 +1004,57 @@ function style25_prop_create() {
     }
 }
 
+/// A creaky board's warning glint (scr_stealth "floor talk"): true while the burglar's box centre
+/// is within CREAK_GLINT_DIST of the board's seam AND the blink is in its on half (every 40
+/// frames: 20 on, 20 off at 60 fps). Run in the board's scope; used by both draw paths below.
+function style25_creak_glint_on() {
+    if (((current_time div 333) mod 2) != 0) return false;
+    var _mx = (art_x1 + art_x2) / 2;
+    var _my = art_y1 + S25;
+    var _near = false;
+    with (o_player) {
+        if (point_distance(box_cx(), box_cy(), _mx, _my) < CREAK_GLINT_DIST) _near = true;
+    }
+    return _near;
+}
+
+/// Night only, run from style25_prop_emit (scr_night25) AFTER the light map: the light map
+/// multiplies the board's seam down to the colour of any other plank joint, so a faint pale
+/// sheen is put back on the seam (the loose plank catching what light there is) and the glint
+/// is drawn here at full strength. Needs no mains power.
+function style25_creak_emit() {
+    if (style25_someone_in_front(art_x1, art_y1, art_x2, art_y2, depth)) return;
+    var _sy = art_y1 + S25;
+    draw_box(art_x1 + S25, _sy, art_x2 - S25, _sy + S25, make_color_rgb(255, 236, 200), 0.10);
+    if (style25_creak_glint_on()) {
+        draw_box(art_x1 + 9 * S25, _sy, art_x1 + 10 * S25, _sy + S25, make_color_rgb(255, 236, 200), 0.9);
+        gpu_set_texfilter(true);
+        gpu_set_blendmode(bm_add);
+        draw_sprite_ext(spr_glow, 0, art_x1 + 9.5 * S25, _sy + 0.5 * S25, 10 * S25 / 96, 6 * S25 / 96, 0,
+            make_color_rgb(255, 236, 200), 0.35);
+        gpu_set_blendmode(bm_normal);
+        gpu_set_texfilter(false);
+    }
+}
+
 /// Run in the Draw event of o_prop25 and o_decor25.
+/// A creaky board (look.spr == -3, scr_stealth "floor talk") has no art on a sheet: it is drawn
+/// here on the art-pixel grid - a plank seam 1 art px tall across its 16 art px, a shade lighter
+/// than the wood, with a dark gap line on both sides so it reads against the ordinary joints,
+/// two dark nail heads, and while the burglar is within CREAK_GLINT_DIST one pale pixel on the
+/// seam that blinks (style25_creak_glint_on). At night style25_creak_emit redraws the sheen and
+/// the glint after the lighting.
 function style25_prop_draw() {
+    if (look.spr == -3) {
+        var _sy = art_y1 + S25;   // the seam: the middle art row of the board
+        draw_box(art_x1, _sy - S25, art_x2, _sy, make_color_rgb(40, 26, 26), 0.5);              // gap above
+        draw_box(art_x1, _sy, art_x2, _sy + S25, make_color_rgb(150, 104, 72), 0.8);            // the seam
+        draw_box(art_x1, _sy + S25, art_x2, _sy + 2 * S25, make_color_rgb(40, 26, 26), 0.6);    // gap below (shadow edge)
+        draw_box(art_x1 + 2 * S25, _sy, art_x1 + 3 * S25, _sy + S25, make_color_rgb(52, 36, 34), 0.85);   // nails
+        draw_box(art_x2 - 3 * S25, _sy, art_x2 - 2 * S25, _sy + S25, make_color_rgb(52, 36, 34), 0.85);
+        if (style25_creak_glint_on()) draw_box(art_x1 + 9 * S25, _sy, art_x1 + 10 * S25, _sy + S25, make_color_rgb(255, 236, 200), 0.9);
+        return;
+    }
     if (!look.flat && look.hang == 0) {
         // Soft dark shadow on the floor around the foot.
         var _cx = (art_x1 + art_x2) / 2;

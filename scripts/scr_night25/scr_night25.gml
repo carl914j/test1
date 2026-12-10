@@ -854,6 +854,7 @@ function style25_window_lit_draw() {
 /// As bright as its light (off when the power is cut). Skipped while someone stands in front.
 /// Uses: look, flip, fade, depth, art_x1, art_y1, art_x2, art_y2, my_light, my_light_full.
 function style25_prop_emit(_power) {
+    if (look.spr == -3) { style25_creak_emit(); return; }   // a creaky board (scr_style25)
     var _parts = look.emit;
     if (!is_array(_parts)) return;
     var _a = _power ? 1 : 0;   // decor without a light of its own (fairy lights) is electric

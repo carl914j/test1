@@ -156,9 +156,15 @@ function stealth_noise(_x, _y, _radius, _loudness, _through_walls = false, _igno
 /// Run by o_player every step in a 2.5D room: walking makes a footstep sound every
 /// STEALTH_STEP_EVERY frames, sneaking (Shift) makes none. Each footstep also kicks up a
 /// little dust puff (style25_dust_add). In the hideout footsteps make no sound (nobody to hear).
+/// Floor talk (1.0): how far a walking step carries depends on the floor under the burglar
+/// (floor_noise_at below: a rug is quiet, tiles are loud), and so does its pitch. The sound ring
+/// stealth_noise leaves on the floor shows that reach. A creaky board (creak_step below) creaks
+/// on the step onto it, even when sneaking.
+/// Uses: step_noise_t, sneaking (o_player).
 function stealth_footsteps() {
     var _moved = (x != xprevious || y != yprevious);
     if (!_moved) return;
+    creak_step();   // a step onto a creaky board (only checked while moving)
     step_noise_t += 1;
     if (sneaking) {
         // Sneaking: a very soft step only you can hear, half as often (you are half as fast).
@@ -171,9 +177,132 @@ function stealth_footsteps() {
     if (step_noise_t >= STEALTH_STEP_EVERY) {
         step_noise_t = 0;
         style25_dust_add();
-        sfx(snd_step);
-        if (room != hideout) stealth_noise(box_cx(), box_cy(), STEALTH_STEP_RADIUS, STEALTH_STEP_LOUD);
+        var _f = floor_noise_at(box_cx(), box_cy());
+        sfx(snd_step, undefined, undefined, 1, _f.pitch * random_range(0.95, 1.05));
+        if (room != hideout) stealth_noise(box_cx(), box_cy(), _f.radius, _f.loud);
     }
+}
+
+
+// ============================================================== floor talk and creaky boards (1.0)
+//
+// How it plays:
+//   - A WALKING footstep carries as far as the floor lets it: a rug or carpet swallows it, wood
+//     is the old normal, tiles ring out. The sound ring on the floor (stealth_noise) shows it.
+//     Sneaking steps stay silent on every floor.
+//   - A creaky board (o_decor25, kind "creak board": a loose plank drawn as a thin seam on a wood
+//     floor) creaks LOUDLY on the step onto it - walking or sneaking (sneaking: smaller and
+//     quieter, but still heard). Standing on it, or walking along it, creaks only once: the next
+//     creak needs a step off and back on. Up close a nail head glints so you can spot it.
+
+#macro FLOOR_CARPET_R      70     // carpet and rugs: how far a walking step is heard (room pixels)
+#macro FLOOR_CARPET_LOUD   0.15   //   how much it fills a listener's "?"
+#macro FLOOR_CARPET_PITCH  0.85   //   the step sounds lower and softer
+#macro FLOOR_WOOD_R        STEALTH_STEP_RADIUS   // wood and light wood: the old footstep (120)
+#macro FLOOR_WOOD_LOUD     STEALTH_STEP_LOUD     //   (0.25)
+#macro FLOOR_WOOD_PITCH    1
+#macro FLOOR_TILE_R        160    // tiles: loud and clacky
+#macro FLOOR_TILE_LOUD     0.30
+#macro FLOOR_TILE_PITCH    1.2
+#macro FLOOR_SNOW_R        100    // snow outside: a muffled crunch
+#macro FLOOR_SNOW_LOUD     0.20
+#macro FLOOR_SNOW_PITCH    0.8
+#macro FLOOR_DIRT_R        110    // frozen dirt (paths, drives)
+#macro FLOOR_DIRT_LOUD     0.22
+#macro FLOOR_DIRT_PITCH    0.9
+#macro CREAK_RADIUS        140    // a creaky board stepped on while walking: how far it is heard
+#macro CREAK_LOUD          0.5    //   half a "?" at once
+#macro CREAK_RADIUS_SNEAK  100    // ... while sneaking (still heard!)
+#macro CREAK_LOUD_SNEAK    0.25
+#macro CREAK_PAD           2      // room pixels round a board's art that still count as on it
+#macro CREAK_GLINT_DIST    48     // the burglar this close (room pixels): the board's nail glints
+
+/// What kind of floor a floor style name is, tested in the same order as style25_floor_draw
+/// (scr_style25): "snow", "dirt", "wood" (also "wood light"), "carpet" (also "pattern"),
+/// "tile"; anything else is drawn as plain boards, so it counts as "wood".
+function floor_kind_of_style(_style) {
+    var _s = string_lower(_style);
+    if (string_pos("snow", _s) > 0) return "snow";
+    if (string_pos("dirt", _s) > 0) return "dirt";
+    if (string_pos("light", _s) > 0) return "wood";
+    if (string_pos("wood", _s) > 0) return "wood";
+    if (string_pos("carpet", _s) > 0 || string_pos("pattern", _s) > 0) return "carpet";
+    if (string_pos("tile", _s) > 0) return "tile";
+    return "wood";
+}
+
+/// What kind of floor is at the room point (_x, _y): "carpet", "wood", "tile", "snow" or "dirt".
+///   1. a rug lying there (an o_decor25 lying flat whose kind starts with "rug") -> "carpet";
+///   2. else the o_floor25 there that is drawn on top (the LOWEST depth: indoor 60, dirt 64,
+///      snow 65; indoor floors never overlap, tools/reach.py --floor checks it);
+///   3. no floor at all -> "wood".
+function floor_kind_at(_x, _y) {
+    var _rug = false;
+    with (o_decor25) {
+        if (look.flat && string_pos("rug", string_lower(string_trim(kind))) == 1
+            && _x >= art_x1 && _x < art_x2 && _y >= art_y1 && _y < art_y2) _rug = true;
+    }
+    if (_rug) return "carpet";
+    var _style = "";
+    var _best = 1000000;
+    with (o_floor25) {
+        if (depth < _best && _x >= bbox_left && _x < box_x2() && _y >= bbox_top && _y < box_y2()) {
+            _best = depth;
+            _style = style;
+        }
+    }
+    if (_style == "") return "wood";
+    return floor_kind_of_style(_style);
+}
+
+/// How a walking footstep at (_x, _y) sounds: { radius (room px), loud (how much it fills a
+/// listener's "?"), pitch (of snd_step) } for the floor there (floor_kind_at).
+/// ("Light sleepers" still hear it 1.5x as far: stealth_npc_would_hear.)
+function floor_noise_at(_x, _y) {
+    var _kind = floor_kind_at(_x, _y);
+    if (_kind == "carpet") return { radius: FLOOR_CARPET_R, loud: FLOOR_CARPET_LOUD, pitch: FLOOR_CARPET_PITCH };
+    if (_kind == "tile") return { radius: FLOOR_TILE_R, loud: FLOOR_TILE_LOUD, pitch: FLOOR_TILE_PITCH };
+    if (_kind == "snow") return { radius: FLOOR_SNOW_R, loud: FLOOR_SNOW_LOUD, pitch: FLOOR_SNOW_PITCH };
+    if (_kind == "dirt") return { radius: FLOOR_DIRT_R, loud: FLOOR_DIRT_LOUD, pitch: FLOOR_DIRT_PITCH };
+    return { radius: FLOOR_WOOD_R, loud: FLOOR_WOOD_LOUD, pitch: FLOOR_WOOD_PITCH };
+}
+
+/// The creaky board (an o_decor25 drawn procedurally, look.spr == -3, see style25_catalog) whose
+/// art (grown by CREAK_PAD on each side) holds the point (_x, _y), or noone.
+function creak_board_at(_x, _y) {
+    var _found = noone;
+    with (o_decor25) {
+        if (look.spr == -3 && _x >= art_x1 - CREAK_PAD && _x < art_x2 + CREAK_PAD
+            && _y >= art_y1 - CREAK_PAD && _y < art_y2 + CREAK_PAD) _found = id;
+    }
+    return _found;
+}
+
+/// Run by o_player (from stealth_footsteps) on every step it moves: a step ONTO a creaky board
+/// (the board under the feet centre is not the one it was on last time) creaks - loud while
+/// walking (CREAK_RADIUS, CREAK_LOUD), smaller while sneaking (CREAK_RADIUS_SNEAK,
+/// CREAK_LOUD_SNEAK). stealth_noise draws the sound ring. Nothing in the hideout.
+/// global.creak_prev: the board stepped on last (noone: on none); global.creak_room: the room
+/// it belongs to (both start again in a new room).
+/// Uses: sneaking (o_player).
+function creak_step() {
+    if (room == hideout) return;
+    if (!variable_global_exists("creak_room") || global.creak_room != room) {
+        global.creak_room = room;
+        global.creak_prev = noone;
+    }
+    var _cx = box_cx();
+    var _cy = box_cy();
+    var _board = creak_board_at(_cx, _cy);
+    if (_board != noone && _board != global.creak_prev) {
+        if (sneaking) {
+            stealth_noise(_cx, _cy, CREAK_RADIUS_SNEAK, CREAK_LOUD_SNEAK);
+        } else {
+            stealth_noise(_cx, _cy, CREAK_RADIUS, CREAK_LOUD);
+        }
+        sfx(snd_board_creak, _cx, _cy, sneaking ? 0.7 : 1);
+    }
+    global.creak_prev = _board;
 }
 
 /// Run by an o_npc25 (from stealth_noise) when it hears a sound at (_x, _y).

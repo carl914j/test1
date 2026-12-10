@@ -442,4 +442,13 @@ decor('wall sconce', 1256, 848)
 # Kitchen (no rug): a rug under the kitchen table
 decor('rug', 2020, 444)
 
+# ======================================================================= 1.0 floor talk: creaky boards
+# (scr_stealth "floor talk") Loose planks (o_decor25 "creak board") in the hall right in front of
+# the two locked doors, where you stand to pick them, and on the diagonal from the entry archway
+# to the study door. The guard's loop runs along y 690 through the west one. Stepping onto one
+# creaks: 140 px walking, 100 px sneaking (tools/reach.py --floor checks where they are).
+decor('creak board', 864, 716)    # in front of the master bedroom door
+decor('creak board', 1792, 716)   # in front of the study door
+decor('creak board', 1660, 670)   # archway -> study door shortcut
+
 r.save(order_after='h_cottage')

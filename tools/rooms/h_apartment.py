@@ -33,7 +33,8 @@ People and security
     facing the dead end) -> the whole hall east (waits 2 s at the east end) -> back to the right
     archway -> up into the living room (waits 3 s) -> across to the kitchen (waits 2 s) -> back
     to the left archway and down into the hall.
-  * SLEEPER on the double bed in the master bedroom. Footsteps within 120 px wake her: sneak.
+  * SLEEPER on the double bed in the master bedroom. Footsteps within 70 px wake her (the
+    bedroom is carpet: floor talk, scr_stealth; 120 px on wood): sneak next to the bed.
   * CAMERA A (left of the middle archway) and CAMERA B (right of the right archway) hang on the
     hall's top wall and sweep the hall (4 s per turn, 1 s pause, B is 5 s behind A). Their
     sweeps overlap in the middle of the hall; for about 1 s of every 10 s A looks west while B
@@ -489,5 +490,14 @@ decor('candle', 1462, 1056)
 # Landing (only the stair light): a sconce on the wall above, and a runner by the stairs
 decor('wall sconce', 780, 1312)
 decor('rug long', 560, 1460)
+
+# ======================================================================= 1.0 floor talk: creaky boards
+# (scr_stealth "floor talk") Loose planks (o_decor25 "creak board") on the light wood: right in
+# front of the office door and on the guard's line just left of it, and in the entry corridor
+# between the two lasers - right where you stop to wait for the lower beam on the way out.
+# Stepping onto one creaks: 140 px walking, 100 px sneaking (tools/reach.py --floor checks them).
+decor('creak board', 1732, 740)   # in front of the office door (where you pick it)
+decor('creak board', 1640, 780)   # the hall, the approach to the office door
+decor('creak board', 700, 1140)   # entry corridor, between the lasers
 
 r.save(order_after='h_townhouse')
