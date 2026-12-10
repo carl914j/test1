@@ -16,7 +16,7 @@ hide_prop = noone;   // the wardrobe (o_prop25) we are hiding in
 hide_target = noone; // the wardrobe in reach that E would climb into
 coin_hold = 0;       // 2.5D houses: frames C has been held (0 = not held; see player_coin_step)
 coin_aim = false;    // true while aiming a coin (C held COIN_TAP_FRAMES or longer)
-coin_aim_t = 0;      // frames spent aiming: swings the distance short-long-short
+coin_aim_t = 0;      // frames spent aiming: swings the distance long-short-long
 coin_cd = 0;         // frames until C works again after a throw
 coin_hear = [];      // while aiming: the o_npc25 that would hear the coin land (coin_aim_update)
 coin_aim_x = 0;      // while aiming: where the coin would land

@@ -7,7 +7,7 @@ function save_load() {
     // best_time: the quickest won run in seconds (0 = none yet, see scr_score).
     // vol_master, vol_music, vol_sfx: volumes 0..1 (scr_audio).
     // runs: runs finished so far (run_end); tips_seen: the First Night tips already shown,
-    // { tip id: true } (tip_try in scr_game). Tips only show while runs < 3.
+    // { tip id: true } (tip_step in scr_game). Tips only show while runs < TIP_RUNS (scr_game).
     global.save = { stash: 0, rep: 0, up_picks: 0, up_zone: 0, up_cut: 0, best_time: 0,
         vol_master: 1, vol_music: 0.8, vol_sfx: 1, runs: 0, tips_seen: {} };
     if (!file_exists(SAVE_FILE)) return;
@@ -22,6 +22,13 @@ function save_load() {
         var _names = variable_struct_get_names(_data);
         for (var _i = 0; _i < array_length(_names); _i++) {
             variable_struct_set(global.save, _names[_i], variable_struct_get(_data, _names[_i]));
+        }
+        // A save from before 'runs' existed: a player with progress is not new, so skip the
+        // First Night (cottage-only first route, tips, 'Goal:' footer).
+        if (!variable_struct_exists(_data, "runs")
+            && (global.save.stash > 0 || global.save.rep > 0 || global.save.best_time > 0
+                || global.save.up_picks > 0 || global.save.up_zone > 0 || global.save.up_cut > 0)) {
+            global.save.runs = TIP_RUNS;
         }
     } catch (_error) {
         show_debug_message("Save file unreadable, starting fresh: " + string(_error));

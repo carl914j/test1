@@ -1040,7 +1040,7 @@ function map_draw_header() {
 
     var _foot = "Click a lit house to go there";
     // The first runs (First Night) also say what the whole run is for.
-    if (global.save.runs < 3) _foot = "Goal: reach the Mansion and steal the Diamonds      " + _foot;
+    if (global.save.runs < TIP_RUNS) _foot = "Goal: reach the Mansion and steal the Diamonds      " + _foot;
     if (global.run.scouted) _foot += "      Town map: every twist is shown";
     draw_panel_ui(24, 1000, 24 + ui_text_width(_foot, 26) + 40, 1056, 1, UI_BORDER);
     ui_text(44, 1028, _foot, 26, UI_TEXT_DIM, 1);

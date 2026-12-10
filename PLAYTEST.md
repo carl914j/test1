@@ -172,7 +172,7 @@ play, and tell us whatever breaks.
 | E (hold, no picks left) | crack a safe by ear (2.5D houses; 3 s per pin) |
 | E (hold 2 s) | cut the power at a fuse box (the prompt says "Hold") |
 | E next to a wardrobe / tall cabinet | hide inside it (2.5D houses); E again climbs out |
-| C | C tap: throw a coin the way you face; hold C: aim (WASD turns, distance swings short-long), release to throw - the ring shows who will hear it |
+| C | C tap: throw a coin the way you face; hold C: aim (WASD turns, distance swings long-short), release to throw - the ring shows who will hear it |
 | F | kick a locked door in (loud!) |
 | Lockpick game | E or Space when the moving needle is in the green zone; Q gives up |
 | E / Space / Enter | close the results panel after a house |
@@ -380,6 +380,11 @@ each tip once ever, one at a time for 5 s, just above the key bar at the bottom:
 - [ ] **First route**: on the very first run (`runs` = 0) every stop of the first column is the
       cottage (no flat tutorial). For the first 3 runs the map footer starts with "Goal: reach the
       Mansion and steal the Diamonds". `python3 tools/render_map.py --test 2000 --first-run` checks it.
+- [ ] **Old save**: a `save.json` from before First Night (no `"runs"` key) with any progress
+      (stash, rep, an upgrade or a best time) loads with `runs` = `TIP_RUNS` (3): no cottage-only
+      route, no tips, no "Goal:" footer. A save with only volume settings stays a first run.
+- [ ] A tip counts as seen only after it has been up its full 5 s. Press Esc while a tip is still
+      waiting or showing: after the next launch it shows again.
 - To see the tips again: delete `save.json` (%LOCALAPPDATA%\test1\), or edit it: set `"runs"` to 0
   and `"tips_seen"` to `{}`.
 
@@ -494,7 +499,7 @@ All `#macro` lines sit at the top of their script, each with a comment:
 | Script | What you can tune |
 |---|---|
 | `scr_stealth` | `STEALTH_VIEW_RANGE` 300 (how far people see), `STEALTH_VIEW_HALF` 35 (cone half-angle), `STEALTH_STEP_EVERY` 20, `STEALTH_STEP_RADIUS` 120, `STEALTH_STEP_LOUD` 0.25 (footsteps), `STEALTH_DRAIN` 0.003 (eye meter drain), `STEALTH_SNEAK_SEE` 0.35 (how fast you are spotted while sneaking) |
-| `scr_stealth` (0.5) | `SEARCH_SPEED` 1.6, `SEARCH_BACK_SPEED` 1.2, `SEARCH_REACT` 0.5 s, `SEARCH_LOOK_TIME` 3 s, `SEARCH_STUCK_TIME` 1 s, `SEARCH_VIEW_EXTRA` 10 degrees, `SEARCH_CHECK_TIME` 1 s (opening a wardrobe), `COIN_START` 2, `COIN_RANGE` 160, `COIN_NOISE_RADIUS` 180, `COIN_TAP_FRAMES` 8 (shorter C press = quick throw), `COIN_AIM_MIN` 48 (shortest aimed throw), `COIN_AIM_TIME` 0.6 s (aim distance swing, each way), `COIN_COOLDOWN` 10 frames |
+| `scr_stealth` (0.5) | `SEARCH_SPEED` 1.6, `SEARCH_BACK_SPEED` 1.2, `SEARCH_REACT` 0.5 s, `SEARCH_LOOK_TIME` 3 s, `SEARCH_STUCK_TIME` 1 s, `SEARCH_VIEW_EXTRA` 10 degrees, `SEARCH_CHECK_TIME` 1 s (opening a wardrobe), `COIN_START` 2, `COIN_RANGE` 160, `COIN_NOISE_RADIUS` 180, `COIN_TAP_FRAMES` 15 (shorter C press, ~0.25 s = quick throw), `COIN_AIM_MIN` 48 (shortest aimed throw), `COIN_AIM_TIME` 0.6 s (aim distance swing, each way), `COIN_COOLDOWN` 10 frames |
 | `scr_audio` (0.5) | `AUDIO_NEAR` 120 / `AUDIO_FAR` 700 / `AUDIO_FAR_GAIN` 0.12 (how sounds fade with distance), `MUSIC_NIGHT_GAIN` 0.35, `MUSIC_DUCK` 0.3 (music under the alarm), `MUSIC_ALARM_GAIN` 0.45, `MUSIC_TENSE_GAIN` 0.4 (tension layer at full tension), `TENSION_SMOOTH` 0.03 (how fast the tension follows), `HEART_START` 0.55 (eye meter share where the heartbeat starts), `HEART_SLOW` 50 / `HEART_FAST` 22 (frames between beats), `HEART_GAIN_MIN` 0.5 / `HEART_GAIN_MAX` 0.9 (heartbeat volume) |
 | `scr_security` | `ALARM_TIME` 10 s, `CAMERA_VIEW_HALF` 28, `FUSE_HOLD_TIME` 2 s, `FUSE_NOISE_RADIUS` 200, `LASER_WARN_TIME` 0.3 s |
 | `scr_doors` | `DOOR_CREAK_RADIUS` 60, `DOOR_KICK_RADIUS` 400, `DOOR_KICK_LOUD` 1, `LOCK_MISS_RADIUS` 80, `LOCK_MISS_LOUD` 0.35, `SAFE_CRACK_TIME` 3 (seconds per pin to crack a safe by ear with no picks) |
@@ -543,10 +548,10 @@ from a throwaway script that copies `style25_light_at` (old and new) and reads t
 
 ## 9. Coin aiming and the tension layer (0.6)
 
-**Aiming a coin.** Tap C (shorter than `COIN_TAP_FRAMES`, 8 frames) and the coin flies the way you
+**Aiming a coin.** Tap C (shorter than `COIN_TAP_FRAMES`, 15 frames, about 0.25 s) and the coin flies the way you
 face, as far as it goes - as before. Hold C and you aim: the burglar stands still (no footsteps,
-WASD only turns them in 8 directions), the distance swings from `COIN_AIM_MIN` (48 px) out to
-`COIN_RANGE` (160 px) and back in `COIN_AIM_TIME` (0.6 s) each way, stopping 8 px before the
+WASD only turns them in 8 directions), the distance starts at `COIN_RANGE` (160 px), swings in to
+`COIN_AIM_MIN` (48 px) and back out in `COIN_AIM_TIME` (0.6 s) each way, stopping 8 px before the
 first wall or shut door. Time is NOT slowed down, and people can still spot you (sneaking with
 Shift still counts). Let go of C to throw at the white cross. After a throw C rests for
 `COIN_COOLDOWN` (10) frames. Hiding, starting to pick a lock, being busted or the results panel
@@ -587,7 +592,8 @@ Never while busted or with the results open.
   pulse drifting off the night music's beat (the two loops are the same length to the sample, and
   the tense one jumps to the night one's position when it starts; Ogg looping may still drift).
 - Aim feel: with no slow-down, is 0.6 s per swing too fast to land the cross where you want? Try
-  `COIN_AIM_TIME` 0.8-1.0 if it feels twitchy. Is 8 frames a good tap/hold split?
+  `COIN_AIM_TIME` 0.8-1.0 if it feels twitchy. Is 15 frames (0.25 s) a good tap/hold split, and does the aim starting at full
+  distance feel right?
 - The heartbeat: too loud or too busy over the music? Lower `HEART_GAIN_MAX` or raise `HEART_FAST`.
 - The ring and the marks must agree with what happens: throw at a spot where nobody is marked and
   check that nobody comes to look.

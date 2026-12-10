@@ -51,7 +51,7 @@
 #macro COIN_FLIGHT         0.45   // seconds a coin is in the air
 #macro COIN_NOISE_RADIUS   180    // how far the coin landing is heard
 #macro COIN_NOISE_LOUD     1      // full "?" at once: whoever hears it goes to look
-#macro COIN_TAP_FRAMES     8      // C held shorter than this (frames) is a tap: a quick throw the way you face
+#macro COIN_TAP_FRAMES     15     // C held shorter than this (frames, ~0.25 s) is a tap: a quick throw the way you face
 #macro COIN_AIM_MIN        48     // shortest aimed throw (room pixels)
 #macro COIN_AIM_TIME       0.6    // seconds the aimed distance takes to swing from shortest to longest
 #macro COIN_COOLDOWN       10     // frames after a throw before C does anything again
@@ -1125,7 +1125,7 @@ function coins_left() {
 /// Run by o_player every Step in a 2.5D house (o_player Step_0). Tap C: a coin flies the way the
 /// burglar faces, up to COIN_RANGE pixels over furniture, stopping before the first wall or shut
 /// door. Hold C (COIN_TAP_FRAMES or more): aim. The burglar stands still, WASD turns them, the
-/// distance swings short-long-short, and the earshot ring and marks show who would hear it
+/// distance swings long-short-long, and the earshot ring and marks show who would hear it
 /// (coin_aim_update, coin_aim_draw). Let go of C to throw at the aim point.
 /// Uses: coin_hold, coin_aim, coin_aim_t, coin_cd, coin_aim_x, coin_aim_y, coin_hear, facing.
 function player_coin_step() {
@@ -1232,13 +1232,14 @@ function coin_aim_reset() {
 
 /// Run by o_player every step while aiming: where the coin would land (coin_aim_x, coin_aim_y)
 /// and who would hear it there (coin_hear, the ids of those o_npc25).
-/// The distance swings from COIN_AIM_MIN out to COIN_RANGE and back in COIN_AIM_TIME seconds
-/// each way (it "lobs" out, then back), and stops short of the first wall like a tapped throw.
+/// The distance swings from COIN_RANGE in to COIN_AIM_MIN and back in COIN_AIM_TIME seconds
+/// each way. It starts long, so letting go early throws as far as a tap would (a short first
+/// swing would drop the coin at the burglar's feet). It stops short of the first wall like a tap.
 function coin_aim_update() {
     var _x = box_cx();
     var _y = box_cy();
     var _swing = coin_aim_t / (COIN_AIM_TIME * game_get_speed(gamespeed_fps));
-    var _pingpong = 1 - abs(1 - (_swing mod 2));   // 0 -> 1 -> 0 -> 1 ...
+    var _pingpong = abs(1 - (_swing mod 2));   // 1 -> 0 -> 1 -> 0 ... (starts long, so an early release throws far like a tap)
     var _len = COIN_AIM_MIN + (COIN_RANGE - COIN_AIM_MIN) * _pingpong;
     _len = min(_len, max(0, stealth_ray_length(_x, _y, facing, COIN_RANGE) - 8));
     var _lx = _x + lengthdir_x(_len, facing);

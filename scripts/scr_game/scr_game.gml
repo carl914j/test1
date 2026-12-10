@@ -12,8 +12,10 @@ function game_reset() {
     global.bust_reason = "";   // shown on the BUSTED screen
     global.bust_info = undefined;    // how you were caught, for the BUSTED debrief (stealth_bust)
     global.bust_watch = undefined;   // who is watching right now (o_stealth25 End Step)
-    // global.tips (First Night tips waiting to be shown) is NOT emptied here: a tip is marked
-    // seen when it is queued, so a tip still waiting at a bust or restart shows in the next house.
+    // global.tips (First Night tips waiting to be shown) is NOT emptied here: a tip is only
+    // marked seen once it has been shown in full (tip_step), so a tip still waiting at a bust or
+    // restart shows in the next house. (One still waiting when Esc quits is not saved as seen,
+    // so it shows again after the next launch.)
     // A tip that was half shown starts again from the beginning there.
     if (variable_global_exists("tips")) {
         for (var _i = 0; _i < array_length(global.tips); _i++) global.tips[_i].t = 0;
@@ -194,7 +196,8 @@ function bust_draw_unlock(_x, _y) {
 #macro TIP_RUNS 3     // tips are only shown in the first runs (global.save.runs counts them)
 
 /// Shows a one-time tip _text (id _id) at the bottom of the screen - only in the first TIP_RUNS
-/// runs, only once ever (global.save.tips_seen remembers it, written by save_write in run_end),
+/// runs, only once ever (global.save.tips_seen remembers it once tip_step has shown it in full;
+/// written by save_write in run_end),
 /// and at most 3 waiting at once. Safe to call every step: it returns at once when it has
 /// nothing to do. Uses: global.save.runs, global.save.tips_seen, global.tips.
 function tip_try(_id, _text) {
@@ -209,7 +212,6 @@ function tip_try(_id, _text) {
         if (global.tips[_i].tip_id == _id) return;   // already waiting
     }
     if (array_length(global.tips) >= 3) return;  // full: try again the next time it happens
-    variable_struct_set(global.save.tips_seen, _id, true);
     array_push(global.tips, { tip_id: _id, text: _text, t: 0 });
 }
 
@@ -222,7 +224,13 @@ function tip_step() {
     if (stealth_paused() || !style25_active()) return;   // same as tip_draw: never count a tip nobody sees
     var _tip = global.tips[0];
     _tip.t += 1;
-    if (_tip.t >= TIP_TIME) array_delete(global.tips, 0, 1);
+    if (_tip.t >= TIP_TIME) {
+        // Seen only now it has been shown (not when queued: a tip still waiting at Esc would be
+        // saved as seen and never show).
+        if (!is_struct(global.save.tips_seen)) global.save.tips_seen = {};
+        variable_struct_set(global.save.tips_seen, _tip.tip_id, true);
+        array_delete(global.tips, 0, 1);
+    }
 }
 
 /// Run by o_game in Draw GUI: the first waiting tip, one line in a panel centred just above the
