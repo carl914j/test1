@@ -567,6 +567,11 @@ function npc_relight_step() {
     relight_t += 1;
     if (relight_t < LAMP_RELIGHT_WAIT) return true;
     lamp_relight(_lamp);
+    // Somebody keeps switching their lamps off: a bit jumpier, and they say so (nerves, below).
+    // The line goes by the level BEFORE the raise: the first time is "Who turned this off?".
+    var _was_jumpy = jumpy;
+    jumpy_raise(1);
+    npc_bark(bark_line("lamp", _was_jumpy, kind));
     search_lamp = noone;
     return false;
 }
@@ -719,6 +724,7 @@ function stealth_glyph_filled(_rows, _gx, _gy) {
 /// Run by o_npc25 in Draw End (after the night lighting, so it stays readable):
 /// "z" while asleep, a "?" that fills with what they heard, "!" when they see you,
 /// "..." while chatting, an arrow just before a talker glances or a patrol walks on (scr_juice).
+/// Nerves (end of this file): the jumpy pips and a bark's speech bubble.
 /// "!" and "?" are pixel glyphs (stealth_draw_glyph) that pop in at
 /// 2x for a few frames, then settle at 1x (whole scales only, ART_DIRECTION.md 3.6).
 function stealth_npc_draw_marks() {
@@ -728,6 +734,7 @@ function stealth_npc_draw_marks() {
     if (_lying) _head = box_y2() - 34;
     var _mark_y = _head + 8;     // bottom edge of a glyph: about where the old text marks sat
     var _norm_h = 0;             // art px the normal glyph reaches above _mark_y (0: none drawn)
+    var _bark_h = 0;             // the most _norm_h can reach in this state (a bark bubble sits still above it)
     var _tell_dir = npc_tell_dir();   // -1, or where they are about to look / walk (scr_juice)
 
     draw_set_halign(fa_center);
@@ -747,14 +754,16 @@ function stealth_npc_draw_marks() {
         var _bang_scale = (seen_pop > 0.35) ? 2 : 1;
         stealth_draw_glyph("!", _cx, _mark_y - 6 * seen_pop, _bang_scale, STEALTH_RED, 1);
         _norm_h = 11 * _bang_scale + 6 * seen_pop / S25;
+        _bark_h = 22 + 6 / S25;   // the tallest "!" (2x, popping): a bubble above it never moves
     } else if (search != "") {
         // Searching: a "?" that bounces in when the search starts (q_pop: 2x for its first
         // 6 frames), orange while they open a wardrobe.
         var _bounce = abs(sin(q_pop * pi * 2)) * q_pop;
         var _qcol = (search == "check") ? STEALTH_ORANGE : STEALTH_YELLOW;
-        var _q_scale = (q_pop > 0.72) ? 2 : 1;
+        var _q_scale = (q_pop > 0.72 || search == "listen") ? 2 : 1;   // 2x while listening (nerves)
         stealth_draw_glyph("?", _cx, _mark_y - 10 * _bounce, _q_scale, _qcol, 1);
         _norm_h = 11 * _q_scale + 10 * _bounce / S25;
+        _bark_h = 22 + 10 / S25;  // the tallest "?" (2x, bouncing): a bubble above it never moves
     } else if (kind == "sleeper" && state == "wake") {
         // Getting up: "!?" side by side
         stealth_draw_glyph("!", _cx - 5 * S25, _mark_y, 1, STEALTH_ORANGE, 1);
@@ -774,8 +783,8 @@ function stealth_npc_draw_marks() {
         // turn (npc_tell_dir in scr_juice). Only drawing: it changes nothing about what they do.
         stealth_draw_glyph(npc_tell_glyph(_tell_dir), _cx, _mark_y, 1, STEALTH_YELLOW, 1);
         _norm_h = 7;
-    } else if (kind == "talker" && !glancing) {
-        // Speech bubble
+    } else if (kind == "talker" && !glancing && !npc_barking()) {
+        // Speech bubble (not while they bark a line: npc_bark_draw below)
         draw_panel(_cx - 13, _head - 13, _cx + 13, _head + 3, 5, c_white, 0.9);
         ui_text(_cx, _head - 6, "...", 10, HUD_DARK, 0.6 + 0.4 * sin(current_time / 220));
     } else if (kind == "sleeper" && state == "awake") {
@@ -789,8 +798,10 @@ function stealth_npc_draw_marks() {
     // Its bottom sits 8 art px above the mark slot, or 2 art px above the top of the glyph
     // actually drawn there (a glyph is 11 art px tall at 1x, 22 at 2x, plus any bounce),
     // so it never overlaps the normal mark.
+    var _top_y = _mark_y - ceil(_norm_h) * S25;   // the top of the marks drawn so far (the bark goes above)
     if (stealth_preview_hears(id)) {
         var _extra_y = _mark_y - max(8, ceil(_norm_h) + 2) * S25;
+        _top_y = _extra_y - 11 * S25;
         var _pulse = 0.6 + 0.4 * sin(current_time / 120);
         if (_lying) {
             ui_text(_cx - 3 * S25, _extra_y - 6 * S25, "z", 12, STEALTH_ORANGE, _pulse);
@@ -799,6 +810,14 @@ function stealth_npc_draw_marks() {
             stealth_draw_glyph("?", _cx, _extra_y, 1, STEALTH_YELLOW, _pulse);
         }
     }
+
+    // Nerves (end of this file): the jumpy pips just under the marks, and a bark's speech bubble
+    // above every mark, so it never covers a "?" or "!".
+    if (!_lying) jumpy_pips_draw(_cx, _mark_y);
+    // The bubble's bottom: above the highest the marks can reach in this state (_bark_h), not the
+    // bouncing "?" itself, so it does not jump about while the "?" pops in.
+    var _bark_top = min(_top_y, _mark_y - ceil(max(_norm_h, _bark_h)) * S25);
+    if (npc_barking()) npc_bark_draw(_cx, min(_bark_top, _head + 3) - 2 * S25);
 
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
@@ -813,6 +832,7 @@ function stealth_npc_draw_marks() {
 //   "go"    - walking to the spot (search_x, search_y), dropping breadcrumbs (trail) on the way
 //   "look"  - at the spot (or stuck): looking left and right for SEARCH_LOOK_TIME seconds
 //   "check" - opening the wardrobe they saw the burglar climb into (search_wardrobe)
+//   "listen" - stopped by the wardrobe the burglar hides in, listening (nerves, end of this file)
 //   "back"  - walking back along the breadcrumbs to where the search started
 // The way back follows the breadcrumbs, so it always works: they only walk where they
 // walked before. A patrol is then back on its route line and walks on to the same next point.
@@ -849,13 +869,23 @@ function stealth_search_start(_x, _y, _kind = "noise") {
     go_t = 0;
     walking = false;
     alert_t = 0;
+    // Nerves (end of this file): a search that never sees the burglar is fruitless. A search that
+    // starts because they just lost sight of the burglar (kind "sight") already saw them.
+    // A redirect during a search (a noise heard while chasing a lost sighting) keeps search_saw.
+    search_saw = (_kind == "sight") || (_was != "" && search_saw);
+    glance_state = 0;     // no glance back over the shoulder yet
+    listened = false;     // no listening at a wardrobe yet
     // "Hmm?" - only when it is news (not when an ongoing walk is just redirected, and not
     // over and over while the alarm has everyone hunting).
     if (_was != "turn" && _was != "go" && !global.alarm_on) {
         q_pop = 1;
         sfx(snd_hmm, box_cx(), box_cy());
         // (Not for a lamp errand: nothing was heard, and the "lamp" tip in scr_security covers it.)
-        if (_kind != "lamp") tip_try("search", "They heard something and will come and look. Move away, or throw a coin (C) to lead them off.");
+        if (_kind != "lamp") {
+            tip_try("search", "They heard something and will come and look. Move away, or throw a coin (C) to lead them off.");
+            // "Hm? Who's there?" ... "THAT'S IT." (nerves) - not when they just saw the burglar
+            if (_kind != "sight" && !search_saw) npc_bark(bark_line("start", jumpy, kind));
+        }
     }
 }
 
@@ -965,20 +995,31 @@ function stealth_search_look(_arrived) {
 }
 
 /// Run by an o_npc25: head back home along the breadcrumbs.
+/// trail_start_len remembers how many breadcrumbs there were, for the glance back (nerves).
 /// A lamp errand still open here was given up (stuck, or too long on the way): the lamp
 /// stays noticed, so it is free darkness until the burglar switches it again.
 function stealth_search_back() {
     search = "back";
     search_t = 0;
+    trail_start_len = array_length(trail);   // a jumpy glance back comes half way home (jumpy_glance_step)
     stuck_t = 0;
     search_wardrobe = noone;
     search_lamp = noone;
 }
 
 /// Run by an o_npc25 back home: the search is over, the routine goes on.
+/// A fruitless search (search_saw still false, no alarm, not a lamp errand) raises jumpy by 1.
 /// Talkers and sleepers stand exactly on their spot again, facing the way they faced before.
 /// A patrol is back on its route line and simply walks on to the point it was heading for.
 function stealth_search_done() {
+    // A fruitless search (they never saw the burglar) makes them jumpier, and they mutter about it.
+    // Lamp errands raise it when the lamp is switched back on instead (npc_relight_step).
+    // The line goes by the level BEFORE the raise: the first time is "Just the house settling.".
+    if (!search_saw && !global.alarm_on && search_kind != "lamp") {
+        var _was_jumpy = jumpy;
+        jumpy_raise(1);
+        npc_bark(bark_line("end", _was_jumpy, kind));
+    }
     search = "";
     walking = false;
     stuck_t = 0;
@@ -1007,6 +1048,7 @@ function stealth_search_step() {
     var _fps = game_get_speed(gamespeed_fps);
     if (seeing) {
         // They can see the burglar: stand still and stare (losing sight restarts the search).
+        search_saw = true;   // not a fruitless search (nerves: no jumpy raise at the end)
         walking = false;
         view_target = point_direction(box_cx(), box_cy(), look_x, look_y);
         return;
@@ -1057,15 +1099,22 @@ function stealth_search_step() {
             var _swap = max(1, round(SEARCH_LOOK_SWAP * _fps));
             var _side = ((search_t div _swap) mod 2 == 0) ? 1 : -1;
             view_target = search_dir + _side * SEARCH_LOOK_TURN;
-            if (search_t >= SEARCH_LOOK_TIME * _fps) {
+            // Jumpy people look around longer (jumpy_look_time: 3 s at level 0 = SEARCH_LOOK_TIME).
+            if (search_t >= jumpy_look_time(jumpy) * _fps) {
                 if (stealth_search_wardrobe_near()) {
                     search = "check";
                     search_t = 0;
                     with (search_wardrobe) sfx(snd_wardrobe_open, box_cx(), box_y2());
-                } else {
+                } else if (!npc_listen_try()) {
+                    // Nobody hiding right next to them (or they listened already): back home.
                     stealth_search_back();
                 }
             }
+            break;
+
+        case "listen":
+            // Stopped next to the wardrobe the burglar hides in, listening (npc_listen_step).
+            npc_listen_step();
             break;
 
         case "check":
@@ -1098,6 +1147,8 @@ function stealth_search_step() {
                 stealth_search_done();
                 break;
             }
+            // Jumpy enough: half way home, a look back over the shoulder (feet stay put).
+            if (jumpy_glance_step()) break;
             var _crumb = trail[array_length(trail) - 1];
             var _away = stealth_npc_walk(_crumb.x, _crumb.y, SEARCH_BACK_SPEED);
             if (_away <= SEARCH_BACK_SPEED || stuck_t > SEARCH_STUCK_TIME * _fps) {
@@ -1123,9 +1174,10 @@ function stealth_search_wardrobe_near() {
     return point_distance(box_cx(), box_cy(), _wx, _wy) < 80;
 }
 
-/// Half the width of this o_npc25's vision cone: a bit wider while it is searching.
+/// Half the width of this o_npc25's vision cone: a bit wider while it is searching, and wider
+/// still the jumpier they are (jumpy_view_extra: SEARCH_VIEW_EXTRA at level 0).
 function stealth_npc_view_half() {
-    if (search != "") return STEALTH_VIEW_HALF + SEARCH_VIEW_EXTRA;
+    if (search != "") return STEALTH_VIEW_HALF + jumpy_view_extra(jumpy);
     return STEALTH_VIEW_HALF;
 }
 
@@ -1169,6 +1221,9 @@ function player_find_hide() {
 function player_hide(_prop) {
     hidden = true;
     hide_prop = _prop;
+    breath = 1;              // a full breath (breath_step, end of this file)
+    breath_hold = false;
+    global.breath_heart = 0;
     target = noone;
     use_target = noone;
     hide_target = noone;
@@ -1188,6 +1243,9 @@ function player_unhide() {
     }
     hidden = false;
     hide_prop = noone;
+    breath = 1;
+    breath_hold = false;
+    global.breath_heart = 0;
 }
 
 /// Run by o_player while hiding: does an awake o_npc25 overlap the burglar's box (where they
@@ -1201,7 +1259,9 @@ function player_unhide_blocked() {
 }
 
 /// Run by o_player in Draw End while hiding: two eyes peeking out of the wardrobe's door
-/// (so you can see where you are) and the "E Leave" prompt above it.
+/// (so you can see where you are; squeezed shut while holding your breath), the breath bar
+/// above them (nerves, end of this file) and the "E Leave" prompt above it.
+/// Uses: hide_prop, breath, breath_hold.
 function player_draw_hidden() {
     if (!instance_exists(hide_prop)) return;
     var _x = 0;
@@ -1216,16 +1276,30 @@ function player_draw_hidden() {
     // A dark gap in the door with two eyes that blink now and then
     draw_box(_x - 5 * _e, _y - 2 * _e, _x + 5 * _e, _y + 2 * _e, make_color_rgb(28, 18, 21), 0.95);   // INK (ART_DIRECTION.md)
     var _blink = ((current_time div 100) mod 30 == 0);
-    if (!_blink) {
+    if (breath_hold) {
+        // Holding your breath: eyes squeezed to a 1 art px slit
+        draw_box(_x - 3 * _e, _y, _x - _e, _y + _e, c_white, 1);
+        draw_box(_x + _e, _y, _x + 3 * _e, _y + _e, c_white, 1);
+        draw_box(_x - 2 * _e, _y, _x - _e, _y + _e, HUD_DARK, 1);
+        draw_box(_x + 2 * _e, _y, _x + 3 * _e, _y + _e, HUD_DARK, 1);
+    } else if (!_blink) {
         draw_box(_x - 3 * _e, _y - _e, _x - _e, _y + _e, c_white, 1);
         draw_box(_x + _e, _y - _e, _x + 3 * _e, _y + _e, c_white, 1);
         draw_box(_x - 2 * _e, _y - _e, _x - _e, _y + _e, HUD_DARK, 1);
         draw_box(_x + 2 * _e, _y - _e, _x + 3 * _e, _y + _e, HUD_DARK, 1);
     }
+    // The breath bar above the eyes, while someone listens or the breath is not full (breath_bar_draw)
+    if (breath_listener(hide_prop) != noone || breath < 1) breath_bar_draw(_x, _y - 4 * _e);
     if (!global.busted && !global.escaped) {
+        // Someone listening at this wardrobe: always say what Shift does (tips stop after a few runs).
+        // (The key boxes of prompt_draw fit one letter, so "Shift" goes in the text.)
+        var _listen = (breath_listener(hide_prop) != noone);
         if (player_unhide_blocked()) {
             // Someone stands right outside: leaving now would walk into them. Dimmed prompt.
-            prompt_draw(_x, _top - 16, [""], ["Someone is right outside"], [c_gray]);
+            if (_listen) prompt_draw(_x, _top - 16, [""], ["Hold Shift: hold your breath"], [c_white]);
+            else prompt_draw(_x, _top - 16, [""], ["Someone is right outside"], [c_gray]);
+        } else if (_listen) {
+            prompt_draw(_x, _top - 16, ["", "E"], ["Hold Shift: hold your breath", "Leave"], [c_white, c_white]);
         } else {
             prompt_draw(_x, _top - 16, ["E"], ["Leave"], [c_white]);
         }
@@ -1627,4 +1701,368 @@ function knock_aim_draw() {
     var _dy = round(_y / _e) * _e;
     draw_box(_dx - _e, _dy - _e, _dx + _e, _dy + _e, c_white, 0.9);   // 2 x 2 art px
     stealth_earshot_ring_draw(_x, _y, KNOCK_RADIUS);
+}
+
+
+// ============================================================== nerves: jumpy guards, barks, holding your breath (1.0)
+//
+// JUMPY: every person (o_npc25) has a nerve level `jumpy` from 0 to JUMPY_MAX for this house.
+//   +1 for every fruitless search (stealth_search_done: they never saw the burglar) and for every
+//   lamp they switch back on (npc_relight_step). -1 after JUMPY_CALM_TIME seconds of calm (nothing
+//   heard, not searching). The higher it is, the longer they look around (jumpy_look_time), the
+//   wider their cone while searching (jumpy_view_extra), from level 2 a glance back over the
+//   shoulder half way home (jumpy_glance_step), and at level 3 patrols walk faster. Gentle first
+//   nights (map_gentle_run) stop at JUMPY_GENTLE_MAX. 1-3 orange pips under the head marks show it.
+// BARKS: short speech bubbles (npc_bark): when a search starts, when a fruitless one ends, when a
+//   lamp is switched back on, and when they stop to listen. One on screen at a time.
+// HOLD YOUR BREATH: a searcher who ends a look right next to the wardrobe the burglar hides in
+//   (without having seen them climb in) stops to LISTEN (npc_listen_try / npc_listen_step). Hold
+//   Shift to hold your breath (breath_step); breathing (or a gasp when the breath runs out) gets
+//   the wardrobe opened. Holding until they give up pays one close call through the brush rule
+//   (nerve_step in scr_score), never from here.
+
+#macro JUMPY_MAX          3      // highest nerve level
+#macro JUMPY_CALM_TIME    25     // seconds without a "?" and without searching before the level drops by 1
+#macro JUMPY_GENTLE_MAX   1      // gentle first nights (map_gentle_run): never above this
+#macro JUMPY_GLANCE_LEVEL 2      // from this level: a glance back over the shoulder on the way home
+#macro JUMPY_GLANCE_TIME  30     // frames of that glance
+#macro JUMPY_PATROL_LEVEL 3      // from this level patrols walk faster ...
+#macro JUMPY_PATROL_SPEED 1.4    // ... at this speed (room pixels per step; normal 1.2)
+#macro JUMPY_PIP_DIST     300    // the pips show while the burglar is this close (room pixels)
+#macro JUMPY_PIP_COL      STEALTH_ORANGE
+#macro BARK_TIME          96     // frames a bark stays up (1.6 s)
+#macro BARK_GAP           240    // frames before the same person barks again
+#macro BARK_DIST          520    // room pixels: further from the burglar than this, they say nothing
+#macro BARK_PX            11     // text size of a bark (room pixels; the talker "..." is 10, prompts 12)
+#macro BARK_MAX_CHARS     28     // the longest bark line (tools/search_sim.py checks the tables)
+#macro BREATH_HOLD        2.2    // seconds a full breath lasts while Shift is held
+#macro BREATH_HOLD_GENTLE 3.0    // the same on gentle first nights (map_gentle_run)
+#macro BREATH_REFILL      1.5    // seconds to refill an empty breath while not holding
+#macro LISTEN_TIME        1.6    // seconds a searcher listens at a wardrobe (at jumpy 0) ...
+#macro LISTEN_JUMPY       0.2    // ... plus this per jumpy level (level 3: 2.2 s = a full breath)
+#macro LISTEN_DIST        56     // room pixels, person box centre to burglar box centre (= NERVE_HIDE_DIST)
+#macro BREATH_LEAK        0.012  // what a listener hears per frame while you breathe (1 = they open it)
+#macro GASP_RADIUS        60     // how far a gasp is heard (room pixels)
+#macro GASP_LOUD          1      // a gasp fills the "?" at once
+#macro BREATH_COL         make_color_rgb(170, 210, 255)
+
+/// How long (seconds) a person at nerve level _lvl looks around at the spot.
+/// Level 0 is SEARCH_LOOK_TIME (3 s).
+function jumpy_look_time(_lvl) {
+    var _times = [SEARCH_LOOK_TIME, 3.75, 4.5, 5];
+    return _times[clamp(_lvl, 0, JUMPY_MAX)];
+}
+
+/// How many degrees (each side) the vision cone of a searcher at nerve level _lvl widens.
+/// Level 0 is SEARCH_VIEW_EXTRA (10).
+function jumpy_view_extra(_lvl) {
+    var _extra = [SEARCH_VIEW_EXTRA, 13, 16, 20];
+    return _extra[clamp(_lvl, 0, JUMPY_MAX)];
+}
+
+/// Run by an o_npc25: _n levels jumpier (at most JUMPY_MAX, or JUMPY_GENTLE_MAX on a gentle
+/// first night), and the calm timer starts again. Uses: jumpy, calm_t.
+function jumpy_raise(_n) {
+    var _cap = map_gentle_run() ? JUMPY_GENTLE_MAX : JUMPY_MAX;
+    jumpy = min(_cap, jumpy + _n);
+    calm_t = 0;
+}
+
+/// Run by o_npc25 in its Step event (not while stealth_paused): calming down, the patrol's
+/// walking speed, the bark gap, and the bark on screen counting down if it is theirs.
+/// Uses: jumpy, calm_t, heard, search, kind, walk_speed, walk_base, bark_gap.
+function jumpy_step() {
+    var _fps = game_get_speed(gamespeed_fps);
+    // Calm: nothing heard and not searching. Every JUMPY_CALM_TIME seconds of it: one level down.
+    if (heard <= 0 && search == "") {
+        calm_t += 1;
+    } else {
+        calm_t = 0;
+    }
+    if (calm_t >= JUMPY_CALM_TIME * _fps && jumpy > 0) {
+        jumpy -= 1;
+        calm_t = 0;
+    }
+    // Very jumpy patrols walk their route faster.
+    if (kind == "patrol") {
+        walk_speed = (jumpy >= JUMPY_PATROL_LEVEL) ? JUMPY_PATROL_SPEED : walk_base;
+    }
+    bark_gap = max(0, bark_gap - 1);
+    if (npc_barking()) global.bark_t -= 1;
+}
+
+/// Run by an o_npc25 in the "back" part of a search: from JUMPY_GLANCE_LEVEL on, once per search,
+/// when half of the breadcrumbs home are walked (trail_start_len, set by stealth_search_back),
+/// they stop and look back over the shoulder at the spot for JUMPY_GLANCE_TIME frames.
+/// The feet never move during the glance. Returns true while glancing (no walking this step).
+/// Uses: glance_state (0 not yet, 1 glancing, 2 done), glance_t, jumpy, trail, trail_start_len.
+function jumpy_glance_step() {
+    if (glance_state == 0 && jumpy >= JUMPY_GLANCE_LEVEL && array_length(trail) * 2 <= trail_start_len) {
+        glance_state = 1;
+        glance_t = JUMPY_GLANCE_TIME;
+    }
+    if (glance_state != 1) return false;
+    walking = false;
+    view_target = point_direction(box_cx(), box_cy(), search_x, search_y);
+    glance_t -= 1;
+    if (glance_t <= 0) glance_state = 2;   // done: the walk home goes on next step
+    return true;
+}
+
+/// Run by an o_npc25 in Draw End (stealth_npc_draw_marks): 1-3 orange pips (2 x 2 art px, with
+/// a dark outline) in a row just under the marks at _mark_y, while jumpy >= 1 and the burglar
+/// is within JUMPY_PIP_DIST. Uses: jumpy.
+function jumpy_pips_draw(_cx, _mark_y) {
+    if (jumpy < 1) return;
+    var _ex = box_cx();
+    var _ey = box_cy();
+    var _dist = infinity;
+    with (o_player) _dist = point_distance(_ex, _ey, box_cx(), box_cy());
+    if (_dist > JUMPY_PIP_DIST) return;
+    var _e = S25;
+    var _n = min(jumpy, JUMPY_MAX);
+    var _w = 3 * _n + 1;   // art px: a 1 px outline round and between the 2 px pips
+    var _x1 = round(_cx / _e) * _e - floor(_w / 2) * _e;
+    var _y1 = round(_mark_y / _e) * _e + _e;
+    draw_box(_x1, _y1, _x1 + _w * _e, _y1 + 4 * _e, STEALTH_INK_CHAR, 1);
+    for (var _k = 0; _k < _n; _k++) {
+        var _px = _x1 + (1 + 3 * _k) * _e;
+        draw_box(_px, _y1 + _e, _px + 2 * _e, _y1 + 3 * _e, JUMPY_PIP_COL, 1);
+    }
+}
+
+/// The bark line for _event ("start", "end", "lamp" or "listen") at nerve level _lvl for a person
+/// of kind _kind (sleepers blame the cat when a search ends). "end" and "lamp" are called with
+/// the level from just BEFORE their raise (else level 0's line could never show: a raise always
+/// leaves 1 or more), so the line counts the times: "Just the house settling." the first time.
+/// Every table has JUMPY_MAX + 1 lines (tools/search_sim.py checks it, and their length).
+function bark_line(_event, _lvl, _kind) {
+    var _lines = [];
+    switch (_event) {
+        case "start":
+            _lines = ["Hm? Who's there?", "Again?", "I heard that.", "THAT'S IT."];
+            break;
+        case "end":
+            if (_kind == "sleeper") {
+                _lines = ["Stupid cat.", "That cat again...", "...that's no cat.", "...that's no cat."];
+            } else {
+                _lines = ["Just the house settling.", "Second time tonight...", "Somebody's here. I know it.", "Next time I'm ready."];
+            }
+            break;
+        case "lamp":
+            _lines = ["Who turned this off?", "Off AGAIN?", "Off AGAIN?", "Off AGAIN?"];
+            break;
+        case "listen":
+            _lines = ["...hello?", "...hello?", "...hello?", "...hello?"];
+            break;
+        default:
+            return "";
+    }
+    return _lines[clamp(_lvl, 0, array_length(_lines) - 1)];
+}
+
+/// The bark slot (one bark on screen at a time): made the first time it is needed, and emptied
+/// when the room changes. global.bark_who (the person, or noone), global.bark_text, global.bark_t
+/// (frames left), global.bark_room.
+function bark_slot_ready() {
+    if (!variable_global_exists("bark_who") || global.bark_room != room) {
+        global.bark_who = noone;
+        global.bark_text = "";
+        global.bark_t = 0;
+        global.bark_room = room;
+    }
+}
+
+/// Is this o_npc25's bark on screen right now?
+function npc_barking() {
+    bark_slot_ready();
+    return (global.bark_who == id && global.bark_t > 0);
+}
+
+/// Run by an o_npc25: say _text in a speech bubble for BARK_TIME frames. Not during the alarm,
+/// once busted or paused, within BARK_GAP frames of their last bark, or further than BARK_DIST
+/// from the burglar. One bark at a time: someone else's bark that is still up stays if they are
+/// nearer to the burglar; else this one takes its place. Uses: bark_gap.
+function npc_bark(_text) {
+    if (_text == "") return;
+    if (stealth_paused() || global.alarm_on || global.busted) return;   // stealth_paused first: it checks the globals exist
+    if (bark_gap > 0) return;
+    var _ex = box_cx();
+    var _ey = box_cy();
+    var _bx = _ex;
+    var _by = _ey;
+    with (o_player) {
+        _bx = box_cx();
+        _by = box_cy();
+    }
+    var _dist = point_distance(_ex, _ey, _bx, _by);
+    if (_dist > BARK_DIST) return;
+    bark_slot_ready();
+    var _who = global.bark_who;
+    if (global.bark_t > 0 && _who != id && instance_exists(_who)) {
+        var _their = infinity;
+        with (_who) _their = point_distance(box_cx(), box_cy(), _bx, _by);
+        if (_their < _dist) return;   // the nearer one keeps talking
+    }
+    global.bark_who = id;
+    global.bark_text = _text;
+    global.bark_t = BARK_TIME;
+    bark_gap = BARK_GAP;
+}
+
+/// Run by an o_npc25 in Draw End (stealth_npc_draw_marks) while its bark is up: the line in a
+/// white speech bubble (the talker "..." style) centred on _cx, its bottom edge at _bottom.
+/// Fades in over 6 frames and out over the last 12.
+function npc_bark_draw(_cx, _bottom) {
+    var _text = global.bark_text;
+    var _age = BARK_TIME - global.bark_t;
+    var _alpha = clamp(min((_age + 1) / 6, global.bark_t / 12), 0, 1);
+    var _w = ui_text_width(_text, BARK_PX) + 16;
+    var _h = BARK_PX + 6;
+    var _x1 = clamp(_cx - _w / 2, 4, max(4, room_width - _w - 4));
+    draw_panel(_x1, _bottom - _h, _x1 + _w, _bottom, 5, c_white, 0.9 * _alpha);
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_middle);
+    ui_text(_x1 + _w / 2, _bottom - _h / 2, _text, BARK_PX, HUD_DARK, _alpha);
+}
+
+/// Run by an o_npc25 whose look-around is over and who has no wardrobe to open: is the burglar
+/// hiding right here (box centres closer than LISTEN_DIST), in a wardrobe they did NOT see them
+/// climb into? Then they stop and listen (search "listen", npc_listen_step) - once per search.
+/// Returns true if they started listening. Uses: listened, search_wardrobe, listen_prop, listen_heard.
+function npc_listen_try() {
+    if (listened || global.alarm_on) return false;
+    var _prop = noone;
+    var _px = 0;
+    var _py = 0;
+    with (o_player) {
+        if (hidden && instance_exists(hide_prop)) {
+            _prop = hide_prop;
+            _px = box_cx();
+            _py = box_cy();
+        }
+    }
+    if (_prop == noone || search_wardrobe == _prop) return false;
+    if (point_distance(box_cx(), box_cy(), _px, _py) >= LISTEN_DIST) return false;
+    search = "listen";
+    search_t = 0;
+    walking = false;
+    listen_prop = _prop;
+    listen_heard = 0;
+    listened = true;
+    bark_gap = 0;   // the "...hello?" is the warning that matters: the gap since their "Hm?" does not stop it
+    npc_bark(bark_line("listen", jumpy, kind));
+    tip_try("breath", "Someone is listening. Hold Shift to hold your breath - but not for too long.");
+    return true;
+}
+
+/// Run by an o_npc25 in the "listen" part of a search: facing the wardrobe's front, listening.
+/// What they hear (listen_heard) is filled by breath_step on the burglar's side: breathing leaks
+/// a little every frame, a gasp fills it at once. Full: they open it (search "check", which busts
+/// the burglar). The burglar gone from it: back home. Listened long enough (LISTEN_TIME, plus
+/// LISTEN_JUMPY per jumpy level): they shrug and walk back.
+/// Uses: listen_prop, listen_heard, search_t, search_wardrobe, jumpy.
+function npc_listen_step() {
+    var _prop = listen_prop;
+    walking = false;
+    if (!instance_exists(_prop)) {
+        stealth_search_back();
+        return;
+    }
+    var _wx = box_cx();
+    var _wy = box_cy();
+    with (_prop) {
+        _wx = box_cx();
+        _wy = box_y2();
+    }
+    view_target = point_direction(box_cx(), box_cy(), _wx, _wy);
+    search_t += 1;
+    var _inside = false;
+    with (o_player) {
+        if (hidden && hide_prop == _prop) _inside = true;
+    }
+    if (!_inside) {
+        stealth_search_back();
+    } else if (listen_heard >= 1) {
+        // Heard you: open it up (the "check" part busts a burglar still inside).
+        search_wardrobe = _prop;
+        search = "check";
+        search_t = 0;
+        with (_prop) sfx(snd_wardrobe_open, box_cx(), box_y2());
+    } else if (search_t >= (LISTEN_TIME + LISTEN_JUMPY * jumpy) * game_get_speed(gamespeed_fps)) {
+        stealth_search_back();   // nothing: a shrug, and home
+    }
+}
+
+/// The o_npc25 listening at wardrobe _prop right now (search "listen"), or noone.
+function breath_listener(_prop) {
+    if (_prop == noone) return noone;
+    var _who = noone;
+    with (o_npc25) {
+        if (search == "listen" && listen_prop == _prop) _who = id;
+    }
+    return _who;
+}
+
+/// Run by o_player in its Step event while hiding (before the E check): holding your breath.
+/// Shift held = holding, but only while someone listens at this wardrobe: with nobody listening
+/// the breath refills even with Shift down (a Shift still held after the listener gave up must
+/// not drain on into a gasp that brings them straight back). Holding drains the breath over BREATH_HOLD seconds
+/// (BREATH_HOLD_GENTLE on gentle first nights); empty, you GASP: a sound, and every listener at
+/// this wardrobe hears it at once. Not holding refills it over BREATH_REFILL seconds, but every
+/// listener at this wardrobe hears BREATH_LEAK more each frame.
+/// global.breath_heart is 1 while someone listens (the heartbeat in scr_audio races).
+/// Uses: breath, breath_hold, hide_prop.
+function breath_step() {
+    var _fps = game_get_speed(gamespeed_fps);
+    var _prop = hide_prop;
+    var _listener = breath_listener(_prop);
+    var _shift = keyboard_check(vk_shift);
+    breath_hold = _shift && _listener != noone;
+    if (breath_hold) {
+        // Checked before draining: a full breath lasts exactly BREATH_HOLD seconds.
+        if (breath <= 0) {
+            breath_gasp();
+        } else {
+            var _hold_s = map_gentle_run() ? BREATH_HOLD_GENTLE : BREATH_HOLD;
+            breath = max(0, breath - 1 / (_hold_s * _fps));
+        }
+    } else {
+        breath = min(1, breath + 1 / (BREATH_REFILL * _fps));
+        with (o_npc25) {
+            if (search == "listen" && listen_prop == _prop) listen_heard += BREATH_LEAK;
+        }
+    }
+    global.breath_heart = (breath_listener(_prop) != noone) ? 1 : 0;
+}
+
+/// Run by o_player (breath_step): out of breath. A loud gasp: a sound anyone close hears, and
+/// every listener at this wardrobe hears it for sure (they open it, npc_listen_step). Their own
+/// "?" from the gasp is cleared, so they open the wardrobe instead of walking to the sound.
+/// Uses: breath, hide_prop.
+function breath_gasp() {
+    var _prop = hide_prop;
+    breath = 0.35;
+    sfx(snd_exhale, undefined, undefined, 0.9, 1.3);
+    stealth_noise(box_cx(), box_cy(), GASP_RADIUS, GASP_LOUD);
+    with (o_npc25) {
+        if (search == "listen" && listen_prop == _prop) {
+            listen_heard = 1;
+            heard = 0;
+        }
+    }
+}
+
+/// Run by o_player (player_draw_hidden): the breath bar, 12 x 1 art px, its middle at _x and its
+/// bottom edge at _bottom. A dark back, filled in BREATH_COL as far as the breath goes; below 0.3
+/// it blinks red. Uses: breath.
+function breath_bar_draw(_x, _bottom) {
+    var _e = S25;
+    var _x1 = _x - 6 * _e;
+    var _y1 = _bottom - _e;
+    draw_box(_x1 - _e, _y1 - _e, _x1 + 13 * _e, _bottom + _e, make_color_rgb(28, 18, 21), 0.95);   // INK back with a 1 px rim
+    var _col = BREATH_COL;
+    if (breath < 0.3 && (current_time div 150) mod 2 == 0) _col = STEALTH_RED;
+    var _fill = round(12 * clamp(breath, 0, 1));
+    if (_fill > 0) draw_box(_x1, _y1, _x1 + _fill * _e, _bottom, _col, 1);
 }

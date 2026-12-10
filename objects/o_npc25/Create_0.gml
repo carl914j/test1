@@ -65,6 +65,7 @@ points = [];          // the route, from stealth_read_route
 goal = 0;             // which point they are walking to
 wait_t = 0;           // frames left of waiting at a point
 walk_speed = 1.2;     // room pixels per step
+walk_base = walk_speed;  // their normal speed (jumpy patrols walk JUMPY_PATROL_SPEED, jumpy_step)
 walking = false;
 walk_t = 0;           // for the walking animation
 step_ring_t = 0;      // frames since their last footfall ring (npc_footfall_step in scr_juice)
@@ -97,6 +98,18 @@ alert_sfx_t = 0;         // frames until the "!" sting may play again (no sting 
 search_kind = "";        // "noise", "sight" or "lamp": why the search started (stealth_search_start)
 search_lamp = noone;     // the dark o_light25 they are going to switch back on (npc_notice_step), or noone
 relight_t = 0;           // frames standing at that lamp so far (npc_relight_step, LAMP_RELIGHT_WAIT)
+trail_start_len = 0;     // breadcrumbs left when the walk back started (the jumpy glance comes half way)
+
+// Nerves (end of scr_stealth): jumpy guards, barks, listening at wardrobes.
+jumpy = 0;               // 0..JUMPY_MAX: how jumpy they are this house (fruitless searches, relit lamps)
+calm_t = 0;              // frames of calm (nothing heard, not searching); JUMPY_CALM_TIME s = one level down
+search_saw = false;      // this search saw the burglar (then it was not fruitless)
+glance_state = 0;        // the glance back on the way home: 0 not yet, 1 glancing, 2 done
+glance_t = 0;            // frames left of that glance
+listen_prop = noone;     // the wardrobe they listen at (search "listen")
+listen_heard = 0;        // 0..1 what they heard from it (breath_step); 1 = they open it
+listened = false;        // listened once this search already
+bark_gap = 0;            // frames before they may bark again (BARK_GAP)
 
 // The last-known-position ghost (npc_ghost_draw in scr_juice, drawing only): an orange burglar
 // silhouette where they last saw the burglar, while they search there.

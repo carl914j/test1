@@ -14,6 +14,9 @@ dust = [];           // 2.5D rooms: dust puffs of footsteps { x, y, t, snow } (s
 hidden = false;      // 2.5D houses: true while hiding in a wardrobe (see scr_stealth)
 hide_prop = noone;   // the wardrobe (o_prop25) we are hiding in
 hide_target = noone; // the wardrobe in reach that E would climb into
+breath = 1;          // hiding: 0..1 breath left while holding it (breath_step in scr_stealth)
+breath_hold = false; // hiding: true while Shift holds the breath
+global.breath_heart = 0;   // 1 while someone listens at our wardrobe (the heartbeat races, scr_audio)
 coin_hold = 0;       // 2.5D houses: frames C has been held (0 = not held; see player_coin_step)
 coin_aim = false;    // true while aiming a coin (C held COIN_TAP_FRAMES or longer)
 coin_aim_t = 0;      // frames spent aiming: swings the distance long-short-long

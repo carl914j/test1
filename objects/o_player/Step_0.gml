@@ -23,6 +23,7 @@ if (global.escaped || global.busted || results_open() || getaway_active() || hid
     coin_buffer = false;
     e_buffer = false;
 }
+if (!hidden) global.breath_heart = 0;   // nobody can listen for your breath outside a wardrobe
 if (global.escaped || global.busted) exit;   // the run is over: stand still
 if (results_open()) exit;   // the house is done: stand still while its results are shown (scr_score)
 if (getaway_active()) exit;   // out the door: the getaway beat plays, nothing more to do here (scr_run)
@@ -53,8 +54,10 @@ sneaking = style25_active() && keyboard_check(vk_shift);
 
 if (instance_exists(o_lockpick)) exit;   // stand still while picking a lock
 
-// Hiding in a wardrobe (2.5D houses, see scr_stealth): nothing happens until E climbs out.
+// Hiding in a wardrobe (2.5D houses, see scr_stealth): nothing happens until E climbs out,
+// except holding your breath (Shift) while someone listens (breath_step, scr_stealth).
 if (hidden) {
+    breath_step();
     if (e_pressed) player_unhide();
     exit;
 }

@@ -7,8 +7,11 @@ A Python copy of the two close-call rules, frame by frame:
     to NERVE_SHAKE_LO -> one close call, disarmed. The alarm disarms it (nerve_step returns early).
     While 'hunted' (you hide and a searcher's search_wardrobe is your wardrobe: a bust is coming)
     it does not pay; the latch stays armed and pays once the hunt ends, if the meter is still low.
-  * BRUSH (hidden): a searcher ('look' / 'check') near your wardrobe, unless its search_wardrobe
-    is your own wardrobe (it saw you climb in: a bust is coming, not a close call).
+  * BRUSH (hidden): a searcher ('look' / 'check' / 'listen') near your wardrobe, unless its
+    search_wardrobe is your own wardrobe (it saw you climb in: a bust is coming, not a close call).
+    1.0 nerves: a look that becomes a 'listen' (npc_listen_step in scr_stealth) stays one brush and
+    pays once when the listener walks away; a gasp sets search_wardrobe to your wardrobe ('check'),
+    so it pays nothing (and the breath code never calls nerve_close_call itself).
   * BRUSH: a person within reach (the distance and wall rules are reduced to a yes/no per frame
     here) is remembered (global.house.brush_near) and pays when the two PART, if that person still
     does not see you (and, hidden, is not hunting your own wardrobe); a bust while close (a touch
@@ -174,16 +177,29 @@ def run_frames(frames):
 def hidden_close(search, search_wardrobe, hide_prop, d):
     """nerve_step's hidden BRUSH rule: a searcher near your wardrobe, unless it is the wardrobe
     they saw you climb into (that search ends in a bust, never a close call)."""
-    return search in ('look', 'check') and search_wardrobe != hide_prop and d < M['NERVE_HIDE_DIST']
+    return search in ('look', 'check', 'listen') and search_wardrobe != hide_prop and d < M['NERVE_HIDE_DIST']
 
 
 def run_hidden(frames, hide_prop='W1'):
     """frames: list of (search, search_wardrobe, distance) per frame for one searcher 'S'."""
+    return run_hidden_many([[('S',) + f for f in frames]], hide_prop)
+
+
+def run_hidden_many(tracks, hide_prop='W1', tail=30):
+    """tracks: one list per searcher of (who, search, search_wardrobe, distance) per frame
+    (shorter tracks are padded with 'not searching, far away')."""
     h = House()
-    for search, wardrobe, d in frames + [('', 'noone', 999)] * 30:
-        near = ('S',) if hidden_close(search, wardrobe, hide_prop, d) else ()
-        own = ('S',) if wardrobe == hide_prop else ()
-        h.step(0.0, near=near, own=own)
+    n = max(len(t) for t in tracks) + tail
+    for f in range(n):
+        near, own = [], []
+        for t in tracks:
+            who = t[0][0]
+            _, search, wardrobe, d = t[f] if f < len(t) else (who, '', 'noone', 999)
+            if hidden_close(search, wardrobe, hide_prop, d):
+                near.append(who)
+            if wardrobe == hide_prop:
+                own.append(who)
+        h.step(0.0, near=tuple(near), own=tuple(own))
     return h
 
 
@@ -220,6 +236,12 @@ def static_check():
           + ('' if not bad else ': ' + ', '.join(bad)))
     check(re.search(r'search_wardrobe\s*!=\s*_hide_prop', body_nc) is not None,
           'nerve_step skips a searcher whose search_wardrobe is the burglar\'s wardrobe')
+    check(re.search(r'search\s*==\s*"listen"', body_nc) is not None,
+          'nerve_step counts a listener ("listen") as a hidden brush')
+    stealth = open(os.path.join(P, 'scripts/scr_stealth/scr_stealth.gml'), encoding='utf-8').read()
+    k = stealth.find('// ============================================================== nerves:')
+    check(k >= 0 and 'nerve_close_call' not in re.sub(r'//[^\n]*', '', stealth[k:]),
+          'the nerves code (breath, listening) never calls nerve_close_call itself')
     check(re.search(r'NERVE_SHAKE_LO\s*&&\s*!_hunted', body_nc) is not None,
           'nerve_step holds the shake-off payout while a searcher hunts the burglar\'s wardrobe')
 
@@ -295,6 +317,29 @@ def main():
     far = [('look', 'noone', M['NERVE_HIDE_DIST'] + 4)] * 60
     h = run_hidden(far)
     check(h.nerve == 0, f'a searcher just outside NERVE_HIDE_DIST: {h.nerve}, want 0')
+    print('== hidden: someone listens for your breath (1.0 nerves)')
+    listen = [('look', 'noone', 40)] * 180 + [('listen', 'noone', 40)] * 96 + [('back', 'noone', 40)] * 20 \
+        + [('back', 'noone', 80)] * 60
+    h = run_hidden(listen)
+    check(h.nerve == 1, f'look -> listen -> back (you held your breath): {h.nerve} close call(s), want exactly 1')
+    gasp = [('look', 'noone', 40)] * 180 + [('listen', 'noone', 40)] * 50 + [('check', 'W1', 40)] * 30
+    h = run_hidden(gasp)
+    check(h.nerve == 0, f'look -> listen -> gasp -> check of your wardrobe: {h.nerve}, want 0')
+    breathe = [('look', 'noone', 40)] * 180 + [('listen', 'noone', 40)] * 84 + [('check', 'W1', 40)] * 30
+    h = run_hidden(breathe)
+    check(h.nerve == 0, f'look -> listen -> you breathe, they open it: {h.nerve}, want 0')
+    # Two searchers, each coming twice (look -> listen -> back, then again), the second visit
+    # well inside NERVE_COOLDOWN: each pays at most once.
+    visit = [('look', 'noone', 40)] * 60 + [('listen', 'noone', 40)] * 96 + [('back', 'noone', 90)] * 10
+    gap = [('', 'noone', 999)] * 20
+    a = [('A',) + v for v in visit + gap + visit]
+    b = [('B',) + v for v in gap + visit + gap + visit]
+    h = run_hidden_many([a, b])
+    check(len(a) < M['NERVE_COOLDOWN'] + len(visit), 'the two visits of A fall inside one NERVE_COOLDOWN')
+    check(h.nerve == 2, f'two searchers, each listening twice inside NERVE_COOLDOWN: {h.nerve}, want 2 (one each)')
+    pause = [('', 'noone', 999)] * M['NERVE_COOLDOWN']
+    h = run_hidden_many([[('A',) + v for v in visit + pause + visit]])
+    check(h.nerve == 2, f'one searcher listening twice, NERVE_COOLDOWN apart: {h.nerve}, want 2')
     print(f'   pay: {M["NERVE_MAX"]} x ${M["NERVE_CASH"]} = ${M["NERVE_MAX"] * M["NERVE_CASH"]} at most per house; '
           f'a person can brush again after {M["NERVE_COOLDOWN"] / fps:.1f} s')
     print('== static check')
