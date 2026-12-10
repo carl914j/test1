@@ -241,13 +241,17 @@ function tip_try(_id, _text) {
 }
 
 /// Run by o_game every step: the first waiting tip counts up and goes away after TIP_TIME
-/// frames. Stands still while nothing stealthy happens (hideout, route map, results, BUSTED)
+/// frames (a First Sight callout: sight_step, SIGHT_TIME frames). Stands still while nothing stealthy happens (hideout, route map, results, BUSTED)
 /// and outside a 2.5D house (the flat tutorial), where tip_draw shows nothing.
 function tip_step() {
     if (!variable_global_exists("tips")) return;
     if (array_length(global.tips) == 0) return;
     if (stealth_paused() || !style25_active()) return;   // same as tip_draw: never count a tip nobody sees
     var _tip = global.tips[0];
+    if (variable_struct_exists(_tip, "sight") && _tip.sight) {
+        sight_step();   // a First Sight callout at the front of the queue counts its own time
+        return;
+    }
     _tip.t += 1;
     if (_tip.t >= TIP_TIME) {
         // Seen only now it has been shown (not when queued: a tip still waiting at Esc would be
@@ -258,7 +262,7 @@ function tip_step() {
     }
 }
 
-/// Run by o_game in Draw GUI: the first waiting tip, one line in a panel centred just above the
+/// Run by o_game in Draw GUI: the first waiting tip (not a First Sight callout: sight_draw), one line in a panel centred just above the
 /// control bar (so it never covers the alarm / SNEAKING stack under the eye meter). Only in a
 /// 2.5D house that is going on. It fades in over 10 frames and out over the last 20.
 function tip_draw() {
@@ -266,6 +270,7 @@ function tip_draw() {
     if (array_length(global.tips) == 0) return;
     if (!style25_active() || room == hideout || global.busted || global.escaped || results_open() || getaway_active()) return;
     var _tip = global.tips[0];
+    if (variable_struct_exists(_tip, "sight") && _tip.sight) return;   // sight_draw (o_stealth25) draws those
     var _alpha = min(1, _tip.t / 10, (TIP_TIME - _tip.t) / 20);
     if (_alpha <= 0) return;
     var _gw = display_get_gui_width();
@@ -276,4 +281,205 @@ function tip_draw() {
     draw_set_halign(fa_center);
     draw_set_valign(fa_middle);
     ui_text(_gw * 0.5, _y + 1, _tip.text, 24, UI_TEXT, _alpha);
+}
+
+
+// ============================================================== First Sight callouts (1.1)
+//
+// The first time ever you come near a camera, a laser, a fuse box, a safe or the Diamonds, a
+// gold ring pulses round it and a two-line label above it says what it does - once per save,
+// in every run (not only the first TIP_RUNS). They wait in the same queue as the First Night
+// tips (global.tips, entries with sight: true and the instance in inst), so only one thing
+// shows at a time, and they are remembered in the same global.save.tips_seen once shown in full.
+// o_stealth25's End Step looks for them (never during the alarm); o_game's tip_step counts them
+// (sight_step); o_stealth25's Draw GUI draws them (sight_draw).
+
+#macro SIGHT_TIME  150   // frames a callout stays up (2.5 s)
+#macro SIGHT_NEAR  320   // room px: the thing must be on screen and this close to the burglar
+#macro SIGHT_R0    28    // room px: the ring pulses from this radius ...
+#macro SIGHT_R1    40    // ... to this one
+#macro SIGHT_PULSE 30    // frames of one pulse
+
+/// Has the callout _id been shown already (in an earlier run), or is it waiting in the queue?
+function sight_known(_id) {
+    if (!variable_global_exists("save")) return true;   // no save yet: nothing to remember it in
+    if (is_struct(global.save.tips_seen) && variable_struct_exists(global.save.tips_seen, _id)) return true;
+    if (!variable_global_exists("tips")) return false;
+    for (var _i = 0; _i < array_length(global.tips); _i++) {
+        if (global.tips[_i].tip_id == _id) return true;
+    }
+    return false;
+}
+
+/// Queues the First Sight callout _id about the instance _inst: _text is "TITLE - what to do"
+/// (the label shows the title on the first line, the rest on the second; each at most 60
+/// characters). Once ever, in every run. Safe to call every step.
+/// Uses: global.save.tips_seen, global.tips, global.busted.
+function sight_try(_id, _inst, _text) {
+    if (sight_known(_id)) return;
+    if (global.busted) return;
+    if (!is_struct(global.save.tips_seen)) global.save.tips_seen = {};
+    if (!variable_global_exists("tips")) global.tips = [];
+    if (array_length(global.tips) >= 3) return;   // full: try again next step
+    array_push(global.tips, { tip_id: _id, text: _text, t: 0, sight: true, inst: _inst });
+}
+
+/// Run by tip_step (o_game, every step) while a First Sight callout is at the front of the
+/// queue: it counts up and is marked seen after SIGHT_TIME frames. If its thing is gone (a safe
+/// was opened, a new room), off screen or out of SIGHT_NEAR (it waited in the queue while you
+/// walked on), or the alarm rings, it is dropped unseen: o_stealth25 queues it again the next
+/// time one of its kind is in view, so it is never "seen" without being shown.
+/// Uses: global.tips, global.alarm_on, o_player.
+function sight_step() {
+    var _tip = global.tips[0];
+    if (!instance_exists(_tip.inst)) {
+        array_delete(global.tips, 0, 1);
+        return;
+    }
+    if (global.alarm_on || !instance_exists(o_player)) {
+        array_delete(global.tips, 0, 1);
+        return;
+    }
+    var _px = 0;
+    var _py = 0;
+    with (o_player) {
+        _px = box_cx();
+        _py = box_cy();
+    }
+    var _at = sight_anchor(_tip.inst);
+    if (!sight_in_view(_at[0], _at[1], _px, _py)) {
+        array_delete(global.tips, 0, 1);
+        return;
+    }
+    _tip.t += 1;
+    if (_tip.t >= SIGHT_TIME) {
+        if (!is_struct(global.save.tips_seen)) global.save.tips_seen = {};
+        variable_struct_set(global.save.tips_seen, _tip.tip_id, true);
+        array_delete(global.tips, 0, 1);
+    }
+}
+
+/// Where a callout's ring goes round the instance _inst (room px): the middle of what you see -
+/// a camera's body up on its wall, a fuse box's panel, a laser's beam, a safe's front.
+/// Returns [x, y].
+function sight_anchor(_inst) {
+    var _ax = 0;
+    var _ay = 0;
+    with (_inst) {
+        _ax = (bbox_left + bbox_right) * 0.5;
+        _ay = (bbox_top + bbox_bottom) * 0.5;
+        if (object_index == o_camera25) {
+            _ay = cam_top + 4 * S25;
+        } else if (object_index == o_fusebox25) {
+            _ax = (fusebox_panel_x1() + fusebox_panel_x2()) * 0.5;
+            _ay = (fusebox_panel_y1() + fusebox_panel_y2()) * 0.5;
+        } else if (object_index == o_laser25) {
+            _ay -= 4 * S25;   // the beam hangs 4 art px above the floor
+        } else if (object_index == o_safe) {
+            _ax = box_cx();
+            _ay = box_y2() - SAFE25_H * S25 * 0.5;
+        }
+    }
+    return [_ax, _ay];
+}
+
+/// Is the room point (_x, _y) on screen and within SIGHT_NEAR of (_px, _py)?
+function sight_in_view(_x, _y, _px, _py) {
+    if (point_distance(_x, _y, _px, _py) > SIGHT_NEAR) return false;
+    var _cam = view_camera[0];
+    var _vx = camera_get_view_x(_cam);
+    var _vy = camera_get_view_y(_cam);
+    return (_x >= _vx && _x <= _vx + camera_get_view_width(_cam) && _y >= _vy && _y <= _vy + camera_get_view_height(_cam));
+}
+
+/// Where the First Sight label (_w x _h HUD px) goes for a ring at (_gx, _gy) with _gap HUD px
+/// from its middle to the label: above the ring, else below it, else right of it, else left of
+/// it - the first spot that is on screen (12 px margin) and clear of the HUD panels
+/// (edge_hud_rects in scr_juice: the eye meter, gem, coin and lockpick panels, the ALARM /
+/// SNEAKING stack, the live badges, the key bar). If none is clear: above it, kept on screen.
+/// Returns [x1, y1], the label's top left corner.
+function sight_label_spot(_gx, _gy, _gap, _w, _h) {
+    var _gw = display_get_gui_width();
+    var _gh = display_get_gui_height();
+    var _rects = edge_hud_rects();
+    var _spots = [
+        [_gx - _w * 0.5, _gy - _gap - _h],   // above
+        [_gx - _w * 0.5, _gy + _gap],        // below
+        [_gx + _gap, _gy - _h * 0.5],        // right
+        [_gx - _gap - _w, _gy - _h * 0.5]    // left
+    ];
+    for (var _i = 0; _i < array_length(_spots); _i++) {
+        var _sx = _spots[_i][0];
+        var _sy = _spots[_i][1];
+        // above and below may slide sideways to stay on screen; beside may slide up or down
+        if (_i < 2) _sx = clamp(_sx, 12, _gw - 12 - _w);
+        if (_i >= 2) _sy = clamp(_sy, 12, _gh - 12 - _h);
+        if (_sx < 12 || _sx + _w > _gw - 12 || _sy < 12 || _sy + _h > _gh - 12) continue;
+        if (edge_rects_hit(_rects, _sx, _sy, _sx + _w, _sy + _h)) continue;
+        return [_sx, _sy];
+    }
+    return [clamp(_gx - _w * 0.5, 12, _gw - 12 - _w), clamp(_gy - _gap - _h, 12, _gh - 12 - _h)];
+}
+
+/// Run by o_stealth25 in Draw GUI: the First Sight callout at the front of the queue, if any -
+/// a gold ring pulsing round its thing (SIGHT_R0 -> SIGHT_R1 room px, plus the Fence Order's
+/// glint ring, house_order_ring in scr_map) and a two-line label above it (or below / beside it
+/// when that would cover a HUD panel: sight_label_spot), kept on the screen.
+/// Fades in over 10 frames and out over the last 20.
+function sight_draw() {
+    if (!variable_global_exists("tips")) return;
+    if (array_length(global.tips) == 0) return;
+    if (!style25_active() || stealth_paused()) return;
+    var _tip = global.tips[0];
+    if (!variable_struct_exists(_tip, "sight") || !_tip.sight) return;
+    if (!instance_exists(_tip.inst)) return;
+    var _alpha = clamp(min(_tip.t / 10, (SIGHT_TIME - _tip.t) / 20), 0, 1);
+    if (_alpha <= 0) return;
+    var _cam = view_camera[0];
+    var _vx = camera_get_view_x(_cam);
+    var _vy = camera_get_view_y(_cam);
+    var _gw = display_get_gui_width();
+    var _gh = display_get_gui_height();
+    var _k = _gw / camera_get_view_width(_cam);   // HUD px per room px (2)
+    var _at = sight_anchor(_tip.inst);
+    var _gx = (_at[0] - _vx) * _k;
+    var _gy = (_at[1] - _vy) * _k;
+
+    // The ring: 2 x 2 room px gold dots, pulsing out and back
+    var _r = (SIGHT_R0 + (SIGHT_R1 - SIGHT_R0) * (0.5 - 0.5 * cos(2 * pi * _tip.t / SIGHT_PULSE))) * _k;
+    var _dot = S25 * _k;
+    var _steps = max(16, round(_r * 2 * pi / _dot));
+    for (var _i = 0; _i < _steps; _i++) {
+        var _ang = 360 * _i / _steps;
+        var _rx = round((_gx + lengthdir_x(_r, _ang)) / _dot) * _dot;
+        var _ry = round((_gy + lengthdir_y(_r, _ang)) / _dot) * _dot;
+        draw_box(_rx - _dot * 0.5, _ry - _dot * 0.5, _rx + _dot * 0.5, _ry + _dot * 0.5, HUD_GOLD, 0.9 * _alpha);
+    }
+    // The Fence Order's glint ring (scr_map, drawn in room px): drawn through a matrix that turns
+    // room px into HUD px, then the matrix is put back.
+    matrix_set(matrix_world, matrix_build(-_vx * _k, -_vy * _k, 0, 0, 0, 0, _k, _k, 1));
+    house_order_ring(_at[0], _at[1], SIGHT_R0);
+    matrix_set(matrix_world, matrix_build_identity());
+
+    // The label: "TITLE" (gold) over "what to do", above the ring (below it near the top edge)
+    var _cut = string_pos(" - ", _tip.text);
+    var _title = _tip.text;
+    var _body = "";
+    if (_cut > 0) {
+        _title = string_copy(_tip.text, 1, _cut - 1);
+        _body = string_copy(_tip.text, _cut + 3, string_length(_tip.text));
+    }
+    var _w = max(ui_text_width(_title, 22), ui_text_width(_body, 20)) + 40;
+    var _h = (_body == "") ? 40 : 66;
+    var _spot = sight_label_spot(_gx, _gy, SIGHT_R1 * _k + 10, _w, _h);
+    var _x1 = _spot[0];
+    var _y1 = _spot[1];
+    var _y2 = _y1 + _h;
+    draw_panel_ui(_x1, _y1, _x1 + _w, _y2, _alpha, HUD_GOLD);
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_middle);
+    ui_text(_x1 + _w * 0.5, _y1 + 21, _title, 22, HUD_GOLD, _alpha);
+    if (_body != "") ui_text(_x1 + _w * 0.5, _y1 + 46, _body, 20, UI_TEXT, _alpha);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
 }

@@ -20,6 +20,10 @@ if (variable_global_exists("detect")) {
 gem_light = 0.3;   // the light shown, eased towards the real light under the burglar
 gem_band = 1;      // its band: 0 DARK, 1 DIM, 2 LIT, 3 BRIGHT
 gem_pop = 0;       // 1 when the band just changed, fades to 0 (the gem pops a little bigger)
+gem_cover = false; // last frame's COVER (global.in_cover): the gem pops when you get into cover
+// COVER (1.1): true while a watcher could see this spot but only furniture hides you
+// (stealth_cover_at in scr_stealth, set every End Step). Shown under the gem.
+global.in_cover = false;
 
 // --- The live badge chips on the HUD (Draw GUI, see house_badges_now in scr_score)
 toasts = [];                 // "GHOST lost: someone saw you" messages: { text, t } (shown one at a time)

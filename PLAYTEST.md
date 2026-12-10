@@ -1921,3 +1921,147 @@ and it teaches SECURITY (one camera, one fuse box) and TALKERS. Par 95 s (`house
   Silverware $300, Jewels $900 (in the safe).
 - Map icon "bung": a low, wide house (30 x 9 art px walls, roof 5 high, warm brown walls), 3
   window slots (2 shown, the middle one is the door) like the Townhouse.
+## 23. Reading danger: cover shadows, edge eyes, first sight and the exit compass (1.1)
+
+Four pieces that only change what is DRAWN and SHOWN. Who sees, hears or catches you is exactly
+as before (`tools/search_sim.py`, `coin_sim.py` and `light_bands.py` print the same as before).
+
+**1. Cover shadows (`stealth_cone_draw`, scr_stealth).** People and cameras see by
+`stealth_line_blocked`: walls, shut doors, furniture (by its foot box) and safes block the line. The
+cones used to be shaped by walls and doors only, so a cone was painted across a sofa you were
+actually safe behind. Now the cone's rays stop on the same rule (`stealth_ray_length(..., true)`,
+7 halvings, about 2 px), so the dark wedge behind furniture IS the place nobody in that cone sees.
+- `COVER_RAYS` 24 evenly spread rays (was 16), plus 2 rays `COVER_EDGE_GAP` 0.4 deg either side of
+  every furniture shadow edge inside the cone (`stealth_prop_edge_angles`: the smallest and largest
+  corner angle of each o_prop25 / o_safe / o_stash25 within range, the nearest first, furniture the
+  eye stands in skipped). The rays are sorted, so the fan of triangles stays watertight.
+- Gap fillers: where two neighbouring rays still differ in length by more than `COVER_FILL_GAP`
+  16 px (a wall's or a door's end, or a far corner, lies between them), a ray half way between
+  them, `COVER_FILL_ROUNDS` 3 times over (down to 1/8 of the gap). Without them a sliver beside a
+  wall end or a door frame could be seen but not drawn (up to 3.6% of a cone). Furniture edges
+  and fillers share the budget: at most `COVER_EXTRA_MAX` 24 extra rays per cone.
+- The shadow lip: between two neighbouring rays both cut short by furniture (shorter than a
+  wall-only ray by more than 4 px), a strip `COVER_LIP_LEN` 12 px long fades from
+  `COVER_LIP_ALPHA` 0.08 to 0, additive, in the cone's colour - a soft edge, not a hard cut that
+  looks like a bug. People only: a cone with `_half == CAMERA_VIEW_HALF` (cameras, scr_security is
+  untouched) keeps a clean edge.
+- Coins and earshot rings keep the wall-only rule (`_props` false): a coin flies over furniture.
+- Cost: a cone whose eye is more than its range + `COVER_CULL` 600 px from the middle of the view
+  is skipped (no ray cast). One `collision_rectangle_list` per cone (a static ds_list, reused), then
+  per ray 1 collision line test if it is clear, 1 + 7 if something stops it, 1 + 6 more for the lip
+  test when furniture stopped it. Counted by `tools/cone_sim.py` (every cone, doors shut), old ->
+  new collision line tests per frame with EVERY cone of the house on screen at once (cameras counted
+  at both ends of their sweep, so the real number is lower): cottage 184 -> 886, townhouse
+  276 -> 1873, apartment 294 -> 1338, Mansion 474 -> 2067. Rays per cone: 25 base + 0..24 extra
+  (25-49). A single cone: 25 (open floor, sleeper) to 461 line tests (a person next to furniture).
+  Sleepers lying down draw no cone, so the cottage's sleeper (425 in bed) costs nothing until he
+  gets up.
+
+`tools/cone_sim.py` compares the drawn cone with the sight rule sampled every 8 px (offset 3.5 px, so
+no sample sits exactly on a wall's face): % of samples where "inside the drawn fan" and "visible"
+disagree, out of the samples that are either. Mean per house, old -> new:
+
+| house | old (16 wall-only rays) | new | worst new cone |
+|---|---|---|---|
+| cottage | 0.6% | 0.1% | 0.2% |
+| townhouse | 19.5% | 0.3% | 0.6% |
+| apartment | 11.4% | 0.2% | 0.5% |
+| Mansion | 13.1% | 0.4% | 1.9% |
+
+The big old numbers are talkers chatting across a table (townhouse 50-54%, Mansion 62-64%: the
+table hides almost all of their cone - they always were nearly blind below the table, the old
+cone lied) and cameras looking over benches and cabinets (apartment 25-41%). Every one of the 33
+cones is now under 2% (worst: a Mansion talker at 1.9%, where a table and the wall behind it
+leave a narrow slit; without the gap fillers it was 3.5%, and an apartment camera grazing its own
+wall 3.6%). What is left is grid noise along the cone's edges.
+
+**2. COVER on the shadow gem (o_stealth25).** `stealth_cover_at` (End Step, `global.in_cover`):
+an awake person (`stealth_npc_eyes_open`) - or a working camera - has the burglar within range and
+inside their cone, with no wall or shut door in between (`stealth_wall_on_line`), but the full
+sight rule blocked (`stealth_line_blocked`): only furniture hides you. Never while anyone is seeing
+you (`seeing` on any o_npc25, or a working o_camera25): being spotted by one watcher is not cover
+because a sofa hides you from another. The value holds through a hitstop (no flicker, no second
+pop when it ends) and is cleared while the game is paused. Then the gem's word is
+"COVER" in pale blue (`BREATH_COL`), and getting into cover pops the gem like a band change. HIDDEN
+(in a wardrobe) wins. The gem's light value is unchanged. cone_sim checks 6 hand-picked spots in
+the cottage: behind the living-room sofa with the patrol walking down at y 600 = COVER; the same
+spot with a second watcher beside the sofa who sees you, in front of it, past 300 px, beside the
+table and behind the patrol = not COVER.
+
+**3. Edge eyes (`edge_eyes_draw`, scr_juice; o_stealth25 Draw GUI under the panels).** The view is
+960 x 540 room px and people see 300 px, so someone 246-300 px below you sees you from off screen.
+A 7 x 5 art px chevron (hand-built rows for 8 directions, INK outline, 1 art px = 4 HUD px,
+`EDGE_SCALE` 2) sits inside the screen edge on the line from the screen's middle to the watcher
+(`edge_place`): `EDGE_GUI_IN` 28 HUD px in at the left and right, `EDGE_GUI_BOTTOM` 100 at the
+bottom (above o_game's key bar, not on its key caps) and 28 at the top. If the chevron would sit
+on a HUD panel that is drawn after it (`edge_hud_rects`: the top band from the left edge to
+`EDGE_HUD_X2` +460 HUD px right of the middle and down to `HUD_STACK_TOP` 96 - o_game's loot panel
+and bag slots, the gem, eye meter, lockpick and coin panels; the ALARM / SNEAKING stack under the
+meter, `HUD_STACK_HALF` 150 wide either side, down to `hud_stack_bottom()` = 96 + 72 in the alarm
++ 36 while sneaking, which o_stealth25's Draw GUI lays out with the same `HUD_*` macros; the
+alarm's slamming final digit; in a house the live-badge block, x 0..`EDGE_LEFT_HUD_X2` 300,
+y 96..`EDGE_LEFT_HUD_Y2` 312, and the "badge lost" message; the key bar; a First Night tip's panel
+while one is up), it slides along the same line towards the screen's middle, 4 px at a time, until
+it is clear by `EDGE_GUI_PAD` 2 px. The exit compass checks its whole row of 3 chevrons. Shown for watchers outside the
+view, or within `EDGE_INSET` 24 room px of its edge (just about to leave the screen):
+- red while a person sees you, alpha 0.5 + 0.5 x see_rate / `EDGE_SEE_MAX` (0.03, the top rate);
+- orange while someone searches ("go" or "look") a spot within `EDGE_SEARCH_NEAR` 120 px of you;
+- yellow while someone's "?" is fuller than `EDGE_HEARD` 0.3;
+- camera blue while a working camera sees you; during the alarm every hunter is red (pulsing).
+At most `EDGE_MAX` 3, nearest first, twice as big within `EDGE_NEAR` 200 px of you (only possible
+when the camera is not centred on you: a room edge, or the coin lean).
+Coin lean (o_world25 End Step): while aiming a coin the camera's target moves half way from the
+burglar to the landing cross, at most `LEAN_MAX` 160 room px, with the same 0.12 easing. No Shift
+lean (Shift is sneak / hold breath).
+
+**4. First Sight callouts (`sight_try` / `sight_step` / `sight_draw`, scr_game).** Once ever per
+save (`global.save.tips_seen` ids `see_camera`, `see_laser`, `see_fuse`, `see_safe`, `see_vault`),
+in EVERY run (not only the first `TIP_RUNS`), in the same queue as the First Night tips (one thing
+at a time). o_stealth25's End Step queues the first working camera / laser / uncut fuse box / safe /
+the Diamonds (the o_safe or o_item named "Diamonds") that is on screen and within `SIGHT_NEAR`
+320 px, never during the alarm. Shown `SIGHT_TIME` 150 frames: a gold ring of 2 px dots pulsing
+28 -> 40 px round the thing (every 30 frames) plus the Fence Order's glint ring (`house_order_ring`),
+and a gold-bordered label above it (or, if that would cover a HUD panel from `edge_hud_rects` -
+the eye meter, gem, ALARM / SNEAKING stack, live badges - below it, else right, else left of it:
+`sight_label_spot`), kept on screen:
+- CAMERA / sneaking won't fool it. Time the sweep, or cut the fuse box.
+- LASER / touch = alarm. Blinking ones have gaps.
+- FUSE BOX / hold E 2 s: cameras, lasers, lamps off.
+- SAFE / E to pick the lock. A snapped pick is heard nearby.
+- THE DIAMONDS / take them or the run doesn't count.
+Marked seen only when shown in full. While it is at the front of the queue it is dropped unseen if
+its thing goes (a safe opened, a new room), leaves the screen or `SIGHT_NEAR` (it waited behind a
+First Night tip while you walked on), or the alarm rings; it is queued again the next time one of
+its kind is in view, so a callout is never "seen" without being shown.
+
+**5. Exit compass (`exit_compass_draw`, scr_juice).** Once `EXIT_SHARE` (a quarter) of the house's
+loot is taken, or at once when the alarm rings, and the nearest o_exit is off screen: three green
+(`UI_GREEN`) chevrons in a row, brightest at the edge, with "EXIT" (16 px) under them (beside them
+when they point up or down), placed like the edge eyes. In the alarm's final seconds it pops to
+1.25x on every beat, back to 1x over 15 frames (`global.alarm_beat_t`). Hidden in a wardrobe and
+whenever the game is paused (results, BUSTED, the getaway).
+
+**What to try:**
+- Cottage: crouch behind the living-room sofa while the patrol walks down the hall. Does the cone
+  visibly break at the sofa, and does the gem say COVER? Do players now hide behind sofas on purpose?
+- Townhouse dining room: walk round the table the two talkers chat across. The cones are now tiny
+  wedges above and below the table: too easy now that it is honest?
+- Stand where a patrol turns 250-300 px below you: does the red chevron arrive before the eye meter
+  does? Are the chevrons help or noise (three yellow ones while you walk on tiles)?
+- Take a quarter of the loot: does the compass kill the tension of finding your way out, or just
+  save backtracking? Set off the alarm: is the pulsing compass readable over the red edge bands?
+- First run on a fresh save: are the callouts read, or skipped while busy? Does one ever cover the
+  thing you need to see?
+
+**Check these first:**
+- Frame rate in the Mansion with all cones on screen (about 2100 collision line tests per frame in
+  the worst case, 4x the old cones; a real frame shows far fewer cones): if it dips, lower
+  `COVER_RAYS` to 20, `COVER_EXTRA_MAX` to 16 or `COVER_FILL_ROUNDS` to 2.
+- Narrow slits between furniture and a wall (cone_sim: worst cone 1.9%): any spot where you get
+  seen with no cone drawn on you?
+- The lip on people's cones: visible at all at 0.08? Too bright on light floors?
+
+**Tools:** `python3 tools/cone_sim.py [rooms] [--grid 8] [--quiet]` (old vs new mismatch per
+cone, rays and collision line tests per cone, the COVER cases; fails when any single cone is 2%
+or more off, or a COVER case fails), `python3 tools/render_room.py . <room> out.png --night --cones`
+(every person's and camera's cone by the new rule, with the lip; sleepers dimmer).

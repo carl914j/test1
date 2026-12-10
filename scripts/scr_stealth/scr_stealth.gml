@@ -433,16 +433,60 @@ function stealth_spot_seconds(_rate) {
     return 1 / (_rate * game_get_speed(gamespeed_fps));
 }
 
-/// How far a ray goes before it hits a wall or a shut door (vision cones stop there, not at furniture).
-function stealth_ray_length(_x, _y, _dir, _range) {
+// ============================================================== cover shadows (1.1)
+//
+// The vision cones are drawn by the SAME rule people and cameras see by (stealth_line_blocked):
+// walls, shut doors AND furniture and safes stop a cone. So the dark wedge behind a sofa on the
+// floor is exactly where nobody in that cone can see you. A cone is a fan of rays:
+//   - COVER_RAYS rays spread evenly over the cone,
+//   - plus, for every piece of furniture (o_prop25, o_safe, o_stash25) in reach, two rays just
+//     either side of each of its two outer corners as seen from the eye (stealth_prop_edge_angles),
+//     so the shadow's sides are crisp, not a zigzag between two far-apart rays. At most
+//     COVER_EXTRA_MAX of those per cone (the nearest furniture first).
+//   - then, where two neighbouring rays still differ by more than COVER_FILL_GAP px (a wall's or
+//     a door's end between them), a ray half way between them, up to COVER_FILL_ROUNDS times,
+//     from what is left of the same COVER_EXTRA_MAX budget. So no sliver you can be seen in is
+//     left out of the drawn cone (tools/cone_sim.py: every cone under 2% off).
+//   - Where furniture cut a ray short, a faint COVER_LIP_LEN px "lip" of the cone's colour fades
+//     out behind it: a soft shadow edge, so it reads as cover, not as a glitch. People's cones only:
+//     cameras (CAMERA_VIEW_HALF) keep a clean edge.
+// Only what is drawn changed: who sees whom is still stealth_sees_player / camera_sees_player.
+#macro COVER_RAYS       24     // evenly spread rays per cone (was 16)
+#macro COVER_EXTRA_MAX  24     // at most this many extra rays per cone (furniture edges first, then gap fillers)
+#macro COVER_FILL_GAP   16     // room px: two neighbouring rays differing by more than this get a ray between them
+#macro COVER_FILL_ROUNDS 3     // ... up to this many times over (halving the gap each time)
+#macro COVER_EDGE_GAP   0.4    // degrees either side of a furniture edge for its two extra rays
+#macro COVER_LIP_ALPHA  0.08   // the shadow lip behind furniture: this alpha at the furniture ...
+#macro COVER_LIP_LEN    12     // ... fading to 0 this many room px further along the ray
+#macro COVER_CULL       600    // a cone whose eye is further than its range + this from the middle of the view is skipped
+
+/// How far a ray goes before something stops it. _props false (coins, earshot rings): only walls
+/// and shut doors (stealth_wall_on_line), a coin flies over furniture. _props true (vision cones):
+/// walls, doors, furniture and safes, exactly like the sight rule (stealth_line_blocked), found to
+/// within about 2 px (7 halvings instead of 6, for a crisp edge on small furniture).
+function stealth_ray_length(_x, _y, _dir, _range, _props = false) {
     var _ex = _x + lengthdir_x(_range, _dir);
     var _ey = _y + lengthdir_y(_range, _dir);
-    if (!stealth_wall_on_line(_x, _y, _ex, _ey)) return _range;
+    var _hit = false;
+    if (_props) {
+        _hit = stealth_line_blocked(_x, _y, _ex, _ey);
+    } else {
+        _hit = stealth_wall_on_line(_x, _y, _ex, _ey);
+    }
+    if (!_hit) return _range;
     var _lo = 0;
     var _hi = _range;
-    repeat (6) {
+    var _steps = _props ? 7 : 6;
+    repeat (_steps) {
         var _mid = (_lo + _hi) * 0.5;
-        if (stealth_wall_on_line(_x, _y, _x + lengthdir_x(_mid, _dir), _y + lengthdir_y(_mid, _dir))) {
+        var _mx = _x + lengthdir_x(_mid, _dir);
+        var _my = _y + lengthdir_y(_mid, _dir);
+        if (_props) {
+            _hit = stealth_line_blocked(_x, _y, _mx, _my);
+        } else {
+            _hit = stealth_wall_on_line(_x, _y, _mx, _my);
+        }
+        if (_hit) {
             _hi = _mid;
         } else {
             _lo = _mid;
@@ -451,39 +495,233 @@ function stealth_ray_length(_x, _y, _dir, _range) {
     return _lo;
 }
 
+/// The extra rays of a vision cone at the edges of furniture (see "cover shadows" above).
+/// For every o_prop25, o_safe and o_stash25 whose box is within _range of the eye (_x, _y), the
+/// angles from the eye to its 4 corners: the smallest and the largest (relative to _dir) are the
+/// sides of its shadow. Each side inside the cone (within _half degrees) adds two rays,
+/// COVER_EDGE_GAP degrees either side of it. Furniture the eye stands inside is skipped (like
+/// stealth_line_blocked). Returns an array of angles relative to _dir, at most COVER_EXTRA_MAX.
+function stealth_prop_edge_angles(_x, _y, _dir, _range, _half) {
+    static _list = ds_list_create();   // made once, reused by every cone every frame
+    ds_list_clear(_list);
+    var _out = [];
+    var _n = collision_rectangle_list(_x - _range, _y - _range, _x + _range, _y + _range, o_wall, false, true, _list, true);
+    for (var _i = 0; _i < _n; _i++) {
+        if (array_length(_out) >= COVER_EXTRA_MAX) break;
+        var _w = _list[| _i];
+        var _obj = _w.object_index;
+        if (_obj != o_prop25 && _obj != o_safe && _obj != o_stash25) continue;   // walls and doors: the plain rays do
+        var _l = _w.bbox_left;
+        var _t = _w.bbox_top;
+        var _r = _w.bbox_right;
+        var _b = _w.bbox_bottom;
+        if (_x >= _l && _x <= _r && _y >= _t && _y <= _b) continue;   // standing inside it (a bed)
+        if (point_distance(_x, _y, clamp(_x, _l, _r), clamp(_y, _t, _b)) > _range) continue;
+        // The two sides of its shadow: the smallest and largest corner angle
+        var _cxs = [_l, _r, _l, _r];
+        var _cys = [_t, _t, _b, _b];
+        var _min = 999;
+        var _max = -999;
+        for (var _c = 0; _c < 4; _c++) {
+            var _rel = angle_difference(point_direction(_x, _y, _cxs[_c], _cys[_c]), _dir);
+            _min = min(_min, _rel);
+            _max = max(_max, _rel);
+        }
+        var _sides = [_min, _max];
+        for (var _s = 0; _s < 2; _s++) {
+            var _side = _sides[_s];
+            if (abs(_side) > _half) continue;   // that side is outside the cone
+            array_push(_out, clamp(_side - COVER_EDGE_GAP, -_half, _half));
+            array_push(_out, clamp(_side + COVER_EDGE_GAP, -_half, _half));
+        }
+    }
+    if (array_length(_out) > COVER_EXTRA_MAX) array_resize(_out, COVER_EXTRA_MAX);
+    return _out;
+}
+
 /// A vision cone on the floor, drawn like a beam of light (ART_DIRECTION.md 3.6): ADDITIVE, so it
 /// brightens the dark floor instead of greying it, _alpha at the eye fading to _alpha_end at the
 /// far end, with a thin line (2 room px, _edge_alpha) along both sides.
 /// _range and _half (how far, and half the width in degrees) are the people's unless given:
 /// security cameras (scr_security) pass their own.
-function stealth_cone_draw(_x, _y, _dir, _col, _alpha, _alpha_end, _edge_alpha, _range = STEALTH_VIEW_RANGE, _half = STEALTH_VIEW_HALF) {
-    var _rays = 16;
-    var _xs = [];
-    var _ys = [];
-    var _as = [];
-    for (var _i = 0; _i <= _rays; _i++) {
-        var _a = _dir - _half + 2 * _half * _i / _rays;
-        var _len = stealth_ray_length(_x, _y, _a, _range);
+/// _props (default true): furniture stops the cone too, exactly where it stops the sight rule
+/// (stealth_line_blocked), with extra rays at furniture edges and a soft shadow lip behind them
+/// (see "cover shadows" above). The lip is drawn for people only: a cone as wide as a camera's
+/// (_half == CAMERA_VIEW_HALF) keeps a clean edge (scr_security is not changed for this).
+/// Nothing is drawn (and no ray is cast) when the eye is far off screen (COVER_CULL).
+function stealth_cone_draw(_x, _y, _dir, _col, _alpha, _alpha_end, _edge_alpha, _range = STEALTH_VIEW_RANGE, _half = STEALTH_VIEW_HALF, _props = true) {
+    // Far off screen: invisible, so do no work at all
+    var _cam = view_camera[0];
+    var _vcx = camera_get_view_x(_cam) + camera_get_view_width(_cam) * 0.5;
+    var _vcy = camera_get_view_y(_cam) + camera_get_view_height(_cam) * 0.5;
+    if (point_distance(_x, _y, _vcx, _vcy) > _range + COVER_CULL) return;
+
+    // The ray angles, relative to _dir, from one side of the cone to the other
+    var _angs = [];
+    for (var _i = 0; _i <= COVER_RAYS; _i++) {
+        array_push(_angs, -_half + 2 * _half * _i / COVER_RAYS);
+    }
+    var _budget = 0;   // extra rays still allowed (COVER_EXTRA_MAX per cone, furniture edges first)
+    if (_props) {
+        var _extra = stealth_prop_edge_angles(_x, _y, _dir, _range, _half);
+        for (var _i = 0; _i < array_length(_extra); _i++) {
+            array_push(_angs, _extra[_i]);
+        }
+        array_sort(_angs, true);   // in order, so the fan of triangles has no gaps or overlaps
+        _budget = COVER_EXTRA_MAX - array_length(_extra);
+    }
+
+    // Cast every ray: how long it is
+    var _lens = [];
+    for (var _i = 0; _i < array_length(_angs); _i++) {
+        array_push(_lens, stealth_ray_length(_x, _y, _dir + _angs[_i], _range, _props));
+    }
+
+    // Fill the gaps: where two neighbouring rays differ by more than COVER_FILL_GAP px, a wall's
+    // or a door's end (or a far corner) lies between them, and the straight edge of the fan would
+    // cut a sliver off what they can really see. A ray half way between them is added, up to
+    // COVER_FILL_ROUNDS times over (so down to 1/8 of the gap), while the budget lasts.
+    if (_props) {
+        repeat (COVER_FILL_ROUNDS) {
+            if (_budget <= 0) break;
+            var _na = [_angs[0]];
+            var _nl = [_lens[0]];
+            for (var _i = 0; _i < array_length(_angs) - 1; _i++) {
+                if (_budget > 0 && abs(_lens[_i] - _lens[_i + 1]) > COVER_FILL_GAP && _angs[_i + 1] - _angs[_i] > 0.05) {
+                    var _mid = (_angs[_i] + _angs[_i + 1]) * 0.5;
+                    array_push(_na, _mid);
+                    array_push(_nl, stealth_ray_length(_x, _y, _dir + _mid, _range, true));
+                    _budget -= 1;
+                }
+                array_push(_na, _angs[_i + 1]);
+                array_push(_nl, _lens[_i + 1]);
+            }
+            _angs = _na;
+            _lens = _nl;
+        }
+    }
+    var _lip = _props && (_half != CAMERA_VIEW_HALF);
+
+    // Where every ray ends, its alpha there, and whether furniture cut it short
+    var _rays = array_length(_angs);
+    var _xs = array_create(_rays, 0);
+    var _ys = array_create(_rays, 0);
+    var _as = array_create(_rays, 0);
+    var _cut = array_create(_rays, false);
+    for (var _i = 0; _i < _rays; _i++) {
+        var _a = _dir + _angs[_i];
+        var _len = _lens[_i];
         _xs[_i] = _x + lengthdir_x(_len, _a);
         _ys[_i] = _y + lengthdir_y(_len, _a);
         _as[_i] = lerp(_alpha, _alpha_end, _len / _range);   // a ray stopped by a wall ends brighter
+        if (_lip && _len < _range - 4) {
+            // stopped by furniture (not by a wall)? Then a wall-only ray gets further.
+            _cut[_i] = (_len < stealth_ray_length(_x, _y, _a, _range, false) - 4);
+        }
     }
     gpu_set_blendmode(bm_add);
     draw_primitive_begin(pr_trianglelist);
-    for (var _i = 0; _i < _rays; _i++) {
+    for (var _i = 0; _i < _rays - 1; _i++) {
         draw_vertex_colour(_x, _y, _col, _alpha);
         draw_vertex_colour(_xs[_i], _ys[_i], _col, _as[_i]);
         draw_vertex_colour(_xs[_i + 1], _ys[_i + 1], _col, _as[_i + 1]);
+    }
+    // The shadow lip: between two neighbouring rays both cut short by furniture, a strip from
+    // their ends to COVER_LIP_LEN px further, COVER_LIP_ALPHA fading to 0.
+    if (_lip) {
+        for (var _i = 0; _i < _rays - 1; _i++) {
+            if (!_cut[_i] || !_cut[_i + 1]) continue;
+            var _a1 = _dir + _angs[_i];
+            var _a2 = _dir + _angs[_i + 1];
+            var _fx1 = _xs[_i] + lengthdir_x(COVER_LIP_LEN, _a1);
+            var _fy1 = _ys[_i] + lengthdir_y(COVER_LIP_LEN, _a1);
+            var _fx2 = _xs[_i + 1] + lengthdir_x(COVER_LIP_LEN, _a2);
+            var _fy2 = _ys[_i + 1] + lengthdir_y(COVER_LIP_LEN, _a2);
+            draw_vertex_colour(_xs[_i], _ys[_i], _col, COVER_LIP_ALPHA);
+            draw_vertex_colour(_xs[_i + 1], _ys[_i + 1], _col, COVER_LIP_ALPHA);
+            draw_vertex_colour(_fx2, _fy2, _col, 0);
+            draw_vertex_colour(_xs[_i], _ys[_i], _col, COVER_LIP_ALPHA);
+            draw_vertex_colour(_fx2, _fy2, _col, 0);
+            draw_vertex_colour(_fx1, _fy1, _col, 0);
+        }
     }
     draw_primitive_end();
     // The two edges
     draw_set_alpha(_edge_alpha);
     draw_line_width_colour(_x, _y, _xs[0], _ys[0], 2, _col, _col);
-    draw_line_width_colour(_x, _y, _xs[_rays], _ys[_rays], 2, _col, _col);
+    draw_line_width_colour(_x, _y, _xs[_rays - 1], _ys[_rays - 1], 2, _col, _col);
     draw_set_alpha(1);
     gpu_set_blendmode(bm_normal);
 }
 
+/// COVER (the shadow gem, o_stealth25): is the point (_px, _py) - the burglar's box centre - in
+/// reach of a watcher's sight but hidden from it by furniture only? True when at least one
+/// awake person (stealth_npc_eyes_open) or working camera has it within range and inside their
+/// cone, with no wall or shut door in between (stealth_wall_on_line) but the full sight rule
+/// blocked (stealth_line_blocked): a sofa, a table or a safe is all that hides you.
+/// Never while anyone (a person, or a working camera) is seeing the burglar right now: being
+/// spotted by one watcher is not "covered" because a sofa hides you from another.
+/// Reads only; nobody's sight changes.
+function stealth_cover_at(_px, _py) {
+    // Someone has a clear line and is filling the eye meter: no COVER
+    var _seen = false;
+    with (o_npc25) {
+        if (seeing) _seen = true;
+    }
+    with (o_camera25) {
+        if (!disabled && seeing) _seen = true;
+    }
+    if (_seen) return false;
+
+    var _cover = false;
+    with (o_npc25) {
+        if (!_cover && stealth_npc_eyes_open()) {
+            var _ex = box_cx();
+            var _ey = box_cy();
+            if (point_distance(_ex, _ey, _px, _py) <= STEALTH_VIEW_RANGE
+                && abs(angle_difference(point_direction(_ex, _ey, _px, _py), view_dir)) <= stealth_npc_view_half()
+                && !stealth_wall_on_line(_ex, _ey, _px, _py)
+                && stealth_line_blocked(_ex, _ey, _px, _py)) {
+                _cover = true;
+            }
+        }
+    }
+    with (o_camera25) {
+        if (!_cover && !disabled) {
+            if (point_distance(eye_x, eye_y, _px, _py) <= range
+                && abs(angle_difference(point_direction(eye_x, eye_y, _px, _py), view_dir)) <= CAMERA_VIEW_HALF
+                && !stealth_wall_on_line(eye_x, eye_y, _px, _py)
+                && stealth_line_blocked(eye_x, eye_y, _px, _py)) {
+                _cover = true;
+            }
+        }
+    }
+    return _cover;
+}
+
+
+// ============================================================== edge eyes and the exit compass (1.1)
+// Drawn by edge_eyes_draw and exit_compass_draw (scr_juice), from o_stealth25's Draw GUI. Only
+// drawing: nobody sees or hears any differently.
+#macro EDGE_INSET        24     // room px: a watcher this far inside the view's edge counts as off screen already
+#macro EDGE_GUI_IN       28     // HUD px from the screen's edge to the middle of a chevron
+#macro EDGE_GUI_BOTTOM   100    // HUD px from the bottom edge: above o_game's key bar (its top is 70 px up) and a big chevron's half
+#macro EDGE_HUD_X2       460    // HUD px from the middle: where the top panels (o_game's loot panel, gem, eye meter, lockpick, coin) end
+#macro EDGE_LEFT_HUD_X2  300    // HUD px: the right end of the live-badge block (loot bar, chips, stamp) under o_game's loot panel ...
+#macro EDGE_LEFT_HUD_Y2  312    // ... and its bottom (the big-score stamp's middle is at y 290)
+#macro EDGE_GUI_PAD      2      // HUD px kept between a chevron and a HUD panel
+#macro HUD_STACK_TOP     96     // HUD px: the top of the stack under the eye meter (o_stealth25 Draw GUI) ...
+#macro HUD_STACK_HALF    150    // ... its half width (the ALARM panel, security_draw_alarm_timer) ...
+#macro HUD_ALARM_H       72     // ... the ALARM panel's height in the stack ...
+#macro HUD_SNEAK_H       36     // ... and the SNEAKING panel's height
+#macro EDGE_SEARCH_NEAR  120    // room px: a searcher's spot this close to the burglar shows an orange chevron
+#macro EDGE_HEARD        0.3    // a "?" fuller than this shows a yellow chevron
+#macro EDGE_NEAR         200    // room px: a watcher this close to the burglar gets a chevron twice as big
+#macro EDGE_MAX          3      // at most this many chevrons (the nearest)
+#macro EDGE_SCALE        2      // a chevron's art pixel is 2 x this HUD px (4 HUD px = one room art pixel on screen)
+#macro EDGE_SEE_MAX      0.03   // the quickest see rate (stealth_see_rate_at up close in full light): full red
+#macro EXIT_SHARE        0.25   // the exit compass shows from this share of the house's loot (or at once in the alarm)
+#macro LEAN_MAX          160    // room px: the camera leans at most this far towards a coin's landing cross (o_world25)
 
 // ============================================================== busted
 

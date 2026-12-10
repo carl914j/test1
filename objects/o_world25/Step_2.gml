@@ -1,5 +1,6 @@
 /// Depth sorting and the camera, after everything has moved this step, with the screen shake
-/// of the impact juice (juice_step in scr_juice).
+/// of the impact juice (juice_step in scr_juice). While the burglar aims a coin the camera
+/// leans half way towards where it would land (LEAN_MAX, scr_stealth).
 
 // Whatever stands lower on the screen is drawn in front.
 with (o_player) depth = -box_y2();
@@ -13,6 +14,19 @@ var _ty = cam_y;
 with (o_player) {
     _tx = box_cx() - S25_VIEW_W / 2;
     _ty = box_cy() - 24 - S25_VIEW_H / 2;
+    // Aiming a coin (coin_aim_update in scr_stealth): the camera leans half way towards the
+    // landing cross, at most LEAN_MAX room px, so you can see where it will land.
+    if (variable_instance_exists(id, "coin_aim") && coin_aim) {
+        var _lean_x = (coin_aim_x - box_cx()) * 0.5;
+        var _lean_y = (coin_aim_y - box_cy()) * 0.5;
+        var _lean = point_distance(0, 0, _lean_x, _lean_y);
+        if (_lean > LEAN_MAX) {
+            _lean_x *= LEAN_MAX / _lean;
+            _lean_y *= LEAN_MAX / _lean;
+        }
+        _tx += _lean_x;
+        _ty += _lean_y;
+    }
 }
 if (!cam_ready) {
     cam_ready = true;
