@@ -71,6 +71,9 @@
 #macro TWIST_TRIGGER_SEE   1.25   // Hair trigger: cameras fill the eye meter this much faster
 #macro TWIST_BANE_COLOUR   make_color_rgb(235, 64, 52)   // red diamond and title of a bane
 
+// The Bungalow (1.1): the bridge house between the cottage and the townhouse (map_roll_stop)
+#macro BUNGALOW_SHARE 0.2    // share of the rolled house stops that are the bungalow (gentle column 2: half)
+
 // The Big Fish (1.0): one opt-in elite house per map (map_roll_big_fish, see the top of this file)
 #macro BIGFISH_CHANCE 0.6    // share of the maps with a Big Fish
 #macro BIGFISH_COL    3      // the first column that can have it
@@ -308,16 +311,28 @@ function map_roll_kinds(_cols) {
     }
 }
 
-/// A random stop: a house (45%: the townhouse or the penthouse), a shop (18%), an event (22%)
-/// or a dice den (15%). Gentle first nights (map_gentle_run): a house in column 2 is always the
-/// townhouse, so the penthouse only comes from column 3 on.
+/// A random stop: a house (45%), a shop (18%), an event (22%) or a dice den (15%).
+/// Which house: a second roll r2: below 0.4 the townhouse, below 0.8 the penthouse, else
+/// (BUNGALOW_SHARE, 20%) the bungalow, the bridge house between the cottage and the townhouse.
+/// Gentle first nights (map_gentle_run): a house in column 2 is the townhouse or the bungalow
+/// (half and half), so the penthouse only comes from column 3 on.
 function map_roll_stop(_node) {
     var _r = random(1);
     _node.rm = noone;
     if (_r < 0.45) {
         _node.kind = "house";
-        _node.rm = choose(h_townhouse, h_apartment);
-        if (map_gentle_run() && _node.col <= 2) _node.rm = h_townhouse;
+        if (map_gentle_run() && _node.col <= 2) {
+            _node.rm = choose(h_townhouse, h_bungalow);
+        } else {
+            var _r2 = random(1);
+            if (_r2 < 0.4) {
+                _node.rm = h_townhouse;
+            } else if (_r2 < 1 - BUNGALOW_SHARE) {
+                _node.rm = h_apartment;
+            } else {
+                _node.rm = h_bungalow;
+            }
+        }
     } else if (_r < 0.63) {
         _node.kind = "shop";
     } else if (_r < 0.85) {
@@ -492,15 +507,16 @@ function map_gentle_run() {
 
 /// A double twist for a house in room _room: [boon, bane]. The bane must never be empty:
 ///   never "power" with "trigger" (the power cut switches the cameras and lasers off, so the Hair
-///   trigger would do nothing), and never "key" with "bolts" in the cottage (its only locked door
-///   is the one the Spare key opens, so no door would be left to bolt). The other houses have
-///   2+ locked doors, so key + bolts is a real bane there. Rooms cannot be looked into at map
-///   time, so the cottage is named here (tools/render_map.py and reach.py check the door count).
+///   trigger would do nothing), and never "key" with "bolts" in the one-lock houses, the cottage
+///   and the bungalow (their only locked door is the one the Spare key opens, so no door would be
+///   left to bolt). The other houses have 2+ locked doors, so key + bolts is a real bane there.
+///   Rooms cannot be looked into at map time, so the one-lock houses are named here
+///   (tools/render_map.py and reach.py check the door count).
 function map_roll_double(_room) {
     var _boon = map_roll_twist(false, _room, "");
     var _skip = "";
     if (_boon == "power") _skip = "trigger";
-    else if (_boon == "key" && _room == h_cottage) _skip = "bolts";
+    else if (_boon == "key" && (_room == h_cottage || _room == h_bungalow)) _skip = "bolts";
     var _bane = map_roll_twist(true, _room, _skip);
     return [_boon, _bane];
 }
@@ -516,23 +532,23 @@ function map_roll_twist(_bane, _room, _skip) {
     return _ok[irandom(array_length(_ok) - 1)];   // never empty: "big" and "light" work everywhere
 }
 
-/// Can a house in room _room have a twist at all? The three 2.5D houses of the route
+/// Can a house in room _room have a twist at all? The four 2.5D houses of the route
 /// (not the tutorial, not the mansion: the boss house is always the same).
 function map_mod_room_ok(_room) {
-    return _room == h_cottage || _room == h_townhouse || _room == h_apartment;
+    return _room == h_cottage || _room == h_bungalow || _room == h_townhouse || _room == h_apartment;
 }
 
 /// Does twist _id work in room _room? (What the house needs for it.)
-///   "power"           a fuse box (and not the mansion): the townhouse and the penthouse
-///   "trigger"         a camera or a laser: the townhouse and the penthouse
-///   "key", "bolts"    a locked door: the cottage, the townhouse and the penthouse
-///   "big", "light"    any of the three
+///   "power"           a fuse box (and not the mansion): the bungalow, the townhouse, the penthouse
+///   "trigger"         a camera or a laser: the bungalow, the townhouse and the penthouse
+///   "key", "bolts"    a locked door: all four (the cottage and the bungalow have one each)
+///   "big", "light"    all four
 function map_mod_valid(_id, _room) {
     if (!map_mod_room_ok(_room)) return false;
     switch (_id) {
         case "power":
         case "trigger":
-            return _room == h_townhouse || _room == h_apartment;
+            return _room == h_townhouse || _room == h_apartment || _room == h_bungalow;
         case "big":
         case "light":
         case "key":
@@ -1000,22 +1016,25 @@ function map_paint_lamps(_lamps) {
 // ============================================================== painting: the stops
 
 /// Which picture a stop gets: "start", "boss", "shop", "den", "event", "town" (townhouse),
-/// "tower" (penthouse) or "easy" (cottage / tutorial).
+/// "tower" (penthouse), "bung" (bungalow: low and wide) or "easy" (cottage / tutorial).
 function map_icon_kind(_node) {
     if (_node.kind != "house") return _node.kind;
     if (_node.rm == h_townhouse) return "town";
     if (_node.rm == h_apartment) return "tower";
+    if (_node.rm == h_bungalow) return "bung";
     return "easy";
 }
 
 /// A stop's building size and colours (by map_icon_kind): walls w x h art px, roof height,
-/// wall and roof colour. Used by map_icon_draw, map_icon_windows and map_hit.
+/// wall and roof colour. Used by map_icon_draw, map_icon_windows and map_hit. The bungalow is
+/// low and wide: its small roof_h makes map_icon_roof draw a low roof.
 function map_icon_look(_kind) {
     var _look = { w: 20, h: 11, roof_h: 7, wall: make_color_rgb(106, 72, 52), roof: make_color_rgb(58, 34, 34) };
     switch (_kind) {
         case "start": _look = { w: 22, h: 12, roof_h: 7,  wall: make_color_rgb(90, 58, 46), roof: make_color_rgb(42, 32, 48) }; break;
         case "town":  _look = { w: 30, h: 14, roof_h: 10, wall: make_color_rgb(90, 58, 46), roof: make_color_rgb(42, 32, 48) }; break;
         case "tower": _look = { w: 18, h: 20, roof_h: 4,  wall: make_color_rgb(78, 68, 80), roof: make_color_rgb(42, 32, 48) }; break;
+        case "bung":  _look = { w: 30, h: 9,  roof_h: 5,  wall: make_color_rgb(112, 84, 60), roof: make_color_rgb(52, 38, 40) }; break;
         case "boss":  _look = { w: 44, h: 18, roof_h: 14, wall: make_color_rgb(94, 80, 86), roof: make_color_rgb(34, 26, 38) }; break;
         case "shop":  _look = { w: 22, h: 11, roof_h: 6,  wall: make_color_rgb(62, 74, 90), roof: make_color_rgb(42, 42, 52) }; break;
         case "den":   _look = { w: 18, h: 10, roof_h: 6,  wall: make_color_rgb(58, 48, 40), roof: make_color_rgb(34, 28, 34) }; break;
@@ -1024,7 +1043,8 @@ function map_icon_look(_kind) {
 }
 
 /// The top-left corners (art px) of a stop's 4 x 4 windows: tower 2 x 3, den 1, the others
-/// 2 / 3 / 5 evenly spaced along the wall, leaving the door free. None for the event signpost.
+/// 2 / 3 (townhouse, bungalow) / 5 (mansion) evenly spaced along the wall, leaving the door
+/// free. None for the event signpost.
 function map_icon_windows(_node) {
     var _kind = map_icon_kind(_node);
     var _list = [];
@@ -1042,7 +1062,7 @@ function map_icon_windows(_node) {
         array_push(_list, [_x1 + 2, _ty + 3]);
     } else {
         var _count = 2;
-        if (_kind == "town") _count = 3;
+        if (_kind == "town" || _kind == "bung") _count = 3;
         if (_kind == "boss") _count = 5;
         var _span = _look.w - 9;
         for (var _k = 0; _k < _count; _k++) {
@@ -1503,6 +1523,13 @@ function map_order_items(_room) {
                 { name: "Watch",    value: 400, weight: 2 },   // next to the sleeper
                 { name: "Laptop",   value: 600, weight: 1 },
                 { name: "Necklace", value: 250, weight: 1 },
+            ];
+        case h_bungalow:
+            return [
+                { name: "Necklace",   value: 350, weight: 2 },   // next to the sleeper
+                { name: "TV",         value: 300, weight: 1 },
+                { name: "Silverware", value: 300, weight: 1 },
+                { name: "Jewels",     value: 900, weight: 1 },   // in the safe
             ];
         case h_townhouse:
             return [

@@ -27,6 +27,7 @@
   },
   "name":"test1",
   "resources":[
+    {"id":{"name":"h_bungalow","path":"rooms/h_bungalow/h_bungalow.yy",},},
     {"id":{"name":"snd_board_creak","path":"sounds/snd_board_creak/snd_board_creak.yy",},},
     {"id":{"name":"snd_big_score","path":"sounds/snd_big_score/snd_big_score.yy",},},
     {"id":{"name":"snd_door_slam","path":"sounds/snd_door_slam/snd_door_slam.yy",},},
@@ -187,6 +188,7 @@
     {"roomId":{"name":"event","path":"rooms/event/event.yy",},},
     {"roomId":{"name":"test25","path":"rooms/test25/test25.yy",},},
     {"roomId":{"name":"h_cottage","path":"rooms/h_cottage/h_cottage.yy",},},
+    {"roomId":{"name":"h_bungalow","path":"rooms/h_bungalow/h_bungalow.yy",},},
     {"roomId":{"name":"h_townhouse","path":"rooms/h_townhouse/h_townhouse.yy",},},
     {"roomId":{"name":"h_apartment","path":"rooms/h_apartment/h_apartment.yy",},},
     {"roomId":{"name":"h_mansion","path":"rooms/h_mansion/h_mansion.yy",},},

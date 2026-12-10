@@ -216,6 +216,11 @@ def room_locked_doors(room):
     return n
 
 
+# The one-lock houses: map_roll_double skips "bolts" after "key" there
+# (`_room == h_cottage || _room == h_bungalow` in scr_map.gml).
+ONE_LOCK_HOUSES = {'h_cottage', 'h_bungalow'}
+
+
 def table_bolts():
     import render_map as rm
     print('== Deadbolts after the Spare key: locked doors left to bolt (house_mod_start: key, then bolts)')
@@ -226,7 +231,8 @@ def table_bolts():
         print('   %-12s %d locked door(s) -> %d left after the key: key + bolts double %s' % (
             r, n, left, 'allowed' if allowed else 'never rolled (map_roll_double skips bolts)'))
         check(rm.LOCKED_DOORS[r] == n, 'render_map.LOCKED_DOORS[%s] = %d, room has %d' % (r, rm.LOCKED_DOORS[r], n))
-        check(allowed == (r != 'h_cottage'), 'map_roll_double must skip bolts after key exactly in one-lock houses (%s)' % r)
+        check(allowed == (r not in ONE_LOCK_HOUSES), 'map_roll_double must skip bolts after key exactly in one-lock houses (%s)' % r)
+        check((r in rm.ONE_LOCK_HOUSES) == (r in ONE_LOCK_HOUSES), 'render_map.ONE_LOCK_HOUSES differs (%s)' % r)
     # The route only puts the cottage in column 1 (no doubles there), so rolled maps never test the
     # rule: roll 4000 doubles straight through render_map.roll_mods for a cottage / townhouse in column 3.
     import random

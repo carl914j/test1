@@ -320,7 +320,7 @@ def tier_checks():
     print(f'== 5 loot tiers (mid from ${M["LOOT_TIER_MID"]}, big from ${M["LOOT_TIER_BIG"]}; a twist can scale values)')
     print('   house         small  mid  big   big items')
     bigs = set()
-    for room in ('h_cottage', 'h_townhouse', 'h_apartment', 'h_mansion', 'test25'):
+    for room in ('h_cottage', 'h_bungalow', 'h_townhouse', 'h_apartment', 'h_mansion', 'test25'):
         items = room_loot(os.path.join(P, 'rooms', room, room + '.yy'))
         counts = [0, 0, 0]
         for _, _, v in items:

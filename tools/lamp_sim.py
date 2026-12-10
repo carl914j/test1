@@ -2,7 +2,7 @@
 
     python3 tools/lamp_sim.py [<room> ...]
 
-With no room, the five houses: test25 h_cottage h_townhouse h_apartment h_mansion.
+With no room, the six houses: test25 h_cottage h_bungalow h_townhouse h_apartment h_mansion.
 
 For every switchable lamp (lamp_switchable in scr_security: an o_prop25 / o_decor25 floor lamp,
 table lamp or wall sconce whose light is electric and does not flicker) it prints:
@@ -43,7 +43,7 @@ from search_sim import (World, Npc, gml_macros, gml_function, FPS, NPC_W, NPC_H,
                         SEARCH_GO_MAX, SEARCH_ARRIVE, SEARCH_TRAIL_STEP)
 from light_bands import room_lamps, walkable, light_map, band_of
 
-ROOMS = ['test25', 'h_cottage', 'h_townhouse', 'h_apartment', 'h_mansion']
+ROOMS = ['test25', 'h_cottage', 'h_bungalow', 'h_townhouse', 'h_apartment', 'h_mansion']
 DIRS = {'right': 0, 'up': 90, 'left': 180, 'down': 270}   # stealth_dir_angle
 
 

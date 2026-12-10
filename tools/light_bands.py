@@ -2,7 +2,7 @@
 
     python3 tools/light_bands.py [<room> ...] [--png out.png] [--project P] [--lamps-off]
 
-With no room, all the houses are measured: test25 h_cottage h_townhouse h_apartment h_mansion.
+With no room, all the houses are measured: test25 h_cottage h_bungalow h_townhouse h_apartment h_mansion.
 
 What it does (all numbers follow the GML code):
   * The walkable floor: every 8 px feet position the burglar can reach from his spawn (the same
@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 from reach import RoomData, rect, prop_foot, safe_rect, player_feet, fill, FEET_W, FEET_H, S25
 
-ROOMS = ['test25', 'h_cottage', 'h_townhouse', 'h_apartment', 'h_mansion']
+ROOMS = ['test25', 'h_cottage', 'h_bungalow', 'h_townhouse', 'h_apartment', 'h_mansion']
 BANDS = [(0.22, 'DARK'), (0.35, 'DIM'), (0.55, 'LIT'), (9.0, 'BRIGHT')]   # LIGHT_BAND_* in scr_stealth
 COLS = {'warm': (255, 176, 96), 'fire': (255, 150, 64), 'cool': (120, 150, 230),
         'tv': (110, 150, 255), 'white': (255, 236, 200)}   # style25_light_colour
