@@ -14,6 +14,9 @@ It checks (exit code 1 if any fails):
   * a skip at any frame >= RESULTS_MIN_WAIT lands on ALL_SHOWN, replays no tick or stamp, plays
     the slam at most once, and a second press closes the panel,
   * every tally tick pitch is within 0.9 .. 1.3,
+  * layout (0.8): the right-column lines (+REP 500, bonus 550, bane 596, Fence Order 636), the
+    close-calls line in the left column (660) and the "Press E" prompt (py2 - 50 = py1 + 710)
+    never overlap, at their real sizes (24-36 px) with the longest texts, and stay in the panel,
   * juice: for each impact event the trauma is 0 within 45 frames, every camera offset is a
     whole number of art pixels (S25), the distance gain at 0 / 120 / 410 / 700 px matches
     AUDIO_NEAR / AUDIO_FAR / AUDIO_FAR_GAIN, a far hit (gain < JUICE_FREEZE_MIN_GAIN) never
@@ -233,6 +236,55 @@ def results_checks():
     check(q.done and not q.skipped, 'a press at ALL_SHOWN did not close the panel')
 
 
+# ============================================================== layout of the results lines (0.8)
+
+def text_box(x, y, s, px, anchor):
+    """(x1, y1, x2, y2) of text s at size px drawn with halign anchor ('l' / 'c') and valign
+    middle at (x, y). Widths from the game's font when PIL has it, else ~0.6 px per letter."""
+    w = None
+    try:
+        from PIL import ImageFont
+        f = os.path.join(P, 'datafiles', 'LilitaOne-Regular.ttf')
+        if os.path.exists(f):
+            w = ImageFont.truetype(f, int(px)).getlength(s)
+    except ImportError:
+        pass
+    if w is None:
+        w = 0.6 * px * len(s)
+    x1 = x - w / 2 if anchor == 'c' else x
+    return (x1, y - px / 2, x1 + w, y + px / 2)
+
+
+def layout_checks():
+    print('== results lines layout (worst-case texts)')
+    gw, gh = 1920, 1080
+    px1, px2 = gw / 2 - 520, gw / 2 + 520
+    py1, py2 = gh / 2 - 380, gh / 2 + 380
+    cx, rx, lx = gw / 2, px2 - 210, px1 + 60
+    lines = [
+        ('+REP', text_box(rx, py1 + 500, '+6 REP', 36, 'c')),
+        ('bonus', text_box(rx, py1 + 550, 'Bonus +$1,234', 30, 'c')),
+        ('bane', text_box(rx, py1 + 596, 'Bane bonus +$1,234  +1 REP', 24, 'c')),
+        ('order', text_box(rx, py1 + 636, 'Order filled +$800  +1 REP', 24, 'c')),
+        ('order missed', text_box(rx, py1 + 636, 'Order missed: Gold coins', 24, 'c')),
+        ('nerve', text_box(lx, py1 + 660, 'Nerve x4 +$100', 24, 'l')),
+        ('badge 4 why', text_box(lx + 66, py1 + 310 + 3 * 92 + 20, 'Out in 1:58, par 2:00, half the loot', 22, 'l')),
+        ('press', text_box(cx, py2 - 50, 'Press E, Space or Enter to continue', 26, 'c')),
+    ]
+    check(py2 - 50 == py1 + 710, 'the Press E prompt is not at py1 + 710')
+    for i in range(len(lines)):
+        for j in range(i + 1, len(lines)):
+            (na, a), (nb, b) = lines[i], lines[j]
+            if {na, nb} == {'order', 'order missed'}:
+                continue                    # never both
+            hit = a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+            check(not hit, f'results lines "{na}" and "{nb}" overlap')
+    for n, b in lines:
+        check(px1 + 28 <= b[0] and b[2] <= px2 - 28 and py1 + 28 <= b[1] and b[3] <= py2 - 28,
+              f'"{n}" leaves the panel: {tuple(round(v) for v in b)}')
+    print('   ' + ', '.join(f'{n} y {round(b[1])}-{round(b[3])} x {round(b[0])}-{round(b[2])}' for n, b in lines))
+
+
 # ============================================================== the impact juice
 
 def distance_gain(d):
@@ -398,6 +450,20 @@ def mock_pngs(folder):
             kk = ease_out(min(1, (t - impact_time()) / M['RESULTS_COUNT_TIME']))
             text(rx, py1 + 500, f'+{round(3 * kk)} REP', 36, (232, 232, 234))
             text(rx, py1 + 550, f'Bonus +${round(245 * kk)}', 30, (255, 214, 74))
+            # results_draw_bane, results_draw_order (right column) and results_draw_nerve (left)
+            parts = [('Bane', 24, (235, 64, 52)), (f' bonus +${round(312 * kk)}', 24, (255, 214, 74)),
+                     (f'  +{round(1 * kk)} REP', 24, (232, 232, 234))]
+            fparts = [('Order', 24, (255, 214, 74)), (f' filled +${round(450 * kk)}', 24, (232, 232, 234)),
+                      (f'  +{round(1 * kk)} REP', 24, (232, 232, 234))]
+            for y, row in ((py1 + 596, parts), (py1 + 636, fparts)):
+                widths = [d.textlength(sx, font=font(px * 0.8)) for sx, px, _ in row]
+                x = rx - sum(widths) / 2
+                for (sx, px, col), w in zip(row, widths):
+                    text(x, y, sx, px, col, 'lm')
+                    x += w
+            n1 = 'Nerve x3'
+            text(lx, py1 + 660, n1, 24, (232, 232, 234), 'lm')
+            text(lx + d.textlength(n1, font=font(24 * 0.8)), py1 + 660, f' +${round(75 * kk)}', 24, (255, 214, 74), 'lm')
         if t == impact_time():
             d.rectangle((0, 0, 1920, 1080), fill=(255, 255, 255, int(255 * M['RESULTS_FLASH_ALPHA'])))
         if t >= all_shown():
@@ -410,6 +476,7 @@ def mock_pngs(folder):
 if __name__ == '__main__':
     args = sys.argv[1:]
     results_checks()
+    layout_checks()
     juice_checks()
     if '--png' in args:
         mock_pngs(args[args.index('--png') + 1])

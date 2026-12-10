@@ -302,6 +302,26 @@ if (house_active() && house_is_room(room) && room != hideout) {
         }
     }
 
+    // e) A 5th chip "OR" when the house has a Fence Order (scr_map): a gold frame while it is
+    //    open, filled gold (like CLEAN) once the ordered item is in the bag. Never lost.
+    if (house_order_name() != "") {
+        var _or_x = 24 + 4 * 48 + 20;   // the chip's middle, right of SP
+        var _or_y = 166;
+        draw_panel(_or_x - 20, _or_y - 20, _or_x + 20, _or_y + 20, 10, HUD_DARK, 0.82 * _a);
+        var _or_col = HUD_GOLD;
+        if (house_order_filled()) {
+            draw_box(_or_x - 18, _or_y - 18, _or_x + 18, _or_y + 18, HUD_GOLD, _a);
+            _or_col = HUD_DARK;
+        } else {
+            draw_box(_or_x - 20, _or_y - 20, _or_x + 20, _or_y - 18, HUD_GOLD, _a);
+            draw_box(_or_x - 20, _or_y + 18, _or_x + 20, _or_y + 20, HUD_GOLD, _a);
+            draw_box(_or_x - 20, _or_y - 18, _or_x - 18, _or_y + 18, HUD_GOLD, _a);
+            draw_box(_or_x + 18, _or_y - 18, _or_x + 20, _or_y + 18, HUD_GOLD, _a);
+        }
+        draw_set_halign(fa_center);
+        ui_text(_or_x, _or_y + 1, "OR", 18, _or_col, _a);
+    }
+
     // d) SPEEDY: the par countdown under its chip in the last 30 seconds (red and blinking
     //    in the last 10)
     var _left = _h.par - (global.time_frames - _h.start_time) / game_get_speed(gamespeed_fps);

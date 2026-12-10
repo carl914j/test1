@@ -18,6 +18,12 @@ Twists (map_roll_mods): a node's 'mod' is a list of twist ids, boon first (['big
 ['key', 'bolts']); [] (or '' in an old dump) = no twist. --test also prints the share of houses
 with a twist, the bane share of single twists and the double share from column 3 on.
 
+Fence Orders (map_roll_orders, 0.8): a node's 'order' is the name of the item the fence wants
+('' = none). --test checks they sit only on cottage / townhouse / penthouse houses, that every
+order item really exists in that room's generator (tools/rooms/<room>.py) and that the Python
+table matches map_order_items in scr_map.gml, the share of ordered houses (45-55%) and the
+bounties (<= ORDER_MAX). --render draws the gold crate and, with --hover, the ORDER line.
+
 Keep it in step with scr_map.gml when you change the map there.
 """
 import sys, os, math, json, random, argparse
@@ -47,6 +53,103 @@ LOCKED_DOOR_HOUSES = ['h_cottage', 'h_townhouse', 'h_apartment']  # a locked o_d
 # skips "bolts" after "key" in the cottage (its only one-lock house).
 LOCKED_DOORS = {'h_cottage': 1, 'h_townhouse': 2, 'h_apartment': 2}
 
+# Fence Orders (ORDER_* macros and map_order_items at the end of scr_map.gml)
+ORDER_CHANCE = 0.5
+ORDER_MAX = 800
+ORDER_REP = 1
+# room -> [(name, base value, weight)]: only items the room generators place (checked by --test)
+ORDER_ITEMS = {
+    'h_cottage': [('Watch', 400, 2), ('Laptop', 600, 1), ('Necklace', 250, 1)],
+    'h_townhouse': [('Necklace', 450, 2), ('Laptop', 700, 1), ('Camera', 250, 1), ('Gold coins', 1800, 1)],
+    'h_apartment': [('Watch', 450, 2), ('Necklace', 500, 1), ('Earrings', 250, 1), ('Tablet', 300, 1),
+                    ('Cash stash', 2000, 1)],
+}
+
+
+def order_items(room):
+    """map_order_items: [(name, value, weight)] for room, [] for any other room."""
+    return ORDER_ITEMS.get(room, [])
+
+
+def order_bounty(room, name):
+    """map_order_bounty: the item's base value, at most ORDER_MAX (0 if not an order item)."""
+    for n, v, w in order_items(room):
+        if n == name:
+            return min(ORDER_MAX, v)
+    return 0
+
+
+def roll_orders(nodes, rnd):
+    """map_roll_orders: each house with order items gets one with chance ORDER_CHANCE,
+    a weighted pick (random(total), subtract weights until below 0)."""
+    for n in nodes:
+        n['order'] = ''
+        if n['kind'] != 'house':
+            continue
+        items = order_items(n['room'])
+        if not items:
+            continue
+        if rnd.random() >= ORDER_CHANCE:
+            continue
+        r = rnd.random() * sum(w for _, _, w in items)
+        for k, (name, _, w) in enumerate(items):
+            r -= w
+            if r < 0 or k == len(items) - 1:
+                n['order'] = name
+                break
+
+
+def generator_items(room):
+    """{item name: value} of every o_item and o_safe the room's generator places, parsed from
+    tools/rooms/<room>.py (item('Name', value, ...) and r.add('o_safe', ..., item_name=..., item_value=...))."""
+    import re
+    path = os.path.join(TOOLS, 'rooms', room + '.py')
+    txt = open(path).read()
+    out = {}
+    for m in re.finditer(r"^\s*item\(\s*'([^']+)'\s*,\s*(\d+)", txt, re.M):
+        out[m.group(1)] = int(m.group(2))
+    for m in re.finditer(r"r\.add\(\s*'o_safe'[^\n]*item_name\s*=\s*'([^']+)'[^\n]*item_value\s*=\s*(\d+)", txt):
+        out[m.group(1)] = int(m.group(2))
+    return out
+
+
+def gml_order_items():
+    """map_order_items as written in scr_map.gml: {room: [(name, value, weight)]}."""
+    import re
+    g = open(os.path.join(P, 'scripts', 'scr_map', 'scr_map.gml')).read()
+    body = g[g.index('function map_order_items('):]
+    body = body[:body.index('\n}\n')]
+    out = {}
+    for part in re.split(r'case\s+', body)[1:]:
+        room = part.split(':')[0].strip()
+        out[room] = [(m.group(1), int(m.group(2)), int(m.group(3))) for m in re.finditer(
+            r'name:\s*"([^"]+)",\s*value:\s*(\d+),\s*weight:\s*(\d+)', part)]
+    return out
+
+
+def gml_order_macros():
+    """The ORDER_* numbers in scr_map.gml."""
+    import re
+    g = open(os.path.join(P, 'scripts', 'scr_map', 'scr_map.gml')).read()
+    return {m.group(1): float(m.group(2)) for m in re.finditer(r'#macro\s+(ORDER_\w+)\s+([\d.]+)', g)}
+
+
+def check_order_tables():
+    """The order tables must not drift: the Python copy == scr_map.gml, and every item (with its
+    base value) is really placed by the room's generator. Raises AssertionError."""
+    gm = gml_order_items()
+    assert gm == ORDER_ITEMS, 'render_map ORDER_ITEMS != map_order_items in scr_map.gml:\n%s\n%s' % (ORDER_ITEMS, gm)
+    mac = gml_order_macros()
+    assert mac.get('ORDER_CHANCE') == ORDER_CHANCE and mac.get('ORDER_MAX') == ORDER_MAX \
+        and mac.get('ORDER_REP') == ORDER_REP, 'ORDER_* macros differ: %s' % mac
+    for room, items in ORDER_ITEMS.items():
+        assert room in TWIST_ROOMS, 'order table for %s' % room
+        have = generator_items(room)
+        for name, value, w in items:
+            assert name in have, 'order item %r is not placed by tools/rooms/%s.py' % (name, room)
+            assert have[name] == value, 'order item %r: table $%d, generator $%d' % (name, value, have[name])
+            assert w >= 1
+
 
 def mod_valid(t, room):
     """map_mod_valid: does twist t work in room?"""
@@ -75,7 +178,7 @@ def col_x(c, last):
 
 def node(x, y, kind, room, col):
     # 'mod' here is node.modifier in GML ('mod' is a GML word)
-    return dict(x=x, y=y, kind=kind, room=room, next=[], done=False, mod=[], col=col)
+    return dict(x=x, y=y, kind=kind, room=room, next=[], done=False, mod=[], col=col, order='')
 
 
 def pick_lanes(count, rnd):
@@ -255,6 +358,7 @@ def try_build(rnd, first_run=False):
         roll_kinds(nodes, cols, rnd, first_run)
         if kinds_ok(nodes):
             roll_mods(nodes, rnd, first_run)
+            roll_orders(nodes, rnd)      # Fence Orders, right after the twists (map_try_build)
             nodes[0]['done'] = True
             return nodes
     return None
@@ -357,6 +461,15 @@ def check(nodes, first_run=False):
                 assert LOCKED_DOORS[x['room']] >= 2, 'key + bolts in %s (no door left to bolt)' % x['room']
         if first_run and x['col'] == 1:
             assert not any(t in BANES for t in mods), 'first run: bane in column 1'
+    # Fence Orders: only on the 2.5D route houses, only items of that room, bounty <= ORDER_MAX
+    for x in nodes:
+        o = x.get('order', '')
+        if not o:
+            continue
+        assert x['kind'] == 'house' and x['room'] in ('h_cottage', 'h_townhouse', 'h_apartment'), \
+            'order %r on %s %s' % (o, x['kind'], x['room'])
+        assert o in [it[0] for it in order_items(x['room'])], 'order %r not in the %s table' % (o, x['room'])
+        assert 0 < order_bounty(x['room'], o) <= ORDER_MAX
     # no two nodes too close (icons and labels must not overlap)
     for a in nodes:
         for b in nodes:
@@ -770,25 +883,44 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
         cx, ty = n['x'], n['y'] + 56
         mods = mods_of(n['mod']) if (scouted or st in ('go', 'current')) else []
         extra = 18 * len(mods)
+        order = n.get('order', '')
+        if order:
+            extra += 24                  # room for the order crate
         panel(cx - w / 2 - 14, ty - 4, cx + w / 2 + 14 + extra, ty + 32, GOLD if i == hover else UI_BORDER)
         d.text((cx - w / 2, ty - 1), t, font=F26, fill=col)
         for k, t in enumerate(mods):     # one diamond per twist: gold boon, red bane
             mx, my = cx + w / 2 + 16 + k * 18, ty + 14
             d.polygon([(mx, my - 6), (mx + 6, my), (mx, my + 6), (mx - 6, my)],
                       fill=BANE_RED if t in BANES else GOLD)
+        if order:                        # map_draw_order_glyph: 5 x 4 art px, a darker lid line
+            dim = 0.4 if st in ('locked', 'done') else 0
+            gold = tuple(round(c * (1 - dim)) for c in GOLD)
+            lid = tuple(round((g * 0.55 + k * 0.45) * (1 - dim)) for g, k in zip(GOLD, INK))
+            ax = round((cx + w / 2 + 20 + len(mods) * 18) / 4) - 2
+            ay = round((ty + 14) / 4) - 2
+            d.rectangle([ax * 4, ay * 4, (ax + 5) * 4 - 1, (ay + 4) * 4 - 1], fill=gold)
+            d.rectangle([ax * 4, (ay + 1) * 4, (ax + 5) * 4 - 1, (ay + 2) * 4 - 1], fill=lid)
     hmods = mods_of(nodes[hover]['mod']) if hover >= 0 else []
-    if hmods and (scouted or node_state(nodes, hover, here) in ('go', 'current')):
-        # map_draw_mod_panel: one "Title: text" line per twist, + the Risky line for a bane house
+    if hmods and not (scouted or node_state(nodes, hover, here) in ('go', 'current')):
+        hmods = []                       # twists not shown yet
+    horder = nodes[hover].get('order', '') if hover >= 0 else ''
+    if hmods or horder:
+        # map_draw_mod_panel: one "Title: text" line per twist, + the Risky line for a bane house,
+        # + the ORDER line (always shown, so it also opens for an order without a twist)
         n = nodes[hover]
         risky = any(t in BANES for t in hmods)
+        otitle = 'ORDER: '
+        otext = '%s  +$%s bounty, +%d REP' % (horder, format(order_bounty(n['room'], horder), ','), ORDER_REP)
         w = 0
         for t in hmods:
             title, text = MOD_TEXT[t]
             w = max(w, d.textlength(title + ': ', font=F26) + d.textlength(text, font=F22))
         if risky:
             w = max(w, d.textlength(RISKY_TEXT, font=F22))
+        if horder:
+            w = max(w, d.textlength(otitle, font=F26) + d.textlength(otext, font=F22))
         w += 32
-        h = 16 + 36 * (len(hmods) + (1 if risky else 0))
+        h = 16 + 36 * (len(hmods) + (1 if risky else 0) + (1 if horder else 0))
         x1 = min(n['x'] + 100, 1896 - w); y1 = n['y'] - 40
         if x1 < n['x'] + 100: y1 = n['y'] - 70 - h    # no room on the right: above it
         x1 = max(24, min(x1, max(24, 1896 - w)))
@@ -802,6 +934,10 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
             y += 36
         if risky:
             d.text((x1 + 16, y), RISKY_TEXT, font=F22, fill=GOLD, anchor='lm')
+            y += 36
+        if horder:
+            d.text((x1 + 16, y), otitle, font=F26, fill=GOLD, anchor='lm')
+            d.text((x1 + 16 + d.textlength(otitle, font=F26), y + 1), otext, font=F22, fill=GOLD, anchor='lm')
     head = f'Cash ${cash:,}      Lockpicks {picks}      Coins {coins}'
     panel(24, 24, 24 + d.textlength(head, font=F34) + 48, 92)
     d.text((48, 36), head, font=F34, fill=UI_TEXT)
@@ -866,11 +1002,21 @@ def load_dump(path):
         kind = n.get('kind', 'house')
         nodes.append(dict(x=int(n['x']), y=int(n['y']), kind=kind, room=room_name(n.get('room'), kind),
                           next=[int(j) for j in n.get('next', [])], done=bool(n.get('done', False)),
-                          mod=mods_of(n.get('modifier', n.get('mod', ''))), col=int(n.get('col', 0))))
+                          mod=mods_of(n.get('modifier', n.get('mod', ''))), col=int(n.get('col', 0)),
+                          order=n.get('order', '') if isinstance(n.get('order', ''), str) else ''))
     here = int(data.get('node', 0))
     trail = [(int(t[0]), int(t[1])) for t in data.get('trail', [])]
     seed = int(data.get('seed', 1))
     return nodes, here, trail, seed
+
+
+def dump_json(nodes, here, trail, seed):
+    """The same JSON as map_debug_dump writes ("MAP JSON: ..."), for --write-json."""
+    out = []
+    for n in nodes:
+        out.append(dict(x=n['x'], y=n['y'], kind=n['kind'], next=n['next'], done=n['done'], col=n['col'],
+                        modifier=n['mod'] if n['mod'] else '', room=n['room'] or '', order=n.get('order', '')))
+    return 'MAP JSON: ' + json.dumps(dict(node=here, trail=[list(t) for t in trail], seed=seed, map=out))
 
 
 def main():
@@ -882,11 +1028,14 @@ def main():
     ap.add_argument('--at', type=int, default=0)
     ap.add_argument('--hover', type=int, default=-1)
     ap.add_argument('--scouted', action='store_true')
+    ap.add_argument('--write-json', action='store_true', help='--render also writes DIR/map_seedN.json (map_debug_dump format)')
     ap.add_argument('--first-run', action='store_true', help='the first run (global.save.runs == 0): column 1 is cottages only')
     a = ap.parse_args()
     if a.test:
         tries = []; stats = {'cols5': 0, 'cols6': 0, 'mods': 0, 'paths': 0}
         tw = dict(houses=0, twisted=0, singles=0, single_banes=0, late=0, late_doubles=0, bane_houses=0)
+        check_order_tables()             # Fence Orders: the tables match scr_map.gml and the generators
+        od = dict(houses=0, ordered=0, items={}, bounty=0, rooms={})
         for s in range(a.test):
             m, t = build(s, a.first_run)
             assert m, 'seed %d: no map after 50 tries (the game would use the fixed map)' % s
@@ -895,6 +1044,16 @@ def main():
             stats['cols%d' % (m[-1]['col'] - 1)] += 1
             stats['mods'] += sum(1 for n in m if n['mod'])
             for n in m:
+                if n['kind'] == 'house' and order_items(n['room']):
+                    od['houses'] += 1
+                    r = od['rooms'].setdefault(n['room'], [0, 0])
+                    r[0] += 1
+                    if n['order']:
+                        od['ordered'] += 1
+                        r[1] += 1
+                        key = (n['room'], n['order'])
+                        od['items'][key] = od['items'].get(key, 0) + 1
+                        od['bounty'] += order_bounty(n['room'], n['order'])
                 if n['kind'] != 'house' or n['room'] not in TWIST_ROOMS:
                     continue
                 mods = mods_of(n['mod'])
@@ -917,6 +1076,15 @@ def main():
                   pc(tw['twisted'], tw['houses']), tw['houses'], pc(tw['single_banes'], tw['singles']),
                   '; fewer on the first run: none in column 1' if a.first_run else '',
                   pc(tw['late_doubles'], tw['late']), TWIST_DOUBLE_COL, pc(tw['bane_houses'], tw['houses'])))
+        share = pc(od['ordered'], od['houses'])
+        print('orders: %.1f%% of %d eligible houses carry one (expect 45-55%%); avg bounty $%.0f; per room %s' % (
+            share, od['houses'], od['bounty'] / max(1, od['ordered']),
+            ', '.join('%s %.1f%%' % (r, pc(v[1], v[0])) for r, v in sorted(od['rooms'].items()))))
+        for room in sorted(ORDER_ITEMS):
+            tot = sum(v for (r, _), v in od['items'].items() if r == room)
+            print('   %-12s %s' % (room, ', '.join('%s %.0f%%' % (nm, pc(od['items'].get((room, nm), 0), tot))
+                                                  for nm, _, _ in ORDER_ITEMS[room])))
+        assert 45 <= share <= 55, 'order share %.1f%% outside 45-55%%' % share
     for s in a.render:
         m, _ = build(s, a.first_run)
         check(m, a.first_run)
@@ -929,7 +1097,14 @@ def main():
             while k != 0:
                 trail.append((prev[k], k)); m[k]['done'] = True; k = prev[k]
         render(m, out, here=here, trail=trail, scouted=a.scouted, hover=a.hover, seed=s, goal=a.first_run)
-        print('saved', out, ' '.join('%d:%s%s' % (i, n['room'] or n['kind'], ('/' + '+'.join(n['mod'])) if n['mod'] else '') for i, n in enumerate(m)))
+        print('saved', out, ' '.join('%d:%s%s%s' % (i, n['room'] or n['kind'], ('/' + '+'.join(n['mod'])) if n['mod'] else '',
+                                                   ('[%s]' % n['order']) if n.get('order') else '') for i, n in enumerate(m)))
+        if a.write_json:
+            jpath = os.path.join(a.out, 'map_seed%d.json' % s)
+            open(jpath, 'w').write(dump_json(m, here, trail, s) + '\n')
+            back = load_dump(jpath)[0]
+            assert [n['order'] for n in back] == [n['order'] for n in m], 'order lost in the JSON round trip'
+            print('saved', jpath)
     if a.json:
         data, here, trail, seed = load_dump(a.json)
         out = os.path.join(a.out, 'map_json.png')

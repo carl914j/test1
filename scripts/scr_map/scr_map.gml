@@ -63,6 +63,12 @@
 #macro TWIST_TRIGGER_SEE   1.25   // Hair trigger: cameras fill the eye meter this much faster
 #macro TWIST_BANE_COLOUR   make_color_rgb(235, 64, 52)   // red diamond and title of a bane
 
+// Fence Orders (0.8): the fence wants one named item from a house (see the end of this file)
+#macro ORDER_CHANCE      0.5   // share of the 2.5D route houses (not the mansion) that carry an order
+#macro ORDER_MAX         800   // the most an order's bounty pays ($)
+#macro ORDER_REP         1     // REP an order pays when it is filled (at any rank)
+#macro ORDER_GLINT_EVERY 40    // frames between two gold rings around the ordered item
+
 
 // ============================================================== making the route
 
@@ -118,7 +124,8 @@ function map_build() {
 /// o_map's Create calls it, so it shows where you are now (node), the roads walked (trail) and
 /// the map seed. Rooms are written as their names: json_stringify would write a room as a
 /// number or "@ref room(N)", which the tool can't read. A stop's twists are written as the
-/// array of ids (["key", "bolts"]), or "" when it has none.
+/// array of ids (["key", "bolts"]), or "" when it has none. A stop's Fence Order is written as
+/// the item's name, or "" (map_order_of).
 function map_debug_dump() {
     /// @type {Array<Struct>}
     var _nodes = global.map;
@@ -129,7 +136,8 @@ function map_debug_dump() {
         var _mod_out = (array_length(_mods) == 0) ? "" : _mods;
         array_push(_out, {
             x: _n.x, y: _n.y, kind: _n.kind, next: _n.next, done: _n.done, col: _n.col,
-            modifier: _mod_out, room: (_n.room == noone) ? "" : room_get_name(_n.room)
+            modifier: _mod_out, room: (_n.room == noone) ? "" : room_get_name(_n.room),
+            order: map_order_of(_n)
         });
     }
     show_debug_message("MAP JSON: " + json_stringify({
@@ -157,6 +165,7 @@ function map_try_build() {
         map_roll_kinds(_cols);
         if (map_kinds_ok()) {
             map_roll_mods();
+            map_roll_orders();   // Fence Orders (the end of this file)
             return true;
         }
     }
@@ -1119,7 +1128,8 @@ function map_draw_ring(_i, _hover) {
 }
 
 /// The name of every stop on a small panel under it (gold border under the mouse), with one
-/// diamond per twist when its twists are shown (18 px each): gold for a boon, red for a bane.
+/// diamond per twist when its twists are shown (18 px each): gold for a boon, red for a bane,
+/// and after them a small gold crate when the house carries a Fence Order (always shown, 24 px).
 /// Green where you are, white where you can go, grey otherwise.
 function map_draw_labels(_hover) {
     draw_set_valign(fa_middle);
@@ -1134,6 +1144,8 @@ function map_draw_labels(_hover) {
         var _w = ui_text_width(_text, 26);
         var _mods = map_mod_shown(_i) ? map_mods_of(_node.modifier) : [];
         var _extra = 18 * array_length(_mods);
+        var _order = map_order_of(_node);
+        if (_order != "") _extra += 24;   // room for the order crate
         var _x1 = _node.x - _w * 0.5 - 14;
         var _y = _node.y + 56 + 14;   // 14 art px below the node, middle of the panel
         draw_panel_ui(_x1, _y - 18, _node.x + _w * 0.5 + 14 + _extra, _y + 18, 1, (_i == _hover) ? HUD_GOLD : UI_BORDER);
@@ -1141,6 +1153,11 @@ function map_draw_labels(_hover) {
         for (var _k = 0; _k < array_length(_mods); _k++) {
             var _dcol = map_mod_is_bane(_mods[_k]) ? TWIST_BANE_COLOUR : HUD_GOLD;
             map_draw_diamond(_node.x + _w * 0.5 + 16 + _k * 18, _y, _dcol);
+        }
+        if (_order != "") {
+            // after the diamonds; dimmed like the name on stops you can no longer go to
+            var _dim = (_state == "locked" || _state == "done") ? 0.4 : 0;
+            map_draw_order_glyph(_node.x + _w * 0.5 + 20 + array_length(_mods) * 18, _y, _dim);
         }
     }
 }
@@ -1154,15 +1171,21 @@ function map_draw_diamond(_x, _y, _col = HUD_GOLD) {
 
 /// The twists of the stop under the mouse (_i, any stop) on a panel next to it, if they are
 /// shown: one "Title: text" line per twist (a bane's title in red, a boon's in gold), and for
-/// a bane house a gold line saying what it pays. The panel grows with its lines and always
-/// stays on the 1920x1080 screen.
+/// a bane house a gold line saying what it pays. A house with a Fence Order adds a gold
+/// "ORDER: Necklace  +$450 bounty, +1 REP" line (always shown, so the panel also opens for an
+/// order without a twist). The panel grows with its lines and always stays on the 1920x1080 screen.
 function map_draw_mod_panel(_i) {
-    if (_i < 0 || _i >= map_count() || !map_mod_shown(_i)) return;
+    if (_i < 0 || _i >= map_count()) return;
     var _node = global.map[_i];
-    var _mods = map_mods_of(_node.modifier);
+    var _mods = map_mod_shown(_i) ? map_mods_of(_node.modifier) : [];
+    var _order = map_order_of(_node);
+    if (array_length(_mods) == 0 && _order == "") return;
     var _risky = map_mods_bane(_mods);
     var _risky_text = "Risky: +" + string(round(TWIST_BANE_CASH * 100)) + "% cash, +" + string(TWIST_BANE_REP)
         + " REP at rank B or better";
+    var _order_title = "ORDER: ";
+    var _order_text = _order + "  +" + money_string(map_order_bounty(_node.room, _order)) + " bounty, +"
+        + string(ORDER_REP) + " REP";
     // How wide: the longest line
     var _w = 0;
     for (var _k = 0; _k < array_length(_mods); _k++) {
@@ -1170,8 +1193,9 @@ function map_draw_mod_panel(_i) {
         _w = max(_w, ui_text_width(_title, 26) + ui_text_width(map_mod_text(_mods[_k]), 22));
     }
     if (_risky) _w = max(_w, ui_text_width(_risky_text, 22));
+    if (_order != "") _w = max(_w, ui_text_width(_order_title, 26) + ui_text_width(_order_text, 22));
     _w += 32;
-    var _lines = array_length(_mods) + (_risky ? 1 : 0);
+    var _lines = array_length(_mods) + (_risky ? 1 : 0) + ((_order != "") ? 1 : 0);
     var _h = 16 + 36 * _lines;
     // Right of the stop; no room there: above it instead. Then kept on the screen.
     var _x1 = min(_node.x + 100, 1896 - _w);
@@ -1190,7 +1214,14 @@ function map_draw_mod_panel(_i) {
         ui_text(_x1 + 16 + ui_text_width(_title, 26), _y + 1, map_mod_text(_mods[_k]), 22, UI_TEXT_DIM, 1);
         _y += 36;
     }
-    if (_risky) ui_text(_x1 + 16, _y, _risky_text, 22, HUD_GOLD, 1);
+    if (_risky) {
+        ui_text(_x1 + 16, _y, _risky_text, 22, HUD_GOLD, 1);
+        _y += 36;
+    }
+    if (_order != "") {
+        ui_text(_x1 + 16, _y, _order_title, 26, HUD_GOLD, 1);
+        ui_text(_x1 + 16 + ui_text_width(_order_title, 26), _y + 1, _order_text, 22, HUD_GOLD, 1);
+    }
 }
 
 /// Falling snow over the map: flakes of 1 art px (4 GUI px). _flakes: o_map's [x, y, speed] list.
@@ -1231,4 +1262,157 @@ function map_draw_header() {
     draw_panel_ui(24, 1000, 24 + ui_text_width(_foot, 26) + 40, 1056, 1, UI_BORDER);
     ui_text(44, 1028, _foot, 26, UI_TEXT_DIM, 1);
     draw_set_valign(fa_top);
+}
+
+
+// ============================================================== Fence Orders (0.8)
+// About half the 2.5D route houses (ORDER_CHANCE) carry an ORDER: the fence wants one named
+// item that is already in that house. A gold crate on the map (always shown) and a hover line
+// say which one; in the house it glints brighter and sends out gold rings, and a 5th HUD chip
+// "OR" fills once you have it. Leaving the house with it pays the bounty (its base value,
+// at most ORDER_MAX; Big score does not raise it) and ORDER_REP at any rank (house_rate).
+//   node.order is the item's name or "" (read it with map_order_of: old nodes have no field).
+//   global.house_order_next: the order of the stop you are going to (map_enter, scr_run).
+//   global.house.order / order_bounty / inv_start: set by house_order_start (house_start).
+// tools/render_map.py has a copy of the tables and checks them against the room generators.
+
+/// The items a Fence Order can ask for in room _room: an array of { name, value, weight }.
+/// Only items the room generators (tools/rooms/*.py) really place there, with their base value.
+/// Things next to a sleeper are asked for twice as often. Any other room: [] (no orders).
+function map_order_items(_room) {
+    switch (_room) {
+        case h_cottage:
+            return [
+                { name: "Watch",    value: 400, weight: 2 },   // next to the sleeper
+                { name: "Laptop",   value: 600, weight: 1 },
+                { name: "Necklace", value: 250, weight: 1 },
+            ];
+        case h_townhouse:
+            return [
+                { name: "Necklace",   value: 450,  weight: 2 },   // next to the sleeper
+                { name: "Laptop",     value: 700,  weight: 1 },
+                { name: "Camera",     value: 250,  weight: 1 },
+                { name: "Gold coins", value: 1800, weight: 1 },   // in the safe
+            ];
+        case h_apartment:
+            return [
+                { name: "Watch",      value: 450,  weight: 2 },   // next to the sleeper
+                { name: "Necklace",   value: 500,  weight: 1 },
+                { name: "Earrings",   value: 250,  weight: 1 },
+                { name: "Tablet",     value: 300,  weight: 1 },
+                { name: "Cash stash", value: 2000, weight: 1 },   // in the safe
+            ];
+    }
+    return [];
+}
+
+/// Run by map_try_build right after map_roll_mods: every house stop whose room has order items
+/// gets an order (a weighted pick) with chance ORDER_CHANCE, the others get "".
+/// The tutorial and the mansion have no items in map_order_items, so never an order.
+function map_roll_orders() {
+    for (var _i = 0; _i < map_count(); _i++) {
+        var _node = global.map[_i];
+        _node.order = "";
+        if (_node.kind != "house") continue;
+        var _items = map_order_items(_node.room);
+        if (array_length(_items) == 0) continue;
+        if (random(1) >= ORDER_CHANCE) continue;
+        var _total = 0;
+        for (var _k = 0; _k < array_length(_items); _k++) _total += _items[_k].weight;
+        var _r = random(_total);
+        for (var _k = 0; _k < array_length(_items); _k++) {
+            _r -= _items[_k].weight;
+            if (_r < 0 || _k == array_length(_items) - 1) {
+                _node.order = _items[_k].name;
+                break;
+            }
+        }
+    }
+}
+
+/// The Fence Order of map stop _node: the item's name, or "" (also for a node without the field).
+function map_order_of(_node) {
+    if (!is_struct(_node)) return "";
+    if (!variable_struct_exists(_node, "order")) return "";
+    var _order = variable_struct_get(_node, "order");
+    if (!is_string(_order)) return "";
+    return _order;
+}
+
+/// What filling order _name in room _room pays: the item's base value, at most ORDER_MAX.
+/// 0 when the room has no such order item.
+function map_order_bounty(_room, _name) {
+    var _items = map_order_items(_room);
+    for (var _k = 0; _k < array_length(_items); _k++) {
+        if (_items[_k].name == _name) return min(ORDER_MAX, _items[_k].value);
+    }
+    return 0;
+}
+
+/// Run by house_start (scr_score) right after house_mod_start: the house takes the order of the
+/// map stop you came in by (global.house_order_next, set by map_enter) and uses it up, like the
+/// twist. "" outside the 2.5D houses, or when the room has no such item. Also remembers how
+/// many things were in the bag already (inv_start): only what is picked up from here on counts.
+function house_order_start() {
+    if (!variable_global_exists("house_order_next")) global.house_order_next = "";
+    var _order = "";
+    if (style25_active() && is_string(global.house_order_next)) _order = global.house_order_next;
+    global.house_order_next = "";   // used up: a restarted room has no order
+    var _bounty = map_order_bounty(room, _order);
+    if (_bounty <= 0) _order = "";   // not an order item of this room
+    global.house.order = _order;
+    global.house.order_bounty = _bounty;
+    global.house.inv_start = array_length(global.inventory);
+}
+
+/// The Fence Order of the house being robbed ("" = none, or no house).
+function house_order_name() {
+    if (!house_active()) return "";
+    if (!variable_struct_exists(global.house, "order")) return "";
+    return global.house.order;
+}
+
+/// Is the house's order filled: is an item with the order's name in the bag, picked up in this
+/// house (global.inventory from inv_start on)? A safe's loot drops as an o_item with the same
+/// name (lock_open in scr_doors), so ordered safes count too.
+function house_order_filled() {
+    var _order = house_order_name();
+    if (_order == "") return false;
+    for (var _i = global.house.inv_start; _i < array_length(global.inventory); _i++) {
+        if (global.inventory[_i].item_name == _order) return true;
+    }
+    return false;
+}
+
+/// A gold ring, 2 px thick and snapped to whole art pixels (S25), that grows from radius _r0
+/// to _r0 + 24 and fades over 20 frames, once every ORDER_GLINT_EVERY frames (the game clock,
+/// global.time_frames). Drawn round the ordered item (loot25_draw_glint) and its safe (o_safe).
+function house_order_ring(_x, _y, _r0) {
+    if (!variable_global_exists("time_frames")) return;
+    var _t = global.time_frames mod ORDER_GLINT_EVERY;
+    if (_t >= 20) return;
+    var _k = _t / 20;
+    var _r = _r0 + 24 * _k;
+    var _alpha = 0.9 * (1 - _k);
+    var _steps = max(16, round(_r * 2 * pi / S25));   // about one box per art pixel round the ring
+    for (var _a = 0; _a < _steps; _a++) {
+        var _ang = 360 * _a / _steps;
+        var _px = round((_x + _r * dcos(_ang)) / S25) * S25;
+        var _py = round((_y - _r * dsin(_ang)) / S25) * S25;
+        draw_box(_px - 1, _py - 1, _px + 1, _py + 1, HUD_GOLD, _alpha);
+    }
+}
+
+/// The small gold crate on a map label: "this house has a Fence Order". A 5 x 4 art px box with
+/// a 1 px darker lid line, centred near (_x, _y) in GUI px, drawn 4x with map_box.
+/// _dim darkens it (0.4 for stops you can no longer go to, like their names).
+function map_draw_order_glyph(_x, _y, _dim = 0) {
+    map_pen_reset(4);
+    global.map_pen_dim = _dim;
+    var _ax = round(_x / 4) - 2;   // art px: 5 wide (_ax .. _ax + 5), 4 high
+    var _ay = round(_y / 4) - 2;
+    var _lid = merge_colour(HUD_GOLD, MAP_INK, 0.45);
+    map_box(_ax, _ay, _ax + 5, _ay + 4, HUD_GOLD);
+    map_box(_ax, _ay + 1, _ax + 5, _ay + 2, _lid);          // the lid line
+    map_pen_reset(1);
 }

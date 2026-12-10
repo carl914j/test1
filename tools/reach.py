@@ -1,6 +1,12 @@
 """Reachability check for a 2.5D room (one built with o_world25), reusable for every house.
 
     python3 tools/reach.py <room> [<room> ...] [--project P] [--png out.png] [--step 8] [--mod key|bolts|key+bolts]
+                           [--order NAME]
+
+--order NAME (Fence Orders, map_order_items in scr_map): the room must have an o_item or o_safe
+  named NAME. Prints its reachability like the other loot and its walking distance (px, along the
+  8 px grid, ignoring how long the locks take) from the burglar's start. Fails (exit 1) when the
+  room has no such item or it cannot be reached.
 
 --mod applies a house twist (scr_map) to every room given, as house_mod_start does:
   key   - "Spare key": the locked door with the fewest pins (ties: smallest x, then y) is unlocked
@@ -158,13 +164,13 @@ def apply_mod(name, doors, mod, infos, problems):
                      + ', '.join(str(d['pins']) for d in doors if d['locked']) + ' pins (and a bolt)')
 
 
-def check(P, name, png=None, step=8, quiet=False, mod=None):
+def check(P, name, png=None, step=8, quiet=False, mod=None, order=None):
     if mod in ('key', 'key+bolts') and name != 'h_mansion':
         # The Spare key makes the area behind one lock free. An item that can be grabbed through
         # a wall from that area was already grabbable that way once the lock was picked (the
         # base check skips it as "harder"): that is the room's layout, not the twist. So a
         # through-wall finding that only appears with the key is printed as a NOTE.
-        base = set(p.split(':')[0] for p in check(P, name, None, step, quiet=True))
+        base = set(p.split(':')[0] for p in check(P, name, None, step, quiet=True, order=order))
     else:
         base = None
     R = RoomData(P, name)
@@ -252,10 +258,24 @@ def check(P, name, png=None, step=8, quiet=False, mod=None):
                     cost[ny_, nx_] = c + add
                     heapq.heappush(pq, (c + add, (ny_, nx_)))
     reached = cost < INF
+    # Walking distance (in grid steps) from the start over every free cell, locks ignored (--order)
+    walk = np.full((ny, nx), -1, np.int32)
+    walk[g0] = 0
+    queue = [g0]
+    head = 0
+    while head < len(queue):
+        gy, gx = queue[head]; head += 1
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            a, b = gy + dy, gx + dx
+            if 0 <= a < ny and 0 <= b < nx and free[a, b] and walk[a, b] < 0:
+                walk[a, b] = walk[gy, gx] + 1
+                queue.append((a, b))
     gys, gxs = np.nonzero(reached)
     pcx = ox + gxs * step + FEET_W / 2      # feet centres of every reached position
     pcy = oy + gys * step + FEET_H / 2
     pcost = cost[gys, gxs]
+    pwalk = walk[gys, gxs] * step       # walking distance of every reached position (px)
+    order_found = []                    # --order: (label, ok mask, line_to) of every match
 
     def line_clear(mask, x1, y1, x2, y2):
         n = int(max(abs(x2 - x1), abs(y2 - y1))) + 1
@@ -314,6 +334,8 @@ def check(P, name, png=None, step=8, quiet=False, mod=None):
         to_item = lambda px, py, cx=cx, cy=cy: (cx, cy)
         n_before = len(problems)
         c = best(dist < PICKUP - 2, label, line_to=to_item)
+        if order is not None and pr.get('item_name', 'Item') == order:
+            order_found.append((label, dist < PICKUP - 2, to_item))
         if len(problems) > n_before and (dist < PICKUP - 2).any():
             problems[-1] = f'{label}: only reachable THROUGH a wall or shut door'
         through_wall(dist < PICKUP + 2, label, to_item, c)
@@ -328,6 +350,8 @@ def check(P, name, png=None, step=8, quiet=False, mod=None):
         # Safes go through player_find_use / player_can_reach (no wall or shut door on the
         # line), which best() already models with line_to, so no through_wall check here.
         best(dist < PICKUP - 2, label, line_to=to_safe)
+        if order is not None and pr.get('item_name', '?') == order:
+            order_found.append((label, dist < PICKUP - 2, to_safe))
     for i, pr in R.of('o_fusebox25'):
         x1, y1, x2, y2 = rect(i)
         targets.append(((x1 + x2) / 2, y2))
@@ -376,6 +400,19 @@ def check(P, name, png=None, step=8, quiet=False, mod=None):
         near = np.hypot(pcx - np.clip(pcx, x1, x2), pcy - np.clip(pcy, y1, y2)) < PICKUP - 2
         if not near.any():
             problems.append(f'door at ({x1:.0f},{y1:.0f}) cannot be reached')
+
+    # --order NAME: the ordered item must exist and be reachable; how far is it to walk?
+    if order is not None:
+        if not order_found:
+            problems.append(f'order {order!r}: no o_item or o_safe named so in this room')
+        for label, ok, line_to in order_found:
+            idx = [k for k in np.nonzero(ok)[0] if line_clear(shut, pcx[k], pcy[k], *line_to(pcx[k], pcy[k]))]
+            if not idx:
+                problems.append(f'order {order!r}: {label} NOT reachable')
+                continue
+            k = min(idx, key=lambda k: (pcost[k], pwalk[k]))
+            infos.append(f'ORDER {order!r}: {label}: reachable, walk {int(pwalk[k])} px from the start'
+                         + (f', behind {int(pcost[k])} locked door{"s" if pcost[k] > 1 else ""}' if pcost[k] else ''))
 
     # People: patrol segments clear of walls/furniture/safes, nobody standing inside a wall.
     hard = walls.copy()
@@ -506,8 +543,11 @@ if __name__ == '__main__':
         k = args.index('--mod'); mod = args[k + 1]; del args[k:k + 2]
         if mod not in ('key', 'bolts', 'key+bolts'):
             sys.exit('--mod must be key, bolts or key+bolts')
+    order = None
+    if '--order' in args:
+        k = args.index('--order'); order = args[k + 1]; del args[k:k + 2]
     bad = 0
     for n in args:
         out = png if (png and len(args) == 1) else (png.replace('.png', f'_{n}.png') if png else None)
-        bad += len(check(P, n, out, step, mod=mod))
+        bad += len(check(P, n, out, step, mod=mod, order=order))
     sys.exit(1 if bad else 0)
