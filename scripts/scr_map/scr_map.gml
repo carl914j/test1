@@ -280,13 +280,15 @@ function map_roll_kinds(_cols) {
 }
 
 /// A random stop: a house (45%: the townhouse or the penthouse), a shop (18%), an event (22%)
-/// or a dice den (15%).
+/// or a dice den (15%). Gentle first nights (map_gentle_run): a house in column 2 is always the
+/// townhouse, so the penthouse only comes from column 3 on.
 function map_roll_stop(_node) {
     var _r = random(1);
     _node.room = noone;
     if (_r < 0.45) {
         _node.kind = "house";
         _node.room = choose(h_townhouse, h_apartment);
+        if (map_gentle_run() && _node.col <= 2) _node.room = h_townhouse;
     } else if (_r < 0.63) {
         _node.kind = "shop";
     } else if (_r < 0.85) {
@@ -358,20 +360,54 @@ function map_kinds_ok() {
 ///   else no twist (node.modifier stays "").
 /// Only twists that work in that house are picked (map_mod_valid). The very first run
 /// (global.save.runs == 0) has no bane in column 1: a new player's first house is never harder.
+/// Gentle first nights (map_gentle_run: the first TIP_RUNS runs at N0): no bane in columns 1-2
+/// at all (a double has a bane, so none there either; they only start at column 3 at N0 anyway).
+/// Notoriety (scr_run): from N1 TWIST_CHANCE is map_twist_chance() and TWIST_DOUBLE_COL is
+/// map_double_col(); at N5 the mansion (the boss, never rolled) always gets ["trigger"]. That is
+/// a special case here, not a map_mod_valid rule: house_mod_start copies it like any twist, so
+/// the alarm (security_alarm_time), the cameras (camera_see_rate) and the bane pay all follow.
 function map_roll_mods() {
     var _first_run = variable_global_exists("save") && global.save.runs == 0;
+    var _gentle = map_gentle_run();
+    var _chance = map_twist_chance();
+    var _double_col = map_double_col();
     for (var _i = 0; _i < map_count(); _i++) {
         var _node = global.map[_i];
+        if (_node.kind == "boss") {
+            if (notoriety() >= 5 && _node.room == h_mansion) _node.modifier = ["trigger"];
+            continue;
+        }
         if (_node.kind != "house" || !map_mod_room_ok(_node.room)) continue;
+        var _no_bane = (_first_run && _node.col == 1) || (_gentle && _node.col <= 2);
         var _r = random(1);
-        if (_node.col >= TWIST_DOUBLE_COL && _r < TWIST_DOUBLE_CHANCE) {
+        if (_node.col >= _double_col && _r < TWIST_DOUBLE_CHANCE && !_no_bane) {
             _node.modifier = map_roll_double(_node.room);
-        } else if (_r < TWIST_CHANCE) {
+        } else if (_r < _chance) {
             var _bane = (random(1) < 0.5);
-            if (_first_run && _node.col == 1) _bane = false;
+            if (_no_bane) _bane = false;
             _node.modifier = [ map_roll_twist(_bane, _node.room, "") ];
         }
     }
+}
+
+/// Share of the houses that get a twist: TWIST_CHANCE, or NOTORIETY_TWIST_CHANCE from N1 on.
+function map_twist_chance() {
+    if (notoriety() >= 1) return NOTORIETY_TWIST_CHANCE;
+    return TWIST_CHANCE;
+}
+
+/// The first column with double twists: TWIST_DOUBLE_COL, or NOTORIETY_DOUBLE_COL from N1 on.
+function map_double_col() {
+    if (notoriety() >= 1) return NOTORIETY_DOUBLE_COL;
+    return TWIST_DOUBLE_COL;
+}
+
+/// Gentle first nights: true in the first TIP_RUNS runs (global.save.runs) at notoriety 0.
+/// Then column 2 never has the penthouse (map_roll_stop) and columns 1-2 have no bane
+/// (map_roll_mods). map_kinds_ok still wants both middle houses, so the penthouse comes later.
+function map_gentle_run() {
+    if (!variable_global_exists("save")) return false;
+    return global.save.runs < TIP_RUNS && notoriety() == 0;
 }
 
 /// A double twist for a house in room _room: [boon, bane]. The bane must never be empty:
@@ -553,14 +589,21 @@ function map_mod_title(_mod) {
     return "";
 }
 
-/// One line about what a twist does.
-function map_mod_text(_mod) {
+/// One line about what a twist does. _alarm_s: the Hair trigger's alarm seconds to show. Left out
+/// (-1): inside a house, that house's real alarm (security_alarm_time); elsewhere (the route map),
+/// a trigger house's alarm at this run's notoriety (5 s from N3 on). The Mansion's floor
+/// (NOTORIETY_ALARM_FLOOR) needs the caller: pass notoriety_alarm_time(notoriety(), true, true).
+function map_mod_text(_mod, _alarm_s = -1) {
+    if (_alarm_s < 0) {
+        if (house_is_room(room)) _alarm_s = security_alarm_time();
+        else _alarm_s = notoriety_alarm_time(notoriety(), true, false);
+    }
     switch (_mod) {
         case "power": return "Fuse already off: cameras and lasers dead, darker";
         case "big":   return "Everything here is worth 1.5x";
         case "key":   return "One locked door was left open";
         case "light": return "Sleepers hear you from 1.5x as far";
-        case "trigger": return "Alarm gives " + string(TWIST_TRIGGER_ALARM) + " s; cameras spot you "
+        case "trigger": return "Alarm gives " + string(_alarm_s) + " s; cameras spot you "
             + string(round((TWIST_TRIGGER_SEE - 1) * 100)) + "% faster";
         case "bolts": return "Locked doors: +1 pin, kicks need 2 hits";
     }
@@ -593,9 +636,12 @@ function map_node_name(_node) {
 
 /// Are the twists of node _i shown (it has at least one)? Always for the stops you can go to and where you are;
 /// for all of them once the shop's Town map was bought (global.run.scouted).
+/// The mansion's twist (only ever the N5 Hair trigger, map_roll_mods) is always shown: the
+/// player chose it on the planning board.
 function map_mod_shown(_i) {
     if (array_length(map_mods_of(global.map[_i].modifier)) == 0) return false;
     if (global.run.scouted) return true;
+    if (global.map[_i].kind == "boss") return true;
     var _state = map_node_state(_i);
     return _state == "go" || _state == "current";
 }
@@ -1215,14 +1261,28 @@ function map_snow_step(_flakes) {
     }
 }
 
-/// Cash, lockpicks and coins (top left), and what to do (bottom left).
+/// Cash, lockpicks and coins (top left), and what to do (bottom left). At notoriety N1+ a small
+/// red-bordered chip "N3" sits after the coins, inside the same (wider) panel.
 function map_draw_header() {
     var _head = "Cash " + money_string(global.run.cash) + "      Lockpicks " + string(global.run.picks)
         + "      Coins " + string(global.run.coins);
+    var _n = notoriety();
+    var _chip = "N" + string(_n);
+    var _chip_w = (_n > 0) ? ui_text_width(_chip, 26) + 24 : 0;   // the chip, 0 when there is none
+    var _head_w = ui_text_width(_head, 34);
+    var _x2 = 24 + _head_w + 48;
+    if (_n > 0) _x2 += _chip_w + 20;   // 20 px gap before the chip
     draw_set_halign(fa_left);
     draw_set_valign(fa_middle);
-    draw_panel_ui(24, 24, 24 + ui_text_width(_head, 34) + 48, 92, 1, UI_BORDER);
+    draw_panel_ui(24, 24, _x2, 92, 1, UI_BORDER);
     ui_text(48, 58, _head, 34, UI_TEXT, 1);
+    if (_n > 0) {
+        var _cx1 = 48 + _head_w + 20;
+        draw_panel_ui(_cx1, 38, _cx1 + _chip_w, 78, 1, TWIST_BANE_COLOUR);
+        draw_set_halign(fa_center);
+        ui_text(_cx1 + _chip_w * 0.5, 58, _chip, 26, TWIST_BANE_COLOUR, 1);
+        draw_set_halign(fa_left);
+    }
 
     var _foot = "Click a lit house to go there";
     // The first runs (First Night) also say what the whole run is for.

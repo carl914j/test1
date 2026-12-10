@@ -35,8 +35,11 @@ function hideout_menu_open() {
 
 /// Leaves the hideout: a brand new run (empty bag, timer at zero, new route, the upgrades
 /// counted), then the route map.
+/// The notoriety level picked on the panel (global.save.notoriety_pick) is saved here, once:
+/// the arrow keys only change it in memory (hideout_notoriety_step).
 function hideout_start_run() {
     run_start();
+    save_write();   // keeps the notoriety pick for the next time the game starts
     room_goto(map);
 }
 
@@ -129,8 +132,34 @@ function hideout_buy_step() {
     }
 }
 
-/// "Best 3:12.45", or "Best --" before the first won run.
+/// Run by o_hideout in its Step event while the panel is open, next to hideout_buy_step: once a
+/// win has unlocked notoriety (global.save.notoriety_max >= 1), Left / Right (or A / D) pick the
+/// level of the next run, 0 .. notoriety_max, with a pin click. Never buys anything (that is
+/// 1-3). Not saved here: hideout_start_run saves it when the run starts.
+function hideout_notoriety_step() {
+    var _top = clamp(global.save.notoriety_max, 0, NOTORIETY_MAX);
+    if (_top < 1) return;
+    var _dir = 0;
+    if (keyboard_check_pressed(vk_left) || keyboard_check_pressed(ord("A"))) _dir -= 1;
+    if (keyboard_check_pressed(vk_right) || keyboard_check_pressed(ord("D"))) _dir += 1;
+    if (_dir == 0) return;
+    var _old = notoriety_picked();
+    var _new = clamp(_old + _dir, 0, _top);
+    global.save.notoriety_pick = _new;
+    if (_new != _old) sfx(snd_pin_click);
+}
+
+/// "Best 3:12.45", or "Best --" before the first won run. With notoriety unlocked and a best
+/// time at the level picked on the panel: that one, "Best 3:12.45 (N2)".
 function hideout_best_text() {
+    if (global.save.notoriety_max >= 1) {
+        var _n = notoriety_picked();
+        var _best = global.save.best_by_notoriety;
+        var _key = string(_n);
+        if (is_struct(_best) && variable_struct_exists(_best, _key)) {
+            return "Best " + score_time_text(variable_struct_get(_best, _key)) + " (N" + _key + ")";
+        }
+    }
     if (global.save.best_time > 0) return "Best " + score_time_text(global.save.best_time);
     return "Best --";
 }
@@ -184,17 +213,50 @@ function hideout_draw_menu() {
     // What the next run starts with (the same numbers run_start uses)
     var _info_y = _py1 + 230 + array_length(upgrades) * 96 + 20;
     draw_set_halign(fa_left);
-    var _cut = round(run_fence_cut() * 100);
-    ui_text(_px1 + 60, _info_y, "Next run:  " + string(3 + global.save.up_picks) + " lockpicks,  the fence pays "
+    var _n = notoriety_picked();
+    var _cut = round(run_start_cut(_n) * 100);
+    ui_text(_px1 + 60, _info_y, "Next run:  " + string(notoriety_picks(_n)) + " lockpicks,  the fence pays "
         + string(_cut) + "%", 28, c_white, 0.75);
+
+    // Notoriety (only once a win has unlocked it): the level of the next run and what it changes
+    var _keys = "1-" + string(array_length(upgrades)) + "  buy an upgrade      ";
+    if (global.save.notoriety_max >= 1) {
+        hideout_draw_notoriety(_px1 + 60, _py1 + 620, _px2 - _px1 - 120);
+        _keys += "<- ->  notoriety      ";
+    }
 
     // Keys
     draw_set_halign(fa_center);
-    ui_text(_gw * 0.5, _py2 - 60, "1-" + string(array_length(upgrades)) + "  buy an upgrade      ENTER  start the run      ESC / Q  close",
+    ui_text(_gw * 0.5, _py2 - 60, _keys + "ENTER  start the run      ESC / Q  close",
         26, c_white, 0.6 + 0.3 * sin(current_time / 350));
 
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
+}
+
+/// The notoriety row of the planning panel, from (_x, _y), _w wide: "NOTORIETY  < 2 >" in gold
+/// (an arrow is dim when that way is at its end), and under it, at 26 px, what the level
+/// changes (notoriety_effects_text in scr_run), shrunk if it is wider than _w.
+function hideout_draw_notoriety(_x, _y, _w) {
+    var _n = notoriety_picked();
+    var _top = clamp(global.save.notoriety_max, 0, NOTORIETY_MAX);
+    draw_set_valign(fa_middle);
+    draw_set_halign(fa_left);
+    var _label = "NOTORIETY  ";
+    ui_text_shadow(_x, _y, _label, 34, HUD_GOLD, 1);
+    var _ax = _x + ui_text_width(_label, 34);
+    ui_text(_ax, _y, "<", 34, HUD_GOLD, (_n > 0) ? 1 : 0.25);
+    _ax += ui_text_width("< ", 34);
+    ui_text_shadow(_ax, _y, string(_n), 34, HUD_GOLD, 1);
+    _ax += ui_text_width(string(_n) + " ", 34);
+    ui_text(_ax, _y, ">", 34, HUD_GOLD, (_n < _top) ? 1 : 0.25);
+    _ax += ui_text_width(">     ", 34);
+    ui_text(_ax, _y + 2, "unlocked up to N" + string(_top), 24, c_white, 0.55);
+
+    var _text = notoriety_effects_text(_n);
+    var _px = min(26, 26 * _w / max(1, ui_text_width(_text, 26)));
+    var _col = (_n > 0) ? TWIST_BANE_COLOUR : c_white;
+    ui_text(_x, _y + 44, _text, _px, _col, 0.9);
 }
 
 /// Run by o_hideout in Draw GUI while the panel is closed: the stash and reputation in the

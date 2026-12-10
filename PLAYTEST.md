@@ -696,7 +696,7 @@ harder and **pays more**. Every twist uses systems that were already in the game
 | Big score (`big`) | boon | every item and safe worth 1.5x | cottage, townhouse, penthouse |
 | Spare key (`key`) | boon | the locked door with the fewest pins (ties: leftmost, then topmost) is unlocked: no padlock, E opens it with the normal creak. Cottage: bedroom (2 pins); townhouse: bedroom (x 832); penthouse: closet (x 560) | cottage, townhouse, penthouse |
 | Light sleepers (`light`) | bane | sleepers hear you from 1.5x as far | cottage, townhouse, penthouse |
-| Hair trigger (`trigger`) | bane | the alarm gives `TWIST_TRIGGER_ALARM` = 6 s instead of 10; cameras fill the eye meter x`TWIST_TRIGGER_SEE` = 1.25 faster (25%) | townhouse, penthouse (a camera or a laser) |
+| Hair trigger (`trigger`) | bane | the alarm gives `TWIST_TRIGGER_ALARM` = 6 s instead of 10 (5 s from Notoriety N3 on; the N5 Mansion keeps its 12 s floor, see section 15); cameras fill the eye meter x`TWIST_TRIGGER_SEE` = 1.25 faster (25%) | townhouse, penthouse (a camera or a laser) |
 | Deadbolts (`bolts`) | bane | every locked door: +1 pin, and a bolt: the first F kick only says BOLTED! (as loud as a kick, shakes, counts as a kick, sets the alarm off in front of a camera), the second kick opens it | cottage, townhouse, penthouse |
 
 Never the tutorial, never the mansion (the boss house is always the same).
@@ -869,5 +869,95 @@ Macros (`scr_juice`): `NPC_STEP_RING_EVERY` 26, `NPC_STEP_RING_R` 70, `NPC_RING_
   the eye meter and the alarm countdown never move; `screen_shake: 0` in save.json stops the shake.
 - Tells: footfall rings through a wall are fainter; the talker arrow appears about 0.6 s before the
   glance; a camera's edges blink just before it turns; a patrol's arrow shows before it walks on.
+
+## 15. Notoriety and the gentle first nights (0.8)
+
+**A. The notoriety ladder.** After your first win there is something to chase: an opt-in ladder of
+harder runs, N0 (the normal game) to N5. Every level keeps the ones below it and pulls a lever that
+already exists, so there is no new system to learn - only less slack.
+
+| level | what changes (cumulative) | where (macro / function) |
+|---|---|---|
+| N0 | the normal game | - |
+| N1 | more twists: 75% of the houses instead of 55%, doubles from column 2 instead of 3 | `NOTORIETY_TWIST_CHANCE` 0.75, `NOTORIETY_DOUBLE_COL` 2; `map_twist_chance`, `map_double_col` (scr_map) |
+| N2 | one lockpick less at the start (never below 1), one free coin less per house (taken before Deep Pockets adds its coin) | `notoriety_picks` / `run_start`, `perk_house_start` (scr_run) |
+| N3 | the alarm gives 8 s instead of 10 (Hair trigger: 5 instead of 6); the Mansion stays at its floor, 12 s at every level (see D) | `NOTORIETY_ALARM_CUT` 2, `NOTORIETY_TRIGGER_CUT` 1, `NOTORIETY_ALARM_FLOOR` 12; `notoriety_alarm_time` (scr_run), read by `security_alarm_time` (scr_security) |
+| N4 | the fence pays 10% less (never below 60%); Fence Friend still adds 5% | `NOTORIETY_CUT` 0.1, `NOTORIETY_CUT_FLOOR` 0.6; `run_start_cut` (scr_run) |
+| N5 | the Mansion always has the Hair trigger (red diamond on the map; cameras +25%; the bane pays +30% at rank B+). Its alarm stays at the 12 s floor: only the camera rate gets harsher | special case in `map_roll_mods` (scr_map); `map_mod_valid` is unchanged |
+
+- **Unlock**: a won run at your top level unlocks the next one (`notoriety_unlock`, called by
+  `run_end`). The first ever win unlocks N1. `global.save.notoriety_max` holds the top level.
+- **Choosing**: the planning board shows a `NOTORIETY  < 2 >` row (only once N1 is unlocked).
+  Left / Right (or A / D) pick 0 .. the top level, with a pin click; it is saved when the run
+  starts (`hideout_start_run`), not on every key. Under it, in red, what the level changes, e.g.
+  "More twists, 1 pick and 1 coin less, alarm 8 s (Mansion 12 s)  |  Win pays +45% and +3 REP". The "Next run:"
+  line shows the lower picks and fence cut. `run_start` sets `global.run.notoriety` =
+  clamp(`notoriety_pick`, 0, `notoriety_max`); `notoriety()` reads it (0 when there is no run).
+- **Payout**: a win pays the cash x (1 + `NOTORIETY_PAY` 0.15 x N): x1.15 at N1 ... x1.75 at N5,
+  and +N REP. Giving up and busts keep a quarter, with no bonus.
+- **Best per level**: `global.save.best_by_notoriety` = { "2": seconds } keeps the best won time of
+  each level (`score_check_best`); `best_time` stays the best of all. The planning board and the
+  stash show "Best 3:12.45 (N2)" for the picked level when it has one, else the overall best.
+- **Screens**: the route map header has a red "N3" chip after the coins. The end screens stamp
+  "NOTORIETY 3  x1.45 payout" in red (just "NOTORIETY 3" when the run was not won), next to
+  "NEW BEST!" (or "NEW N3 BEST!"), and after an unlocking win a gold line "Notoriety 4 unlocked!
+  Pick it on the planning board". To fit above "Press R" (escaped) and the next-unlock bar
+  (BUSTED), the reputation line moves from +44 to +40 and the stamp row from +92 to +76 whenever a
+  stamp or the unlock line is shown; the unlock line sits at +106 (`end_screen_stats`).
+- **Save**: `notoriety_max: 0, notoriety_pick: 0, best_by_notoriety: {}` are new defaults; old saves
+  merge as before and these fields are not part of the old-save "has progress" rule.
+
+**B. Gentle first nights.** `map_gentle_run()` is true while `global.save.runs < TIP_RUNS` (3) at
+N0. Then:
+- a house rolled in column 2 is always the Townhouse, and the Penthouse only comes from column 3
+  (`map_roll_stop`); column 1 is unchanged (the very first run: cottages only);
+- no bane in columns 1-2 (`map_roll_mods`; doubles always hold a bane, and at N0 they only start
+  at column 3 anyway).
+`map_kinds_ok` still wants both middle houses on the map, so this only moves the Penthouse later.
+
+**C. Tool output.**
+- `python3 tools/render_map.py --test 2000 --runs K --notoriety N` (new flags; `--first-run` is
+  `--runs 0`) checks: the Mansion has no twist except exactly `['trigger']` at N5; gentle maps have
+  only the Townhouse in column 2, no Penthouse before column 3 and no bane in columns 1-2; at N1+
+  about 75% of the houses have a twist and doubles appear in column 2 (about 400 per 2000 maps).
+  All 9 combinations of runs 0 / 1 / 3 and N0 / 1 / 5 pass, 0 seeds need the fixed map.
+- Build retries (5-column maps, 2000 seeds): `map_roll_kinds` calls per map 22.6 gentle vs 22.3
+  normal (+1.3%), `map_build` tries 1.018 vs 1.015. 6-column maps: 10.6 vs 9.2. No rule had to be
+  relaxed.
+- `python3 tools/twist_sim.py`: alarm rows per level (houses 10/6 -> 8/5 from N3, Mansion 12 at
+  every level; it checks the Mansion alarm never grows from one level to the next) and rolled maps at N0 / N1 / N5 (55.0% / 75.1% twisted, 32% / 44% bane houses).
+- `python3 tools/notoriety_sim.py`: the ladder table, the unlock rule, and the Mansion escape check
+  on reach.py's walk grid (3 px per frame, doors open, lasers passable). The walk from the vault
+  (Diamonds) to the exit is 1592 px = **8.84 s**: 88% of the normal 10 s alarm, 111% of N3's 8 s,
+  177% of N3+N5's 5 s. 8.84 / 0.8 = 11.06, so **`NOTORIETY_ALARM_FLOOR` = 12 s**. The floor holds in the
+  Mansion at EVERY level, N0 included (max(alarm, 12) = 12 s, 74% walk): the normal 10 s was
+  already under the 80% rule (88%), and a floor only from N3 on would have made the harder levels
+  give MORE time than N0. So the Mansion alarm is 12 s from N0 to N5 (2 s more than before 0.8);
+  the N3 alarm cut only bites in the other houses, and the N5 trigger only makes the Mansion's
+  cameras faster. `notoriety_sim.py` fails if the Mansion alarm at level N is longer than at
+  N-1. The
+  Townhouse safe is 7.45 s from the exit (93% of 8 s), the Penthouse safe 10.83 s (already more
+  than the normal 10 s); there is no floor there.
+
+**Check on the first real run:**
+- the notoriety selector only appears on the planning board after a win;
+- Left / Right never buys an upgrade (and 1-3 still do), the arrows dim at 0 and at the top level;
+- an N2 house starts with 1 coin (2 with Deep Pockets), and the run with one lockpick less;
+- the alarm panel counts down from 8 (5 with the Hair trigger) at N3+, and from 12 in the Mansion
+  at every level (N0 too);
+- the N5 Mansion has a red diamond on the map from the start;
+- the end screen shows the "NOTORIETY N" stamp and, after a win at your top level, the unlock line,
+  all above "Press R" (also with NEW BEST! on the same screen);
+- the first three runs never show the Penthouse in column 2;
+- the Hair trigger line ("Alarm gives N s") matches the alarm panel: 6 s at N0-N2, 5 s at N3+ in
+  the house banner and on the map hover; in the house the banner reads `security_alarm_time()`, so
+  the N5 Mansion banner says 12 s. `map_mod_text(_mod, _alarm_s = -1)` works this out when
+  `_alarm_s` is left out (in a house: `security_alarm_time()`; on the map: a non-Mansion trigger
+  house at this run's level).
+- (known, for integration) the route-map hover panel on the N5 Mansion still says 5 s instead of
+  12 s, because `map_draw_mod_panel` (track r3b's drawing code, not edited here) does not pass the
+  node. Fix at integration: in both `map_mod_text(_mods[_k])` calls there (the width measurement
+  and the draw), pass `notoriety_alarm_time(notoriety(), true, _node.room == h_mansion)` as the
+  second argument.
 
 Have fun, and good luck staying unseen!

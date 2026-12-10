@@ -136,11 +136,21 @@ function score_draw_timer() {
 
 /// Run by run_end when the boss house was escaped: a new best time is saved.
 /// Sets global.run.new_best so the end screen can say "NEW BEST!".
+/// Notoriety (0.8): the best time of each level is kept too, in global.save.best_by_notoriety
+/// ({ "2": seconds }, the lowest), and global.run.new_best_level is set when it improves.
+/// global.save.best_time stays the best of all levels.
 function score_check_best() {
     var _time = score_run_seconds();
     if (global.save.best_time <= 0 || _time < global.save.best_time) {
         global.save.best_time = _time;
         global.run.new_best = true;
+    }
+    if (!is_struct(global.save.best_by_notoriety)) global.save.best_by_notoriety = {};
+    var _bests = global.save.best_by_notoriety;
+    var _key = string(notoriety());
+    if (!variable_struct_exists(_bests, _key) || _time < variable_struct_get(_bests, _key)) {
+        variable_struct_set(_bests, _key, _time);
+        global.run.new_best_level = true;
     }
 }
 
@@ -842,14 +852,44 @@ function results_draw_bane(_r, _x, _y, _count) {
 /// Run by o_game's end screens (escaped and BUSTED): the run's time and the best time, the
 /// reputation earned and the houses robbed, and "NEW BEST!" when a won run beat the best time.
 /// Lines are centred on _x; the first one is at _y.
+/// Notoriety (0.8): at N1+ a red stamp "NOTORIETY 3  x1.45 payout" (the payout only on a won
+/// run) next to "NEW BEST!", and after a win that unlocked a level a gold line under them. The
+/// space is tight (escaped: "Press R" at _y + 134; BUSTED: the next-unlock bar's text at
+/// _y + 110), so with a stamp or an unlock line the rows move up: reputation _y + 40, stamps
+/// _y + 76, unlock line _y + 106. Without them the old layout stays (_y + 44, _y + 92).
 function end_screen_stats(_x, _y) {
     draw_set_halign(fa_center);
     draw_set_valign(fa_middle);
+    var _n = notoriety();
+    var _unlocked = global.run.notoriety_unlocked;
+    var _compact = (_n > 0 || _unlocked > 0);
     var _best = "Best  --";
     if (global.save.best_time > 0) _best = "Best  " + score_time_text(global.save.best_time);
     ui_text(_x, _y, "Time  " + score_time_text(score_run_seconds()) + "      " + _best, 28, c_white, 0.85);
-    ui_text(_x, _y + 44, "Reputation  +" + string(global.run.rep_gain) + "      Houses robbed  " + string(global.run.houses), 26, c_white, 0.75);
-    if (global.run.new_best) {
-        ui_text_shadow(_x, _y + 92, "NEW BEST!", 40 + 4 * sin(current_time / 150), HUD_GOLD, 1);
+    var _rep = global.run.rep_gain + (global.run.won ? _n : 0);   // run_end adds +N REP to a win
+    ui_text(_x, _y + (_compact ? 40 : 44), "Reputation  +" + string(_rep) + "      Houses robbed  "
+        + string(global.run.houses), 26, c_white, 0.75);
+
+    // The stamps: NEW BEST (or the level's new best) and the notoriety level, side by side
+    var _best_text = "";
+    if (global.run.new_best) _best_text = "NEW BEST!";
+    else if (_n > 0 && global.run.new_best_level) _best_text = "NEW N" + string(_n) + " BEST!";
+    var _best_px = (_compact ? 32 : 40) + 4 * sin(current_time / 150);
+    var _stamp = "";
+    if (_n > 0) {
+        _stamp = "NOTORIETY " + string(_n);
+        if (global.run.won) _stamp += "  x" + string_format(notoriety_pay(_n), 1, 2) + " payout";
+    }
+    var _row_y = _y + (_compact ? 76 : 92);
+    var _w1 = (_best_text != "") ? ui_text_width(_best_text, _best_px) : 0;
+    var _w2 = (_stamp != "") ? ui_text_width(_stamp, 26) : 0;
+    var _gap = (_w1 > 0 && _w2 > 0) ? 40 : 0;
+    var _lx = _x - (_w1 + _gap + _w2) * 0.5;   // left edge of the centred pair
+    if (_best_text != "") ui_text_shadow(_lx + _w1 * 0.5, _row_y, _best_text, _best_px, HUD_GOLD, 1);
+    if (_stamp != "") ui_text_shadow(_lx + _w1 + _gap + _w2 * 0.5, _row_y, _stamp, 26, SCORE_RED, 1);
+
+    if (_unlocked > 0) {
+        ui_text_shadow(_x, _y + 106, "Notoriety " + string(_unlocked) + " unlocked! Pick it on the planning board",
+            22, HUD_GOLD, 1);
     }
 }
