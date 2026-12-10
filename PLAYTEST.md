@@ -1474,7 +1474,7 @@ Numbers in `scr_run` (`GETAWAY_*`, `BY_A_HAIR_CASH`) and at the end of `scr_juic
 **The getaway beat (frame by frame).** Touching a house's exit (not the hideout's front door) calls
 `heist_getaway_begin` instead of `heist_complete`:
 - frame F (the touch): `global.getaway_t = 40` (`GETAWAY_TIME`, 0.67 s). A small white jolt
-  (`juice_hit` trauma 0.3, flash 0.25, **no** hitstop), the siren is cut dead (`music_stop("alarm", 0)`),
+  (`juice_hit` trauma 0.3, flash 0.25, **no** hitstop), the siren is cut dead (`music_stop("siren", 0)`),
   `snd_door_slam`, and for BY A HAIR one last heartbeat at `HEART_GAIN_MAX`. The stamp is chosen now.
 - frames F+1 .. F+40: o_game's `getaway_step` counts down (not during a hitstop, and not on the touch
   frame itself, so the beat is 40 whole frames). The burglar slides 24 room px (`GETAWAY_SLIDE`) the
