@@ -1,7 +1,8 @@
 /// The route map as a snowy town at night (ART_DIRECTION.md 3.1, functions in scr_map):
 /// the still picture (painted once into map_surf), glows, snow, the vignette, the stop under the
 /// mouse, gold rings round the stops you can go to, the burglar where you are, the labels,
-/// the twist of the stop under the mouse, and cash / lockpicks / coins.
+/// the twist of the stop under the mouse, and cash / lockpicks / coins; on top, the CASE THE
+/// MANSION panel while it is up (intel_panel_draw in scr_run).
 /// Uses: hover, inspect, map_surf, lamps, flakes.
 /// @type {Array<Struct>}
 var _nodes = global.map;   // (the @type line: the GML checker mistakes global.map for the room "map")
@@ -45,6 +46,7 @@ map_draw_labels(hover);
 map_draw_mod_panel(inspect);
 map_draw_header();
 perk_draw_owned(24, 104);   // the Crew Kit perks owned this run, under the header (scr_run)
+intel_panel_draw();         // the CASE THE MANSION panel over everything, while it is up (scr_run)
 
 draw_set_halign(fa_left);
 draw_set_valign(fa_top);

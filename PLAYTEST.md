@@ -1825,3 +1825,104 @@ each board; floor shares; per sleeper where a walking step is heard now vs befor
 tiles orange; boards framed in yellow), `python3 tools/alarm_sim.py` (beats 5..1 once each for 10 / 6 /
 12 / 5.5 / 5 / 4 / 3 s alarms with hitstop gaps, bust frame unchanged, tick and siren pitches, the digit's HUD
 rectangle against getaway_sim's HUD list, the alarm panel and SNEAKING), and `tools/search_sim.py`.
+
+## 24. The run arc: casing the Mansion and the finale (1.1)
+
+The run now builds toward the Mansion. Clean houses and filled orders earn **intel**, intel is
+spent on the way into the Mansion, and the ESCAPED / BUSTED screens play back the run as a show.
+
+**Intel (house_rate in scr_score, macros in scr_run):**
+
+| Source | Intel |
+|---|---|
+| A house robbed at rank A or S (3+ badges) | +1 |
+| A filled Fence Order (any rank) | +1 |
+| The Mansion itself | none (it is spent before you go in) |
+| Held at most | 3 (`INTEL_MAX`); what goes over the cap is lost |
+
+The results panel shows a gold `+1 INTEL  (2/3)` line with a 3-pip strip (right column, under the
+order line). The Mansion's map label carries 3 pips (gold = held, dim = empty) until it is robbed, and
+its hover panel always opens with `INTEL n/3: case the Mansion when you go in` and the card costs.
+`global.run.intel_got` counts all intel earned in the run (the end screen shows `INTEL xN` on the
+trophy trail row).
+
+**CASE THE MANSION panel (intel_panel_* in scr_run, hosted by o_map):** clicking the Mansion with
+intel opens it instead of going in. Nothing on the map changes (trail, node, done) until you go in.
+
+| Key | What it does |
+|---|---|
+| 1 / 2 / 3 or click (after 12 frames) | buy that card (once each; a soft "no" if you cannot) |
+| Enter (after 30 frames without an Enter press, like the draft) | go in: unspent intel pays $150 each (`+$300 for unspent intel` shows for 24 frames), then the Mansion loads |
+| R / Esc | untouched: o_game handles them as everywhere else |
+
+With 0 intel the Mansion loads straight away, as before.
+
+| Card | Cost | Twist | Effect in the Mansion |
+|---|---|---|---|
+| FLOOR PLAN | 1 | `key` (Spare key) | the master suite (2 pins) is unlocked; the vault keeps its 4 pins (`reach.py h_mansion --mod key`) |
+| INSIDE MAN | 2 | `insider` (new) | the alarm gives 3 s more (`security_alarm_time` adds `INTEL_INSIDER_TIME` after the floor) |
+| FENCE ON STANDBY | 2 | `big` (Big score) | everything inside is worth 1.5x, the Diamonds included |
+
+Bought twists are added to the Mansion's own (`global.house_mod_extra`, merged in `map_enter_go`, no
+duplicates) and listed on the house-start banner like any twist ("Inside man: Alarm gives 3 s more").
+At N5 the Mansion keeps its forced Hair trigger: trigger + Inside man stack to 12 s (the floor) + 3 =
+**15 s**; Inside man gives 15 s at every level (`notoriety_sim.py`). Note that the Hair trigger's own
+banner line then reads "Alarm gives 15 s", the real total, and the Inside man line reads "Alarm
+gives 3 s more (in the 15 s above)" so the two lines are not read as 18 s. No other house can get `insider` (the
+map never rolls it; `notoriety_sim.py` checks the GML pools and 300 N5 maps).
+
+Intel pacing (`notoriety_sim.py`, assumed mix A/S 35%, orders on 50% of houses, filled 50%): 1.73
+intel after 3 houses, 2.15 after 4 (aim 1.5-2.5). A new player (15% / 30%) arrives with ~1; a pro
+(60% / 75%) is almost always capped at 3.
+
+**Run Finale (end_show_* in scr_score; run_end snapshots the run into `global.end_show`).** Frames of
+the show's own clock (it stands still for 6 frames when NEW BEST lands):
+
+| ESCAPED (YOU ESCAPED! / NO BIG SCORE) | Frames (4 houses, N3, NEW BEST) |
+|---|---|
+| loot rows slide in from the right, one every 4 frames (squeezed into 24 for long bags), rising ticks 0.9 -> 1.3 | 1-35 |
+| TROPHY TRAIL: one rank letter per rated house stamps down (1.6x -> 1x) every 10 frames (squeezed into 30 for 5+); S: good stamp + shake, D: bad stamp, A-C: soft stamp; a landed Big Fish gets the fish under its letter | 34-70 |
+| TOTAL counts 0 -> loot, ticks every 3 frames | 72-96 |
+| won at N1+: red `x1.45 NOTORIETY` slams onto the total (shake), BANKED counts cash -> cash x pay, ends on snd_results | 98-124 |
+| without notoriety (N0, or NO BIG SCORE): snd_results right after TOTAL | - |
+| NEW BEST! falls 3x -> 1x, flash 0.35, confetti if the trail has 2+ S | 126-134 (+6 hold) |
+| "Press R ..." fades in | 136 (142 real frames, 2.4 s) |
+
+| BUSTED | Frames (3 houses) |
+|---|---|
+| trail plays the same way from frame 10 | 10-36 |
+| the money you keep counts DOWN from the cash to 25%, ticks falling 1.2 -> 0.7 | 38-68 |
+| a red strike line crosses the old number, snd_rank_d when it lands | 68-76 |
+| the debrief lines and the next-unlock bar fade in; then "R: plan the next heist" | 76-86 |
+
+**Skip rules:** from frame 20 of the show (so the key that closed the Mansion's results never
+skips it), the first E / Space / Enter jumps to the end: every number on its final value, no skipped
+sound replayed, only the final ching (ESCAPED) or thud (BUSTED) if it had not played, NEW BEST's
+confetti still made. R and Esc are never blocked: they work on every frame, as before.
+`results_sim.py` tries a skip on every frame of 8 cases.
+
+**What to try:**
+- Play a run aiming for A/S ranks and orders. Watch the pips fill on the Mansion label; hover the
+  Mansion to read the panel.
+- Click the Mansion with 1, 2 and 3 intel. Buy cards with keys and the mouse, try buying one you
+  cannot afford, press Enter early (it should wait), then go in and read the banner.
+- With Floor plan, walk to the master suite: its door should open without picking. The vault still
+  needs 4 pins.
+- At N5 buy Inside man and set off the alarm: 15 s.
+- Watch the ESCAPED finale at N0 and N3, and with a NEW BEST; get BUSTED after 2-3 houses.
+- Mash E through the Mansion's results: the finale must still play (the skip waits 20 frames), and
+  the next press skips it. Press R and Esc at random frames of the show.
+
+**Questions for the playtest:**
+- Do players chase A ranks and orders for intel, or ignore it? Is the cap of 3 hit too often?
+- Is Fence on standby a no-brainer (1.5x on a $10,000 vault is huge next to 3 s of alarm or $300)?
+  If everyone always buys it, raise it to 3 or cap the bonus.
+- Does the finale feel worth watching (2.4 s), or do people skip it every time? Does skipping always
+  work, and do R / Esc always work at once?
+- Does the count-down on BUSTED feel like a sting or like a punishment?
+
+**Tools:** `python3 tools/results_sim.py --png DIR` (end-show timeline, skip on every frame, panel
+layouts at 1-40 loot rows, mock PNGs `finale_*.png`), `python3 tools/notoriety_sim.py` (Inside man
+alarm, insider only in the Mansion, intel pacing), `python3 tools/reach.py h_mansion --mod key`,
+`python3 tools/render_map.py --test 300 --notoriety 5` (the Mansion label with its pips stays on the
+screen and makes no new overlap).

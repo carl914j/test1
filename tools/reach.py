@@ -20,8 +20,8 @@
 
 --mod applies a house twist (scr_map) to every room given, as house_mod_start does:
   key   - "Spare key": the locked door with the fewest pins (ties: smallest x, then y) is unlocked
-          (house_mod_spare_key). Prints which door; the mansion never has a twist, so it is skipped
-          there (and asserted never to be picked).
+          (house_mod_spare_key). Prints which door. The mansion gets it only from the Floor plan
+          card (1.1, CASE THE MANSION): it must open the 2-pin master suite and leave the 4-pin vault.
   bolts - "Deadbolts": every locked door +1 pin (house_mod_deadbolts). Reachability is unchanged.
   key+bolts - the double twist, in house_mod_start's order (key first). A problem when no locked
           door is left to bolt (the bane would be empty): map_roll_double never rolls this pair
@@ -154,9 +154,6 @@ def apply_mod(name, doors, mod, infos, problems):
             return
         apply_mod(name, doors, 'bolts', infos, problems)
     elif mod == 'key':
-        if name == 'h_mansion':
-            infos.append('--mod key: skipped (the mansion never has a twist)')
-            return
         k = spare_key_door(doors)
         if k < 0:
             problems.append('--mod key: no locked door to unlock (the Spare key twist must not roll here)')
@@ -164,6 +161,15 @@ def apply_mod(name, doors, mod, infos, problems):
         d = doors[k]
         d['locked'] = False
         infos.append(f'--mod key: unlocked the door at x {d["rect"][0]:g}, y {d["rect"][1]:g} ({d["pins"]} pins)')
+        if name == 'h_mansion':
+            # 1.1: the map never rolls a twist for the mansion, but the Floor plan card (CASE THE
+            # MANSION, scr_run) buys this one: it must open the 2-pin master suite, never the vault
+            vault = [e for e in doors if e['locked'] and e['pins'] >= 4]
+            if d['pins'] != 2 or not vault:
+                problems.append('--mod key in the mansion: opened a %d-pin door; the vault (4 pins) must stay '
+                                'locked' % d['pins'])
+            else:
+                infos.append('--mod key: the vault stays locked (%s pins)' % ', '.join(str(e['pins']) for e in vault))
     elif mod == 'bolts':
         n = 0
         for d in doors:

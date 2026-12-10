@@ -18,6 +18,9 @@ if (!juice_frozen()) getaway_step();
 
 // The results panel after a house: its animation, and E / Space / Enter to go on.
 results_step();
+// The Run Finale (1.1): the ESCAPED / BUSTED screen's show, and E / Space / Enter to skip it
+// (end_show_step in scr_score). R and Esc below work at any frame of it.
+end_show_step();
 // The Crew Kit draft after the results (1-3 / click: take a perk, Enter: skip; scr_run).
 perk_draft_step();
 

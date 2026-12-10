@@ -59,6 +59,7 @@
 #macro MAP_LAMP      make_color_rgb(255, 176, 96)
 #macro MAP_LIT       make_color_rgb(255, 196, 106)
 #macro MAP_HOVER     make_color_rgb(255, 233, 168)
+#macro MAP_PIPS_W    42      // GUI px the Mansion's 3 intel pips add to its label: a 10 px gap, 3 pips of 8 px 4 px apart
 
 // The house twists (map_roll_mods, house_mod_start)
 #macro TWIST_CHANCE        0.55   // share of the 2.5D houses (not the mansion) that get a twist
@@ -665,6 +666,7 @@ function map_mod_title(_mod) {
         case "light": return "Light sleepers";
         case "trigger": return "Hair trigger";
         case "bolts": return "Deadbolts";
+        case "insider": return "Inside man";   // only bought on the CASE THE MANSION panel (scr_run)
     }
     return "";
 }
@@ -686,6 +688,13 @@ function map_mod_text(_mod, _alarm_s = -1) {
         case "trigger": return "Alarm gives " + string(_alarm_s) + " s; cameras spot you "
             + string(round((TWIST_TRIGGER_SEE - 1) * 100)) + "% faster";
         case "bolts": return "Locked doors: +1 pin, kicks need 2 hits";
+        case "insider":
+            // At N5 the Mansion also has the Hair trigger, whose line already counts these seconds
+            if (house_is_room(room) && house_mod_is("trigger")) {
+                return "Alarm gives " + string(INTEL_INSIDER_TIME) + " s more (in the "
+                    + string(security_alarm_time()) + " s above)";
+            }
+            return "Alarm gives " + string(INTEL_INSIDER_TIME) + " s more";
     }
     return "";
 }
@@ -1257,6 +1266,8 @@ function map_draw_ring(_i, _hover) {
 /// current stop, right after the house). Its twists and order are spent, so they go. Labels with a fish or a rank leave out
 /// "The " ("Penthouse"): the labels of two stops in a row must not run into each other
 /// (tools/render_map.py --test checks it).
+/// The Mansion, until it is robbed, shows the intel you hold as 3 pips after its name (gold:
+/// held, dim: empty; MAP_PIPS_W px more on its label, mirrored in tools/render_map.py).
 function map_draw_labels(_hover) {
     draw_set_valign(fa_middle);
     draw_set_halign(fa_left);
@@ -1281,6 +1292,9 @@ function map_draw_labels(_hover) {
         if (_fish) _extra += 16;          // room for the fish
         if (_order != "") _extra += 24;   // room for the order crate
         if (_rank != "") _extra += 30;    // room for the rank letter
+        // The Mansion (not robbed yet): 3 intel pips after the name (Case the Mansion, scr_run)
+        var _pips = (_node.kind == "boss" && _rank == "");
+        if (_pips) _extra += MAP_PIPS_W;
         // a Big Fish label moves a quarter of its glyphs to the left, so it reaches less far into
         // the next column's label (half would hit the column before it; render_map.py --test)
         var _cx = _node.x - (_fish ? round(_extra / 4) : 0);
@@ -1303,7 +1317,11 @@ function map_draw_labels(_hover) {
             map_draw_fish(_gx + 16, _y, _fish_dim);
             _gx += 16;
         }
-        if (_order != "") map_draw_order_glyph(_gx + 20, _y, _dim);
+        if (_order != "") {
+            map_draw_order_glyph(_gx + 20, _y, _dim);
+            _gx += 24;
+        }
+        if (_pips) intel_draw_pips(_gx + 10 + 16, _y, intel_count(), INTEL_MAX, 8, 1);   // 32 px strip, 10 px after the glyphs
         if (_rank != "") {
             draw_set_halign(fa_center);
             ui_text(_x2 - 20, _y, _rank, 26, results_rank_colour(_rank), 1);
@@ -1358,6 +1376,8 @@ function map_draw_diamond(_x, _y, _col = HUD_GOLD) {
 /// (at most 5 lines: fish + 2 twists + Risky + order, 196 px high). A robbed stop (it has a
 /// rank in global.run.log) shows no panel: its twists, order and Big Fish payout are spent
 /// (matches map_draw_labels, which shows only its rank letter).
+/// The Mansion always has a panel (1.1): after its twist (N5), a gold "INTEL 2/3: case the
+/// Mansion when you go in" line and a dim line with the CASE THE MANSION card costs (scr_run).
 function map_draw_mod_panel(_i) {
     if (_i < 0 || _i >= map_count()) return;
     if (map_node_rank(_i) != "") return;  // robbed: twists, order and the Big Fish payout are spent (matches map_draw_labels)
@@ -1366,7 +1386,14 @@ function map_draw_mod_panel(_i) {
     var _alarm_s = notoriety_alarm_time(notoriety(), true, _node.rm == h_mansion);
     var _mods = map_mod_shown(_i) ? map_mods_of(_node.modifier) : [];
     var _order = map_order_of(_node);
-    if (array_length(_mods) == 0 && _order == "") return;
+    var _boss = (_node.kind == "boss");   // the Mansion: always a panel, with the intel lines
+    if (array_length(_mods) == 0 && _order == "" && !_boss) return;
+    var _intel_text = "INTEL 0/" + string(INTEL_MAX) + ": earn it at rank A/S or with a filled order";
+    if (intel_count() > 0) {
+        _intel_text = "INTEL " + string(intel_count()) + "/" + string(INTEL_MAX) + ": case the Mansion when you go in";
+    }
+    var _cards_text = "Floor plan " + string(INTEL_COST_PLAN) + " / Inside man " + string(INTEL_COST_INSIDER)
+        + " / Fence on standby " + string(INTEL_COST_FENCE);
     var _fish = map_is_big_fish(_node);
     var _fish_title = "BIG FISH: ";
     var _fish_text = string(BIGFISH_CARDS) + "-card Crew Kit at rank C+, +" + string(BIGFISH_REP) + " REP at B+";
@@ -1385,8 +1412,9 @@ function map_draw_mod_panel(_i) {
     }
     if (_risky) _w = max(_w, ui_text_width(_risky_text, 22));
     if (_order != "") _w = max(_w, ui_text_width(_order_title, 26) + ui_text_width(_order_text, 22));
+    if (_boss) _w = max(_w, ui_text_width(_intel_text, 22), ui_text_width(_cards_text, 22));
     _w += 32;
-    var _lines = (_fish ? 1 : 0) + array_length(_mods) + (_risky ? 1 : 0) + ((_order != "") ? 1 : 0);
+    var _lines = (_fish ? 1 : 0) + array_length(_mods) + (_risky ? 1 : 0) + ((_order != "") ? 1 : 0) + (_boss ? 2 : 0);
     var _h = 16 + 36 * _lines;
     // Right of the stop; no room there: above it instead; no room above either (a tall panel
     // over the top row would sit on the stop's own house): left of the stop. Then kept on the screen.
@@ -1424,6 +1452,11 @@ function map_draw_mod_panel(_i) {
     if (_order != "") {
         ui_text(_x1 + 16, _y, _order_title, 26, HUD_GOLD, 1);
         ui_text(_x1 + 16 + ui_text_width(_order_title, 26), _y + 1, _order_text, 22, HUD_GOLD, 1);
+        _y += 36;
+    }
+    if (_boss) {
+        ui_text(_x1 + 16, _y, _intel_text, 22, HUD_GOLD, 1);
+        ui_text(_x1 + 16, _y + 36, _cards_text, 22, UI_TEXT_DIM, 1);
     }
 }
 

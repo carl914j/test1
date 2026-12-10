@@ -698,9 +698,13 @@ function fusebox_draw_prompt(_box) {
 /// Seconds from the alarm to the police in the house you are in: ALARM_TIME, or
 /// TWIST_TRIGGER_ALARM with the "Hair trigger" twist (scr_map), cut from Notoriety N3 on, and in
 /// the Mansion never shorter than NOTORIETY_ALARM_FLOOR (notoriety_alarm_time in scr_run).
+/// The "Inside man" twist (bought on the CASE THE MANSION panel, scr_run) adds INTEL_INSIDER_TIME
+/// on top, after the floor (Mansion at N5 with the Hair trigger: 12 + 3 = 15 s).
 /// Used by security_alarm_start and the BUSTED debrief.
 function security_alarm_time() {
-    return notoriety_alarm_time(notoriety(), house_mod_is("trigger"), room == h_mansion);
+    var _time = notoriety_alarm_time(notoriety(), house_mod_is("trigger"), room == h_mansion);
+    if (house_mod_is("insider")) _time += INTEL_INSIDER_TIME;
+    return _time;
 }
 
 
