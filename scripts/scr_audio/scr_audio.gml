@@ -12,7 +12,7 @@
 ///                            in the room (a menu click, the BUSTED sting). Each play gets a tiny
 ///                            random pitch (0.95 - 1.05), so repeated sounds do not sound robotic.
 ///   music_play(channel, sound, gain, fade_ms) / music_stop(channel, fade_ms)
-///                          - looping music on a named channel ("night" or "alarm"), fading in/out.
+///                          - looping music on a named channel ("night" or "siren"), fading in/out.
 ///   audio_step()           - run by o_game every Step: decides which music should play now
 ///                            (night music in the 2.5D rooms and route screens, the siren while
 ///                            the alarm rings with the music turned down, nothing once you are
@@ -103,20 +103,20 @@ function audio_distance_gain(_x, _y) {
 
 // ============================================================== music
 
-/// The music channels: { night: { inst, snd, target }, tense: {...}, alarm: {...} }. inst is the playing
+/// The music channels: { night: { inst, snd, target }, tense: {...}, siren: {...} (the alarm loop) }. inst is the playing
 /// sound (or -1), snd the sound asset it plays, target the volume it is fading towards.
 function audio_channels() {
     if (!variable_global_exists("music") || !is_struct(global.music)) {
         global.music = {
             night: { inst: -1, snd: -1, target: 0 },
             tense: { inst: -1, snd: -1, target: 0 },
-            alarm: { inst: -1, snd: -1, target: 0 },
+            siren: { inst: -1, snd: -1, target: 0 },   // the alarm loop (not `alarm`: a GameMaker built-in name)
         };
     }
     return global.music;
 }
 
-/// Plays the looping sound _snd on _channel ("night" or "alarm"), fading to volume _gain over
+/// Plays the looping sound _snd on _channel ("night" or "siren"), fading to volume _gain over
 /// _fade_ms milliseconds. If it is already playing there, only the volume changes.
 function music_play(_channel, _snd, _gain, _fade_ms = MUSIC_FADE_MS) {
     if (!audio_exists(_snd)) return;
@@ -299,11 +299,11 @@ function audio_step() {
         music_stop_when_silent("tense");   // only here: while wanted it plays on silently (in step)
     }
     if (_alarm) {
-        music_play("alarm", snd_alarm_loop, MUSIC_ALARM_GAIN * audio_sfx_volume(), 300);
+        music_play("siren", snd_alarm_loop, MUSIC_ALARM_GAIN * audio_sfx_volume(), 300);
     } else {
-        music_stop("alarm", 400);
+        music_stop("siren", 400);
     }
     music_stop_when_silent("night");
-    music_stop_when_silent("alarm");
+    music_stop_when_silent("siren");
     audio_heartbeat();
 }

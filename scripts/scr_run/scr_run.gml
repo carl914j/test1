@@ -205,7 +205,7 @@ function heist_getaway_begin() {
 
     // The feel: a small white jolt (no freeze), the siren cut dead, a door slam
     juice_hit(0.3, _x, _y, 0, 0.25, c_white);   // scr_juice
-    music_stop("alarm", 0);                      // scr_audio: audio_step will not start it again
+    music_stop("siren", 0);                      // scr_audio: audio_step will not start it again
     sfx(snd_door_slam);
     if (_alarm && global.getaway_spare < GETAWAY_HAIR) {
         sfx(snd_heartbeat, undefined, undefined, HEART_GAIN_MAX);   // one last thump: that was close

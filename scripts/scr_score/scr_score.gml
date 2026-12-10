@@ -222,7 +222,7 @@ function house_start() {
         start_time: global.time_frames,
         seen: false,
         seen_amount: 0,
-        alarm: false,
+        alarm_rang: false,
         kicks: 0,
         wakes: 0,
         loot_start: global.loot_value,
@@ -419,7 +419,7 @@ function house_badge_lost_text(_b) {
 function house_rate(_cash) {
     if (!house_active()) house_start();   // should not happen, but never crash
     var _h = global.house;
-    _h.alarm = global.run_alarm;
+    _h.alarm_rang = global.run_alarm;
     _h.kicks = global.run_kicks;
     _h.loot_taken = global.loot_value - _h.loot_start;
     var _time = (global.time_frames - _h.start_time) / game_get_speed(gamespeed_fps);
