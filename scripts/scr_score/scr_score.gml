@@ -17,6 +17,8 @@
 ///       loot_taken  - what was stolen in this house (worked out at the end)
 ///       loot_total  - the value of every item and safe in the house at the start
 ///       par         - the target time in seconds (house_par)
+///       order, order_bounty, inv_start - the house's Fence Order (house_order_start, scr_map)
+///       nerve, nerve_armed, brush, nerve_pop - close calls (the "close calls" section below)
 ///   - RATING: reaching the exit (heist_complete in scr_run) gives up to 4 badges:
 ///       GHOST  - never seen, no alarm, no kicks, nobody woken up
 ///       SILENT - no alarm and no kicks
@@ -217,7 +219,20 @@ function house_start() {
         par: house_par(room),
         // coins to throw in this house (C, see scr_stealth): 2 free ones plus any bought in the shop
         coins: COIN_START,
+        // Fence Order (scr_map): set by house_order_start just below
+        order: "",
+        order_bounty: 0,
+        inv_start: array_length(global.inventory),
+        // Close calls (nerve_step, below): how many were paid, the shake-off latch, and per
+        // person (string(npc id)) the global.time_frames of their last brush
+        nerve: 0,
+        nerve_armed: false,
+        brush: {},
+        nerve_pop: -1000,   // global.time_frames of the last CLOSE CALL popup (one per 30 frames)
     };
+    // The Fence Order of the stop you came in by. It needs the new global.house, so it runs
+    // here and not straight after house_mod_start (which runs before global.house is made).
+    house_order_start();
     // Bought coins are packed for this house; whatever is not thrown here is left behind.
     // Only 2.5D houses have coins (C does nothing in the friend's flat rooms): there the bought
     // coins stay in the bag for the next house.
@@ -416,6 +431,26 @@ function house_rate(_cash) {
     global.run.cash += _bane_bonus;
     global.run.rep_gain += _bane_rep;
 
+    // --- A filled Fence Order (scr_map) pays its bounty and ORDER_REP at ANY rank: you got out
+    //     with the item (a bust never comes here)
+    var _order = "";
+    if (variable_struct_exists(_h, "order")) _order = _h.order;
+    var _order_filled = house_order_filled();
+    var _order_bonus = 0;
+    var _order_rep = 0;
+    if (_order_filled) {
+        _order_bonus = _h.order_bounty;
+        _order_rep = ORDER_REP;
+    }
+    global.run.cash += _order_bonus;
+    global.run.rep_gain += _order_rep;
+
+    // --- Close calls (nerve_step) pay NERVE_CASH each (at most NERVE_MAX were counted)
+    var _nerve = 0;
+    if (variable_struct_exists(_h, "nerve")) _nerve = _h.nerve;
+    var _nerve_cash = _nerve * NERVE_CASH;
+    global.run.cash += _nerve_cash;
+
     // Only count the house as robbed when something was actually stolen
     if (_h.loot_taken > 0) global.run.houses += 1;
 
@@ -431,6 +466,12 @@ function house_rate(_cash) {
         bane: _bane,               // the house had a bane twist (scr_map)
         bane_bonus: _bane_bonus,   // extra cash it paid (0 below rank B)
         bane_rep: _bane_rep,       // extra REP it paid (0 below rank B)
+        order: _order,             // the house's Fence Order ("" = none, scr_map)
+        order_filled: _order_filled,
+        order_bonus: _order_bonus, // the bounty it paid (0 when missed)
+        order_rep: _order_rep,     // the REP it paid (0 when missed)
+        nerve: _nerve,             // close calls counted (nerve_step)
+        nerve_cash: _nerve_cash,   // what they paid
         t: 0,          // frames since the panel opened (for the badges popping in)
         done: false,   // true once the player pressed a key to leave
     };
@@ -610,6 +651,8 @@ function results_draw() {
         if (_r.bonus > 0) _bonus_text = "Bonus +" + money_string(round(_r.bonus * _count));
         ui_text(_rx, _py1 + 550, _bonus_text, 30, HUD_GOLD, (_r.bonus > 0) ? 1 : 0.5);
         results_draw_bane(_r, _rx, _py1 + 596, _count);   // the TWISTS bane bonus, if this house had one
+        results_draw_order(_r, _rx, _py1 + 636, _count);  // the Fence Order, if this house had one
+        results_draw_nerve(_r, _lx, _py1 + 660, _count);  // close calls (left column), if any
     }
 
     // --- How to go on (once everything is shown)
@@ -834,6 +877,165 @@ function results_draw_bane(_r, _x, _y, _count) {
     ui_text(_left + _w1, _y, _part2, _px, HUD_GOLD, 1);
     ui_text(_left + _w1 + _w2, _y, _part3, _px, c_white, 1);
     draw_set_halign(fa_center);
+}
+
+
+// ============================================================== Fence Orders and close calls on the results panel
+
+/// The house's Fence Order (scr_map), centred on _x at _y like results_draw_bane:
+/// "Order filled +$X  +1 REP" (gold, white), counting up with _count (0..1); or a dim
+/// "Order missed: <name>" when it was not filled. Nothing when the house had no order.
+function results_draw_order(_r, _x, _y, _count) {
+    if (!variable_struct_exists(_r, "order")) return;
+    if (_r.order == "") return;
+    var _px = 24;
+    if (!_r.order_filled) {
+        draw_set_halign(fa_center);
+        ui_text(_x, _y, "Order missed: " + _r.order, _px, c_white, 0.5);
+        return;
+    }
+    var _part1 = "Order";
+    var _part2 = " filled +" + money_string(round(_r.order_bonus * _count));
+    var _part3 = "  +" + string(round(_r.order_rep * _count)) + " REP";
+    var _w1 = ui_text_width(_part1, _px);
+    var _w2 = ui_text_width(_part2, _px);
+    var _w3 = ui_text_width(_part3, _px);
+    var _left = round(_x - (_w1 + _w2 + _w3) / 2);
+    draw_set_halign(fa_left);
+    ui_text(_left, _y, _part1, _px, HUD_GOLD, 1);
+    ui_text(_left + _w1, _y, _part2, _px, c_white, 1);
+    ui_text(_left + _w1 + _w2, _y, _part3, _px, c_white, 1);
+    draw_set_halign(fa_center);
+}
+
+/// The close calls of the house, from _x (left aligned) at _y: "Nerve x3" in white and
+/// " +$75" in gold, the cash counting up with _count (0..1). Nothing when there were none.
+function results_draw_nerve(_r, _x, _y, _count) {
+    if (!variable_struct_exists(_r, "nerve")) return;
+    if (_r.nerve <= 0) return;
+    var _px = 24;
+    var _part1 = "Nerve x" + string(_r.nerve);
+    var _part2 = " +" + money_string(round(_r.nerve_cash * _count));
+    draw_set_halign(fa_left);
+    ui_text(_x, _y, _part1, _px, c_white, 1);
+    ui_text(_x + ui_text_width(_part1, _px), _y, _part2, _px, HUD_GOLD, 1);
+    draw_set_halign(fa_center);
+}
+
+
+// ============================================================== close calls (0.8)
+// A CLOSE CALL is a near miss the player already feels; each one pays NERVE_CASH at the exit
+// (house_rate), at most NERVE_MAX per house, with a white "CLOSE CALL" popup, an exhale, a dip
+// in the tension music and one skipped heartbeat (scr_audio). Two kinds:
+//   BRUSH     - an awake person who does NOT see you passes within NERVE_BRUSH_DIST, with no
+//               wall or shut door between; or, while you hide in a wardrobe, a searcher
+//               ("look" / "check") comes within NERVE_HIDE_DIST. Once per person per
+//               NERVE_COOLDOWN frames (global.house.brush). A brush never touches house.seen,
+//               so it never costs GHOST.
+//   SHAKE-OFF - the eye meter reached NERVE_SHAKE_HI and drained back to NERVE_SHAKE_LO
+//               without the alarm (global.house.nerve_armed is the latch). While you hide and a
+//               searcher is hunting YOUR wardrobe (search_wardrobe == your hide_prop: it saw you
+//               climb in, and the bust takes longer than the drain), the payout waits with the
+//               latch kept: it pays once that searcher gives up (search_wardrobe back to noone)
+//               if the meter is still low, and never if the hunt ends in a bust.
+// tools/nerve_sim.py is a Python copy of these rules.
+
+#macro NERVE_BRUSH_DIST  40     // px (box centres): an unseeing person this close is a brush
+#macro NERVE_HIDE_DIST   56     // px: a searcher this close to you in a wardrobe is a brush
+#macro NERVE_COOLDOWN    240    // frames before the same person can brush you again
+#macro NERVE_SHAKE_HI    0.7    // the eye meter must reach this ...
+#macro NERVE_SHAKE_LO    0.1    // ... and drain to this, without the alarm, for a shake-off
+#macro NERVE_MAX         4      // close calls paid per house
+#macro NERVE_CASH        25     // $ per close call
+#macro NERVE_RELIEF      0.25   // how much the tension music dips right after one (scr_audio)
+#macro NERVE_RELIEF_TIME 60     // frames the dip takes to fade
+#macro NERVE_POP_GAP     30     // frames between two CLOSE CALL popups (and their sounds)
+
+/// Run by o_stealth25 at the END of its End Step (after the eye meter is updated; by then the
+/// paused and hitstop exits have already returned). Looks for close calls (see above).
+/// Only in a 2.5D house, never once busted or while the alarm rings. Changes nothing on the
+/// people (o_npc25): it only reads them; the per-person cooldown lives in global.house.brush.
+function nerve_step() {
+    if (!house_active()) return;
+    if (!variable_struct_exists(global.house, "nerve")) return;   // an old house struct
+    if (global.alarm) {
+        global.house.nerve_armed = false;   // an alarm cancels a shake-off in progress
+        if (variable_global_exists("nerve_relief")) global.nerve_relief = 0;   // and a tension dip
+        return;
+    }
+    if (global.busted) return;
+    if (!style25_active() || !house_is_room(room) || room == hideout) return;
+    if (!instance_exists(o_player)) return;
+
+    // Where the burglar is (box centre) and whether they hide in a wardrobe
+    var _px = 0;
+    var _py = 0;
+    var _hide_prop = noone;   // the wardrobe the burglar hides in (noone when not hiding)
+    with (o_player) {
+        _px = box_cx();
+        _py = box_cy();
+        _hide_prop = hide_prop;
+    }
+    var _hidden = stealth_player_hidden();
+
+    // BRUSH: one per person per NERVE_COOLDOWN frames
+    var _brushes = 0;
+    var _hunted = false;      // a searcher is hunting the wardrobe you hide in (read-only here)
+    var _brush = global.house.brush;
+    var _now = global.time_frames;
+    with (o_npc25) {
+        var _close = false;
+        var _d = point_distance(box_cx(), box_cy(), _px, _py);
+        if (_hidden && _hide_prop != noone && search != "" && search_wardrobe == _hide_prop) _hunted = true;
+        if (_hidden) {
+            // a searcher who saw you climb in (search_wardrobe is your wardrobe) will find you:
+            // that is a bust coming, never a close call
+            _close = (search == "look" || search == "check") && search_wardrobe != _hide_prop
+                && _d < NERVE_HIDE_DIST;
+        } else {
+            _close = stealth_npc_awake() && !seeing && _d < NERVE_BRUSH_DIST
+                && !stealth_wall_on_line(box_cx(), box_cy(), _px, _py);
+        }
+        if (_close) {
+            var _key = string(id);
+            var _last = variable_struct_exists(_brush, _key) ? variable_struct_get(_brush, _key) : -100000;
+            if (_now - _last >= NERVE_COOLDOWN) {
+                variable_struct_set(_brush, _key, _now);   // global.house.brush, not the person
+                _brushes += 1;
+            }
+        }
+    }
+    for (var _b = 0; _b < _brushes; _b++) nerve_close_call(_px, _py);
+
+    // SHAKE-OFF: the eye meter went high and drained low again without the alarm. Not while a
+    // searcher hunts your wardrobe: the latch stays armed until it gives up (or busts you).
+    if (global.detect >= NERVE_SHAKE_HI) global.house.nerve_armed = true;
+    if (global.house.nerve_armed && global.detect <= NERVE_SHAKE_LO && !_hunted) {
+        global.house.nerve_armed = false;
+        nerve_close_call(_px, _py);
+    }
+}
+
+/// One close call at the burglar's box centre (_px, _py): counted (up to NERVE_MAX per house),
+/// and, at most once per NERVE_POP_GAP frames, a white "CLOSE CALL" popup above the burglar,
+/// an exhale, a tension dip and a heartbeat cue (scr_audio: a skipped beat while the heart beats,
+/// else one soft beat; global.heart_skip counts down NERVE_RELIEF_TIME frames).
+function nerve_close_call(_px, _py) {
+    var _h = global.house;
+    if (_h.nerve < NERVE_MAX) _h.nerve += 1;
+    if (global.time_frames - _h.nerve_pop < NERVE_POP_GAP) return;
+    _h.nerve_pop = global.time_frames;
+    var _top = _py;
+    with (o_player) _top = bbox_top;
+    var _pop = instance_create_depth(_px, _top - 20, -14200, o_popup);   // in front of the lighting (o_world25)
+    _pop.text = "CLOSE CALL";
+    _pop.col = c_white;
+    // snd_exhale comes with another 0.8 track; until then the soft sneak step stands in
+    var _snd = asset_get_index("snd_exhale");
+    if (_snd == -1) _snd = snd_sneak_step;
+    sfx(_snd, undefined, undefined, 0.5);
+    global.nerve_relief = NERVE_RELIEF_TIME;
+    global.heart_skip = NERVE_RELIEF_TIME;
 }
 
 

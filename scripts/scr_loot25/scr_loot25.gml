@@ -182,7 +182,9 @@ function loot25_draw() {
 
 /// Run by o_item in Draw End in a 2.5D room, after the night lighting: a faint gold glow
 /// that slowly pulses, and now and then a small white sparkle on a corner of the art.
-/// Brighter while it is in reach. Uses: look25, bob (a random start, so items do not pulse together).
+/// Brighter while it is in reach. The item a Fence Order asks for (house_order_name in scr_map)
+/// glows twice as strong and sends out a gold ring every ORDER_GLINT_EVERY frames.
+/// Uses: look25, bob (a random start, so items do not pulse together), item_name.
 function loot25_draw_glint() {
     var _fx = loot25_foot_x();
     var _fy = loot25_foot_y();
@@ -191,14 +193,17 @@ function loot25_draw_glint() {
     var _cy = _fy - _h * 0.5;
     var _in_reach = loot25_in_reach();
     var _pulse = 0.5 + 0.5 * sin(current_time / 300 + bob);
+    var _ordered = (house_order_name() != "" && item_name == house_order_name());
+    var _boost = _ordered ? 2 : 1;
 
     gpu_set_blendmode(bm_add);
     var _glow = (max(_w, _h) + 20) / 96;   // spr_glow is 96 pixels across
     if (_in_reach) {
-        draw_sprite_ext(spr_glow, 0, _fx, _cy, _glow * 1.4, _glow * 1.4, 0, c_white, 0.3);
+        draw_sprite_ext(spr_glow, 0, _fx, _cy, _glow * 1.4, _glow * 1.4, 0, c_white, 0.3 * _boost);
     } else {
-        draw_sprite_ext(spr_glow, 0, _fx, _cy, _glow, _glow, 0, HUD_GOLD, 0.1 + 0.08 * _pulse);
+        draw_sprite_ext(spr_glow, 0, _fx, _cy, _glow, _glow, 0, HUD_GOLD, (0.1 + 0.08 * _pulse) * _boost);
     }
+    if (_ordered) house_order_ring(_fx, _cy, max(_w, _h) * 0.5 + 4);   // the order's gold ring (scr_map)
 
     // The sparkle: a little "+" that flashes for a moment every 2.4 seconds
     var _t = (current_time / 2400 + bob / 360) mod 1;

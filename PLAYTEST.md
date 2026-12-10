@@ -870,4 +870,113 @@ Macros (`scr_juice`): `NPC_STEP_RING_EVERY` 26, `NPC_STEP_RING_R` 70, `NPC_RING_
 - Tells: footfall rings through a wall are fainter; the talker arrow appears about 0.6 s before the
   glance; a camera's edges blink just before it turns; a patrol's arrow shows before it walks on.
 
+## 14. Fence orders and close calls (0.8)
+
+Two small reasons to play a solved house differently. Neither adds a room, an asset or a sound file.
+
+**A. Fence Orders** (`scr_map`, the section at the end of the file; `house_rate` in `scr_score`)
+- About half the route houses (cottage, townhouse, penthouse; never the tutorial or the mansion)
+  carry an ORDER: the fence wants one named item that is already in that house. It is rolled with
+  the map (`map_roll_orders`, right after the twists) and is ALWAYS shown, Town map or not:
+  a small gold crate after the twist diamonds on the stop's label, and a gold line in the hover
+  panel: `ORDER: Necklace  +$450 bounty, +1 REP` (the panel now also opens for a house with an
+  order and no twist).
+- In the house the ordered item glows twice as strong as other loot and sends out a 2 px gold
+  ring every 40 frames (20 frames to grow and fade). An ordered safe sends out the ring while it is
+  shut; once opened, the dropped loot (same name) glints instead. A 5th HUD chip `OR` (right of SP)
+  has a gold frame while the order is open and turns solid gold once the item is in your bag.
+  It can never be lost.
+- Getting out with it (any item of that name picked up in this house) pays the bounty and
+  +1 REP **at any rank** (busting never reaches the results). Bounty = the item's base value,
+  at most $800; Big score does not raise it.
+- Results panel: `Order filled +$450  +1 REP` under the bane line (counting up with the REP),
+  or a dim `Order missed: Necklace`. No line when the house had no order.
+
+Item tables (`map_order_items`; only items the generators in `tools/rooms/*.py` place; things next
+to a sleeper are picked twice as often):
+
+| House | Item (weight) | Base value | Bounty |
+|-------|---------------|-----------:|-------:|
+| Cottage | Watch (2, by the sleeper) | $400 | $400 |
+| | Laptop (1) | $600 | $600 |
+| | Necklace (1) | $250 | $250 |
+| Townhouse | Necklace (2, by the sleeper) | $450 | $450 |
+| | Laptop (1) | $700 | $700 |
+| | Camera (1) | $250 | $250 |
+| | Gold coins (1, safe) | $1,800 | $800 |
+| Penthouse | Watch (2, by the sleeper) | $450 | $450 |
+| | Necklace (1) | $500 | $500 |
+| | Earrings (1) | $250 | $250 |
+| | Tablet (1) | $300 | $300 |
+| | Cash stash (1, safe) | $2,000 | $800 |
+
+Payout per house (every filled order is +1 REP):
+
+| House | Average bounty of an order | Expected per visit (50% have one) |
+|-------|---------------------------:|----------------------------------:|
+| Cottage | $413 | ~$206 + 0.5 REP |
+| Townhouse | $530 | ~$265 + 0.5 REP |
+| Penthouse | $458 | ~$229 + 0.5 REP |
+
+Macros (top of `scr_map`): `ORDER_CHANCE` 0.5, `ORDER_MAX` 800, `ORDER_REP` 1, `ORDER_GLINT_EVERY` 40.
+
+**B. Close calls** (`nerve_step` in `scr_score`, run at the end of `o_stealth25`'s End Step)
+- BRUSH: an awake person who does NOT see you passes within 40 px (box centres) with no wall or
+  shut door between; or, while you hide in a wardrobe, a searcher (`look` / `check`) comes within
+  56 px. A searcher who saw you climb into THAT wardrobe is never a close call (they are coming
+  to open it: a bust, not a near miss). Once per person per 240 frames (4 s). The cooldown lives in `global.house.brush`; the
+  people are only read, never written.
+- SHAKE-OFF: the eye meter reaches 0.7 and drains back to 0.1 with no alarm. Not while you hide
+  and a searcher is hunting YOUR wardrobe (it saw you climb in; the meter drains in ~217 frames,
+  the bust takes 240+): the shake-off waits, armed, and pays only if that searcher gives up while
+  the meter is still at 0.1. If it finds you, there is no close call.
+- Each close call: a white `CLOSE CALL` popup above you, an exhale (the sneak step until another
+  0.8 track adds `snd_exhale`), the tension music dips by up to 0.25 for 1 s (the alarm cancels a
+  dip still fading), and a heartbeat cue: if the heart is beating (eye meter above 0.55, usual for
+  a brush while someone half-saw you) its next beat is skipped; if it is not (always after a
+  shake-off, which ends at 0.1, and after most brushes) ONE soft beat plays at once, then silence
+  ("ba-dum ... nothing"). The cue lasts at most 60 frames and never skips a later, unrelated beat.
+  At most one popup per 30 frames.
+- Pays $25 each, at most 4 per house, at the exit. Results: `Nerve x3 +$75` in the left column
+  under the badges. A brush never touches `house.seen`, so it never costs GHOST. Nothing happens
+  while the alarm rings or once you are busted (the alarm also cancels a shake-off in progress).
+
+Macros (`scr_score`, close-calls section): `NERVE_BRUSH_DIST` 40, `NERVE_HIDE_DIST` 56,
+`NERVE_COOLDOWN` 240, `NERVE_SHAKE_HI` 0.7, `NERVE_SHAKE_LO` 0.1, `NERVE_MAX` 4, `NERVE_CASH` 25,
+`NERVE_RELIEF` 0.25, `NERVE_RELIEF_TIME` 60, `NERVE_POP_GAP` 30.
+
+**Sims and tools**
+- `python3 tools/render_map.py --test 2000`: orders on 50.3% of 13,487 eligible houses (45-55%
+  asserted), average bounty $475, the per-room picks follow the weights (cottage Watch 48%,
+  townhouse Necklace 41%, penthouse Watch 32%); `--first-run` 50.2%. It also fails when the Python
+  table, `map_order_items` in scr_map.gml and the room generators disagree (name or value).
+- `python3 tools/reach.py <room> --order NAME`: every table entry is reachable; walking distance
+  from the start: cottage Watch 1224 px (1 lock), Laptop 1368 (1 lock), Necklace 1144; townhouse
+  Necklace 1288, Laptop 1304 (1 lock), Camera 1584, Gold coins 1360 (1 lock); penthouse Watch 1872,
+  Necklace 1984, Earrings 936, Tablet 1480, Cash stash 2144.
+- `python3 tools/nerve_sim.py`: eye meter 0 -> 0.75 -> 0.05 gives 1, 0 -> 0.65 -> 0 gives 0,
+  0.8 -> 0.5 -> 0.8 -> 0.05 gives 1, an alarm half way gives 0; the same person passing 3 times in
+  4 s gives 1, 6 people give the cap of 4 (all 6 still pop); while hidden, a searcher whose
+  `search_wardrobe` is your wardrobe gives 0 (one checking elsewhere gives 1); nerve_step writes
+  nothing on o_npc25; a shake-off 0.75 -> 0.05 while a searcher hunts your wardrobe gives 0, and 1
+  once the hunt ends after the drain.
+- `python3 tools/results_sim.py`: the right-column lines (500, 550, 596, 636), the nerve line (660)
+  and the Press E prompt (py1 + 710) never overlap with the longest texts.
+
+**Check on the first real run:**
+- the crate glyph is readable next to the twist diamonds;
+- the hover line appears even without a twist;
+- the order glint stands out and is not confused with the in-reach glow;
+- an order in a safe glints on the safe, then on the dropped loot (the safe's ring is drawn in its
+  Draw event, under the night lighting: check it is still visible in a dark room);
+- the OR chip fills on pickup;
+- the results lines count up;
+- a close call pops when a patrol brushes past, and never through a wall;
+- the heartbeat cue: after a shake-off (meter back at 0.1) one soft beat, then silence; after a
+  brush with the meter above 0.55 the next beat is missed; it never misses a beat seconds later;
+- hiding: a searcher opening the wardrobe they saw you enter gives NO close call before the bust
+  (neither a brush nor a shake-off as the meter drains); if they give up, the shake-off pays then;
+- it never fires during the alarm;
+- the nerve cap of 4 holds.
+
 Have fun, and good luck staying unseen!

@@ -5,7 +5,8 @@
 /// Being seen is also noted for the house's rating (house_note_seen in scr_score).
 /// global.bust_watch: the quickest watcher this step { who, close, light, sneak, rate, searching },
 /// or undefined when nobody sees the burglar - the BUSTED screen explains a bust with it.
-/// Also shows the First Night tips about being seen and about the loot (tip_try in scr_game).
+/// Also shows the First Night tips about being seen and about the loot (tip_try in scr_game),
+/// and last of all looks for close calls (nerve_step in scr_score).
 
 // Sound rings: keep the ones that are still showing
 var _keep = [];
@@ -82,3 +83,6 @@ if (house_active() && global.loot_value > global.house.loot_start) tip_try("loot
 
 // The alarm: when it runs out, the police arrive (BUSTED).
 security_alarm_step();
+
+// Close calls: a person brushing past unseeing, or the eye meter shaken off (nerve_step in scr_score)
+nerve_step();

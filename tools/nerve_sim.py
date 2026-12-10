@@ -1,0 +1,239 @@
+"""Simulates the 0.8 close calls (nerve_step / nerve_close_call in scripts/scr_score) without GameMaker.
+
+    python3 tools/nerve_sim.py          # prints the cases, exit 1 if a check fails
+
+A Python copy of the two close-call rules, frame by frame:
+  * SHAKE-OFF: the eye meter (global.detect) reaches NERVE_SHAKE_HI -> armed; armed and back down
+    to NERVE_SHAKE_LO -> one close call, disarmed. The alarm disarms it (nerve_step returns early).
+    While 'hunted' (you hide and a searcher's search_wardrobe is your wardrobe: a bust is coming)
+    it does not pay; the latch stays armed and pays once the hunt ends, if the meter is still low.
+  * BRUSH (hidden): a searcher ('look' / 'check') near your wardrobe, unless its search_wardrobe
+    is your own wardrobe (it saw you climb in: a bust is coming, not a close call).
+  * BRUSH: a person within reach (the distance and wall rules are reduced to a yes/no per frame
+    here) counts once per NERVE_COOLDOWN frames per person; a house pays at most NERVE_MAX.
+The macros are read from scr_score.gml, so the sim follows them.
+
+It also checks statically that nerve_step never writes to a person: inside its with (o_npc25)
+block only local variables (declared with var in nerve_step) may be assigned, and no
+variable_instance_set / self. / id. / other. writes appear.
+
+The eye-meter traces are linear ramps between the given points, at the drain speed of
+STEALTH_DRAIN on the way down (scr_stealth) and a typical see rate on the way up.
+"""
+import os, re, sys
+
+P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROBLEMS = []
+
+
+def check(ok, text):
+    print(('   ok      ' if ok else '   PROBLEM ') + text)
+    if not ok:
+        PROBLEMS.append(text)
+
+
+def macros(path):
+    out = {}
+    for line in open(os.path.join(P, path), encoding='utf-8'):
+        m = re.match(r'\s*#macro\s+(\w+)\s+(-?[\d.]+)\b', line)
+        if m:
+            v = float(m.group(2))
+            out[m.group(1)] = int(v) if v == int(v) else v
+    return out
+
+
+M = macros('scripts/scr_score/scr_score.gml')
+M.update({k: v for k, v in macros('scripts/scr_stealth/scr_stealth.gml').items() if k.startswith('STEALTH_')})
+DRAIN = M.get('STEALTH_DRAIN', 0.004)
+RISE = 0.02          # eye meter per frame while someone sees you (a typical close-ish look)
+
+
+class House:
+    """global.house's close-call fields and nerve_step's rules."""
+
+    def __init__(self):
+        self.nerve, self.armed, self.brush, self.calls, self.frame = 0, False, {}, 0, 0
+
+    def close_call(self):
+        self.calls += 1                       # feedback (popup, exhale ...) always comes
+        if self.nerve < M['NERVE_MAX']:
+            self.nerve += 1
+
+    def step(self, detect, alarm=False, near=(), hunted=False):
+        """One End Step: detect = global.detect after the meter moved, near = ids brushing now."""
+        self.frame += 1
+        if alarm:
+            self.armed = False
+            return
+        for who in near:
+            last = self.brush.get(who, -100000)
+            if self.frame - last >= M['NERVE_COOLDOWN']:
+                self.brush[who] = self.frame
+                self.close_call()
+        if detect >= M['NERVE_SHAKE_HI']:
+            self.armed = True
+        if self.armed and detect <= M['NERVE_SHAKE_LO'] and not hunted:
+            self.armed = False
+            self.close_call()
+
+
+def trace(points, alarm_from=None):
+    """The eye meter frame by frame through the given values; alarm from that frame on."""
+    out = []
+    v = points[0]
+    for target in points[1:]:
+        while abs(v - target) > 1e-9:
+            if target > v:
+                v = min(target, v + RISE)
+            else:
+                v = max(target, v - DRAIN)
+            out.append(round(v, 6))
+    out += [v] * 30
+    return [(d, alarm_from is not None and i >= alarm_from) for i, d in enumerate(out)]
+
+
+def run_meter(points, alarm_at=None):
+    h = House()
+    t = trace(points)
+    alarm_from = None
+    if alarm_at is not None:
+        alarm_from = int(len(t) * alarm_at)
+    for i, (d, _) in enumerate(t):
+        h.step(d, alarm=(alarm_from is not None and i >= alarm_from))
+    return h
+
+
+def run_hunted(points, hunt_extra=None):
+    """An eye-meter trace while hidden and hunted from the start. hunt_extra None: the hunt lasts
+    the whole trace (it ends in a bust, which nerve_step never sees). Else the searcher gives up
+    hunt_extra frames after the meter has finished draining, and the meter stays where it is."""
+    h = House()
+    t = trace(points)
+    if hunt_extra is not None:
+        t += [t[-1]] * (hunt_extra + 30)
+    n_drain = len(t) - 30 - (0 if hunt_extra is None else hunt_extra + 30)
+    for i, (d, _) in enumerate(t):
+        hunted = hunt_extra is None or i < n_drain + hunt_extra
+        h.step(d, hunted=hunted)
+    return h
+
+
+def run_brush(passes):
+    """passes: list of (frame, who) brushes; every other frame nobody is near."""
+    h = House()
+    by_frame = {}
+    for f, who in passes:
+        by_frame.setdefault(f, []).append(who)
+    for f in range(1, max(by_frame) + 60):
+        h.step(0.0, near=by_frame.get(f, ()))
+    return h
+
+
+def hidden_close(search, search_wardrobe, hide_prop, d):
+    """nerve_step's hidden BRUSH rule: a searcher near your wardrobe, unless it is the wardrobe
+    they saw you climb into (that search ends in a bust, never a close call)."""
+    return search in ('look', 'check') and search_wardrobe != hide_prop and d < M['NERVE_HIDE_DIST']
+
+
+def run_hidden(frames, hide_prop='W1'):
+    """frames: list of (search, search_wardrobe, distance) per frame for one searcher 'S'."""
+    h = House()
+    for search, wardrobe, d in frames:
+        near = ('S',) if hidden_close(search, wardrobe, hide_prop, d) else ()
+        h.step(0.0, near=near)
+    return h
+
+
+def static_check():
+    """nerve_step's with (o_npc25) block may only assign nerve_step's own local variables."""
+    g = open(os.path.join(P, 'scripts/scr_score/scr_score.gml'), encoding='utf-8').read()
+    start = g.index('function nerve_step(')
+    end = g.index('\nfunction ', start + 10)
+    body = g[start:end]
+    body_nc = re.sub(r'//[^\n]*', '', body)
+    locals_ = set(re.findall(r'\bvar\s+(\w+)', body_nc))
+    blocks = []
+    for m in re.finditer(r'with\s*\(\s*o_npc25\s*\)\s*\{', body_nc):
+        depth, k = 1, m.end()
+        while depth and k < len(body_nc):
+            depth += {'{': 1, '}': -1}.get(body_nc[k], 0)
+            k += 1
+        blocks.append(body_nc[m.end():k - 1])
+    check(len(blocks) >= 1, 'nerve_step has a with (o_npc25) block to check')
+    bad = []
+    for b in blocks:
+        for m in re.finditer(r'([A-Za-z_][\w.\[\]@" ]*?)\s*(\+\+|--|[+\-*/]?=)(?!=)', b):
+            lhs, op = m.group(1).strip(), m.group(2)
+            start_ch = b[max(0, m.start(2) - 1)]
+            if op == '=' and start_ch in '!<>=':
+                continue
+            lhs = re.sub(r'^var\s+', '', lhs)
+            if lhs not in locals_:
+                bad.append(lhs + ' ' + op)
+        for word in ('variable_instance_set', 'self.', 'id.', 'other.'):
+            if word in b:
+                bad.append(word)
+    check(not bad, 'nerve_step writes nothing on o_npc25 (assignments inside with: locals only)'
+          + ('' if not bad else ': ' + ', '.join(bad)))
+    check(re.search(r'search_wardrobe\s*!=\s*_hide_prop', body_nc) is not None,
+          'nerve_step skips a searcher whose search_wardrobe is the burglar\'s wardrobe')
+    check(re.search(r'NERVE_SHAKE_LO\s*&&\s*!_hunted', body_nc) is not None,
+          'nerve_step holds the shake-off payout while a searcher hunts the burglar\'s wardrobe')
+
+
+def main():
+    print('macros: ' + ', '.join(f'{k} {v}' for k, v in M.items() if k.startswith('NERVE_'))
+          + f'; STEALTH_DRAIN {DRAIN}')
+    print('== shake-off (eye meter traces)')
+    cases = [
+        ('0 -> 0.75 -> 0.05', [0, 0.75, 0.05], None, 1),
+        ('0 -> 0.65 -> 0', [0, 0.65, 0], None, 0),
+        ('0.8 -> 0.5 -> 0.8 -> 0.05', [0.8, 0.5, 0.8, 0.05], None, 1),
+        ('0 -> 0.75 -> 0.05, alarm half way', [0, 0.75, 0.05], 0.5, 0),
+        ('0 -> 0.9 -> 0.05 -> 0.9 -> 0.05', [0, 0.9, 0.05, 0.9, 0.05], None, 2),
+        ('0 -> 0.7 -> 0.1 (exactly the limits)', [0, 0.7, 0.1], None, 1),
+        ('0 -> 0.75 -> 0.15 (never low enough)', [0, 0.75, 0.15], None, 0),
+    ]
+    for name, pts, alarm, want in cases:
+        h = run_meter(pts, alarm)
+        check(h.nerve == want, f'{name}: {h.nerve} close call(s), want {want}')
+    print('== shake-off while a searcher hunts your wardrobe')
+    h = run_hunted([0, 0.75, 0.05])
+    check(h.nerve == 0, f'0 -> 0.75 -> 0.05 while hunted the whole time: {h.nerve}, want 0')
+    check(h.armed, '... and the latch stays armed while hunted')
+    h = run_hunted([0, 0.75, 0.05], hunt_extra=60)
+    check(h.nerve == 1, f'the same, the hunt ends 60 frames after the drain: {h.nerve}, want 1')
+    print('== brushes')
+    fps = 60
+    h = run_brush([(10, 'A'), (10 + 80, 'A'), (10 + 200, 'A')])       # 3 passes inside 4 s
+    check(h.nerve == 1, f'the same person passing 3 times inside 4 s: {h.nerve}, want 1')
+    h = run_brush([(10, 'A'), (10 + M['NERVE_COOLDOWN'], 'A')])
+    check(h.nerve == 2, f'the same person again after exactly NERVE_COOLDOWN: {h.nerve}, want 2')
+    h = run_brush([(10 + 30 * k, 'P%d' % k) for k in range(6)])
+    check(h.nerve == M['NERVE_MAX'], f'6 different people: {h.nerve}, want the cap {M["NERVE_MAX"]}')
+    check(h.calls == 6, f'... but all 6 still give feedback: {h.calls}')
+    h = run_brush([(10, 'A'), (10, 'B')])
+    check(h.nerve == 2, f'two people in the same frame: {h.nerve}, want 2')
+    print('== hidden in a wardrobe (W1)')
+    look = [('look', 'noone', 40)] * 60 + [('check', 'noone', 40)] * 60
+    h = run_hidden(look)
+    check(h.nerve == 1, f'a searcher checking another spot 40 px away: {h.nerve}, want 1')
+    own = [('look', 'W1', 30)] * 60 + [('check', 'W1', 30)] * 60
+    h = run_hidden(own)
+    check(h.nerve == 0, f'a searcher who saw you climb into W1 (bust coming): {h.nerve}, want 0')
+    other = [('look', 'W2', 40)] * 60
+    h = run_hidden(other)
+    check(h.nerve == 1, f'a searcher opening another wardrobe W2 nearby: {h.nerve}, want 1')
+    far = [('look', 'noone', M['NERVE_HIDE_DIST'] + 4)] * 60
+    h = run_hidden(far)
+    check(h.nerve == 0, f'a searcher just outside NERVE_HIDE_DIST: {h.nerve}, want 0')
+    print(f'   pay: {M["NERVE_MAX"]} x ${M["NERVE_CASH"]} = ${M["NERVE_MAX"] * M["NERVE_CASH"]} at most per house; '
+          f'a person can brush again after {M["NERVE_COOLDOWN"] / fps:.1f} s')
+    print('== static check')
+    static_check()
+    print('OK' if not PROBLEMS else f'PROBLEMS: {len(PROBLEMS)}')
+    sys.exit(0 if not PROBLEMS else 1)
+
+
+if __name__ == '__main__':
+    main()

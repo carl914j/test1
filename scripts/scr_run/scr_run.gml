@@ -122,9 +122,10 @@ function run_end(_won) {
 
 /// A stop on the route map: where it is (GUI px), what it is, the room it leads to (houses),
 /// the stops you can go to next, whether you have been there, its twist ("" = none, see
-/// scr_map) and its column (0 = the hideout). The route is made by map_build (scr_map).
+/// scr_map), its column (0 = the hideout) and its Fence Order ("" = none; read it with
+/// map_order_of). The route is made by map_build (scr_map).
 function map_node(_x, _y, _kind, _room, _next) {
-    return { x: _x, y: _y, kind: _kind, room: _room, next: _next, done: false, modifier: "", col: 0 };
+    return { x: _x, y: _y, kind: _kind, room: _room, next: _next, done: false, modifier: "", col: 0, order: "" };
 }
 
 function map_can_go(_i) {
@@ -135,14 +136,15 @@ function map_can_go(_i) {
     return false;
 }
 
-/// Goes to stop _i: remembers the road for the footprints and the stop's twist for the house
-/// (house_mod_start in scr_map reads it when the house starts).
+/// Goes to stop _i: remembers the road for the footprints and the stop's twist and Fence Order
+/// for the house (house_mod_start and house_order_start in scr_map read them when it starts).
 function map_enter(_i) {
     array_push(global.run.trail, [global.run.node, _i]);
     global.run.node = _i;
     var _node = global.map[_i];
     _node.done = true;
     global.house_mod_next = _node.modifier;
+    global.house_order_next = map_order_of(_node);   // "" when the stop has no order
     switch (_node.kind) {
         case "house":
         case "boss":  room_goto(_node.room); break;

@@ -185,10 +185,14 @@ function audio_tension_allowed() {
 /// How tense it is right now, 0..1 (global.tension), smoothed so the music swells and settles
 /// slowly. It aims at the biggest of: the eye meter x 1.4, 0.55 while anyone searches, 0.35 while
 /// anyone's "?" is more than half full, 1 while the alarm rings. 0 outside a house.
+/// Right after a close call (nerve_close_call in scr_score) the aim dips by up to NERVE_RELIEF,
+/// fading over NERVE_RELIEF_TIME frames (global.nerve_relief counts them down).
 function audio_tension() {
     if (!variable_global_exists("tension")) global.tension = 0;
+    if (!variable_global_exists("nerve_relief")) global.nerve_relief = 0;
     if (!audio_tension_allowed()) {
         global.tension = 0;
+        global.nerve_relief = 0;
         return 0;
     }
     var _target = global.detect * 1.4;
@@ -200,7 +204,16 @@ function audio_tension() {
     }
     if (_searching) _target = max(_target, 0.55);
     if (_hearing) _target = max(_target, 0.35);
-    if (global.alarm) _target = 1;
+    if (global.alarm) {
+        _target = 1;
+        global.nerve_relief = 0;   // the alarm cancels a close call's breath out still in progress
+    }
+    // a close call: a short breath out (never during the alarm: nerve_step skips it, and the
+    // alarm line above cancels a dip that was still fading when the alarm started)
+    if (global.nerve_relief > 0) {
+        _target -= NERVE_RELIEF * (global.nerve_relief / NERVE_RELIEF_TIME);
+        global.nerve_relief -= 1;
+    }
     _target = clamp(_target, 0, 1);
     global.tension += (_target - global.tension) * TENSION_SMOOTH;
     return global.tension;
@@ -209,17 +222,43 @@ function audio_tension() {
 /// Run by audio_step: a heartbeat once the eye meter passes HEART_START, quicker and louder the
 /// fuller it gets (HEART_SLOW -> HEART_FAST frames between beats). global.heart_t counts down to
 /// the next beat; below the threshold it stays 0, so the first beat comes at once.
+/// After a close call, global.heart_skip (set to NERVE_RELIEF_TIME by nerve_close_call in
+/// scr_score) counts down to 0 and never lingers longer than that:
+///   - while the heart beats, its next beat is skipped once (the heart misses a beat);
+///   - while it does not beat (the eye meter is low, e.g. after a shake-off), one soft beat
+///     plays on the frame the close call lands, then silence: "ba-dum ... nothing".
 function audio_heartbeat() {
     if (!variable_global_exists("heart_t")) global.heart_t = 0;
-    if (!audio_tension_allowed() || global.detect <= HEART_START) {
+    if (!variable_global_exists("heart_skip")) global.heart_skip = 0;
+    if (is_bool(global.heart_skip)) {
+        // an old true / false flag: treat it like the countdown
+        if (global.heart_skip) global.heart_skip = NERVE_RELIEF_TIME; else global.heart_skip = 0;
+    }
+    if (!audio_tension_allowed()) {
         global.heart_t = 0;
+        global.heart_skip = 0;
+        return;
+    }
+    if (global.detect <= HEART_START) {
+        global.heart_t = 0;
+        // not beating: one soft beat on the frame the close call lands, then silence
+        if (global.heart_skip >= NERVE_RELIEF_TIME) {
+            sfx(snd_heartbeat, undefined, undefined, HEART_GAIN_MIN * 0.6);
+        }
+        global.heart_skip = max(0, global.heart_skip - 1);
         return;
     }
     var _k = clamp((global.detect - HEART_START) / 0.4, 0, 1);
     global.heart_t -= 1;
     if (global.heart_t <= 0) {
-        sfx(snd_heartbeat, undefined, undefined, lerp(HEART_GAIN_MIN, HEART_GAIN_MAX, _k));
+        if (global.heart_skip > 0) {
+            global.heart_skip = 0;   // this beat is missed; the next one comes on time
+        } else {
+            sfx(snd_heartbeat, undefined, undefined, lerp(HEART_GAIN_MIN, HEART_GAIN_MAX, _k));
+        }
         global.heart_t = round(lerp(HEART_SLOW, HEART_FAST, _k));
+    } else {
+        global.heart_skip = max(0, global.heart_skip - 1);
     }
 }
 
