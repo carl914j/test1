@@ -459,6 +459,15 @@ a room renderer and a path check (everything reachable, patrols clear of walls).
     the debrief and the shadow gem always use the same bands.
 22. **First Night tips (0.6) were never seen running**: check their timing, that they fade in and
     out, and that the panel fits the longest tip ("They heard something ...").
+23. **Built-in name clashes fixed by the runtime audit (0.8 QA)**: two names collided with
+    GameMaker built-in variables. The checker cannot see this, and it could have crashed the game
+    or silently broken it. (a) The route-map stop field `room` (the engine's current-room global)
+    is now `rm` (`map_node` in scr_run, all of scr_map). The map debug dump still writes the
+    JSON key `"room"` through `_row[$ "room"]`, so `tools/render_map.py` reads it unchanged.
+    (b) `global.alarm` (the built-in `alarm` array name) is now `global.alarm_on` everywhere,
+    including the two `variable_global_exists("alarm_on")` checks. On the first Run, check that
+    choosing a house on the map enters that house, and that tripping an alarm shows the alarm
+    HUD and plays the alarm music.
 
 ## 6. How the levels are built (and how to edit one)
 

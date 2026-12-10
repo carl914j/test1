@@ -204,7 +204,7 @@ function audio_tension() {
     }
     if (_searching) _target = max(_target, 0.55);
     if (_hearing) _target = max(_target, 0.35);
-    if (global.alarm) {
+    if (global.alarm_on) {
         _target = 1;
         global.nerve_relief = 0;   // the alarm cancels a close call's breath out still in progress
     }
@@ -265,7 +265,7 @@ function audio_heartbeat() {
 /// Run by o_game every Step: the night music (with its tension layer), the alarm siren and the
 /// heartbeat follow what is going on.
 function audio_step() {
-    var _alarm = variable_global_exists("alarm") && global.alarm && !global.busted && !global.escaped
+    var _alarm = variable_global_exists("alarm_on") && global.alarm_on && !global.busted && !global.escaped
         && !results_open() && style25_active();
     var _music = audio_music_volume();
     var _tension = audio_tension();

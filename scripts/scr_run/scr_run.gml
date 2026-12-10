@@ -243,7 +243,7 @@ function notoriety_effects_text(_n) {
 /// scr_map), its column (0 = the hideout) and its Fence Order ("" = none; read it with
 /// map_order_of). The route is made by map_build (scr_map).
 function map_node(_x, _y, _kind, _room, _next) {
-    return { x: _x, y: _y, kind: _kind, room: _room, next: _next, done: false, modifier: "", col: 0, order: "" };
+    return { x: _x, y: _y, kind: _kind, rm: _room, next: _next, done: false, modifier: "", col: 0, order: "" };
 }
 
 function map_can_go(_i) {
@@ -265,7 +265,7 @@ function map_enter(_i) {
     global.house_order_next = map_order_of(_node);   // "" when the stop has no order
     switch (_node.kind) {
         case "house":
-        case "boss":  room_goto(_node.room); break;
+        case "boss":  room_goto(_node.rm); break;
         case "shop":  room_goto(shop);     break;
         case "den":   room_goto(den);      break;
         case "event": room_goto(event);    break;

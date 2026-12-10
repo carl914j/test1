@@ -17,7 +17,7 @@
 ///     (sleepers sleep through it).
 ///
 /// Globals (reset per house by o_world25, and for a new run by game_reset):
-///   global.alarm       - true while the alarm is ringing
+///   global.alarm_on       - true while the alarm is ringing
 ///   global.alarm_timer - seconds left before the police arrive
 ///   global.run_alarm   - true if the alarm went off in this house (for the house's rating)
 ///
@@ -38,8 +38,8 @@
 /// Everyone in the house wakes up and turns towards the burglar, and the countdown starts.
 function security_alarm_start() {
     if (stealth_paused()) return;
-    if (global.alarm) return;
-    global.alarm = true;
+    if (global.alarm_on) return;
+    global.alarm_on = true;
     global.alarm_timer = security_alarm_time();
     global.run_alarm = true;   // this house had an alarm (phase D: the rating)
 
@@ -63,7 +63,7 @@ function security_alarm_start() {
 /// Run by o_stealth25 every End Step: counts the alarm down. At 0 the police arrive: BUSTED.
 /// While it rings, everyone keeps looking at the burglar (see security_alarm_keep_watching).
 function security_alarm_step() {
-    if (!global.alarm) return;
+    if (!global.alarm_on) return;
     security_alarm_keep_watching();
     global.alarm_timer -= 1 / game_get_speed(gamespeed_fps);
     if (global.alarm_timer <= 0) {
@@ -107,7 +107,7 @@ function security_alarm_keep_watching() {
 /// Run by o_stealth25 in Draw GUI, before the eye meter: a red flashing glow round the
 /// edges of the screen while the alarm rings.
 function security_draw_alarm_tint() {
-    if (!global.alarm) return;
+    if (!global.alarm_on) return;
     var _gw = display_get_gui_width();
     var _gh = display_get_gui_height();
     var _flash = 0.5 + 0.5 * sin(current_time / 120);   // about 1.3 flashes per second
@@ -118,7 +118,7 @@ function security_draw_alarm_tint() {
 /// Run by o_stealth25 in Draw GUI: "ALARM  9.4" in flashing red, centred at _cx, its panel
 /// starting at _y (HUD pixels). _a fades it in with the room.
 function security_draw_alarm_timer(_cx, _y, _a) {
-    if (!global.alarm) return;
+    if (!global.alarm_on) return;
     var _flash = 0.5 + 0.5 * sin(current_time / 120);
     var _secs = max(0, global.alarm_timer);
     var _text = "ALARM  " + string_format(_secs, 1, 1);   // one decimal: "ALARM  9.4"

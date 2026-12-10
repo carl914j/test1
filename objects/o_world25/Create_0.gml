@@ -37,7 +37,7 @@ juice_reset();   // no shake, hitstop or flash left over from the last house (sc
 global.run_kicks = 0;
 
 // The alarm (see scr_security): quiet when a house starts.
-global.alarm = false;        // true while it rings
+global.alarm_on = false;        // true while it rings
 global.alarm_timer = 0;      // seconds left before the police arrive
 global.run_alarm = false;    // did the alarm go off in this house? (for the house's rating)
 

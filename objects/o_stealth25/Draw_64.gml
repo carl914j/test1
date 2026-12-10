@@ -162,7 +162,7 @@ if (house_active()) {
     // The knock's cooldown pip under the panel (Q knocks, see player_knock_step): a 40 x 4 bar
     // that fills with gold over KNOCK_COOLDOWN after a knock, full and dim white when Q is ready.
     // Hidden during the alarm (no knocking then).
-    if (!global.alarm) {
+    if (!global.alarm_on) {
         var _knock_cd = 0;
         with (o_player) _knock_cd = knock_cd;
         var _px1 = _kx + 39;
@@ -180,7 +180,7 @@ draw_set_valign(fa_top);
 
 // --- "ALARM  9.4" under the meter while the alarm rings
 var _below = 96;   // where the next panel under the meter goes
-if (global.alarm) {
+if (global.alarm_on) {
     security_draw_alarm_timer(_cx, _below, _a);
     _below += 72;
 }

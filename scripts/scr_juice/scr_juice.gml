@@ -289,7 +289,7 @@ function npc_tell_glyph(_dir) {
 /// pulsing between about 0.25 and 0.45 alpha (times ghost_a). Ghosts closer than GHOST_SAME to
 /// one already listed are drawn once (the strongest). Only reads the people: it changes nothing.
 function npc_ghost_draw() {
-    if (global.alarm) return;
+    if (global.alarm_on) return;
     if (!variable_global_exists("s25_burglar") || global.s25_burglar == -1) return;   // made by style25_assets
     // Collect them, one per spot
     var _list = [];
@@ -324,7 +324,7 @@ function npc_ghost_draw() {
 /// a 5 x 5 art px yellow diamond on the spot (search_x, search_y) with a small "?" above it.
 /// Only reads the people: it changes nothing.
 function npc_noise_pin_draw() {
-    if (global.alarm) return;
+    if (global.alarm_on) return;
     var _e = S25;
     with (o_npc25) {
         if (search_kind == "noise" && (search == "turn" || search == "go" || search == "look")) {
@@ -346,7 +346,7 @@ function npc_noise_pin_draw() {
 /// frame (worked out from current_time, so it needs no variable). Fainter (INTENT_ALPHA_WALL)
 /// with a wall or shut door between the burglar and the searcher. Only reads: it changes nothing.
 function npc_intent_draw() {
-    if (global.alarm) return;
+    if (global.alarm_on) return;
     if (!instance_exists(o_player)) return;
     var _bx = 0;
     var _by = 0;

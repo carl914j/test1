@@ -21,7 +21,7 @@ function game_reset() {
         for (var _i = 0; _i < array_length(global.tips); _i++) global.tips[_i].t = 0;
     }
     global.detect = 0;         // the eye meter, 0..1: how close you are to being caught
-    global.alarm = false;      // true while the alarm rings (scr_security)
+    global.alarm_on = false;      // true while the alarm rings (scr_security)
     global.alarm_timer = 0;    // seconds left before the police arrive
     global.run_alarm = false;  // did the alarm go off in this house?
     global.house = undefined;    // the house being rated (scr_score)

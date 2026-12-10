@@ -973,7 +973,7 @@ function results_draw_nerve(_r, _x, _y, _count) {
 function nerve_step() {
     if (!house_active()) return;
     if (!variable_struct_exists(global.house, "nerve")) return;   // an old house struct
-    if (global.alarm) {
+    if (global.alarm_on) {
         global.house.nerve_armed = false;   // an alarm cancels a shake-off in progress
         if (variable_global_exists("nerve_relief")) global.nerve_relief = 0;   // and a tension dip
         return;

@@ -134,11 +134,14 @@ function map_debug_dump() {
         var _n = _nodes[_i];
         var _mods = map_mods_of(_n.modifier);
         var _mod_out = (array_length(_mods) == 0) ? "" : _mods;
-        array_push(_out, {
+        var _row = {
             x: _n.x, y: _n.y, kind: _n.kind, next: _n.next, done: _n.done, col: _n.col,
-            modifier: _mod_out, room: (_n.room == noone) ? "" : room_get_name(_n.room),
-            order: map_order_of(_n)
-        });
+            modifier: _mod_out, order: map_order_of(_n)
+        };
+        // The JSON key stays "room" for tools/render_map.py; set by name because `room` is a
+        // GameMaker built-in global and must not be used as a literal key or dot field.
+        _row[$ "room"] = (_n.rm == noone) ? "" : room_get_name(_n.rm);
+        array_push(_out, _row);
     }
     show_debug_message("MAP JSON: " + json_stringify({
         node: global.run.node, trail: global.run.trail, seed: global.run.map_seed, map: _out
@@ -275,7 +278,7 @@ function map_roll_kinds(_cols) {
     var _first = _cols[1];
     for (var _i = 0; _i < array_length(_first); _i++) {
         global.map[_first[_i]].kind = "house";
-        global.map[_first[_i]].room = _easy[_i];
+        global.map[_first[_i]].rm = _easy[_i];
     }
     for (var _c = 2; _c < array_length(_cols) - 1; _c++) {
         var _col = _cols[_c];
@@ -293,11 +296,11 @@ function map_roll_kinds(_cols) {
 /// townhouse, so the penthouse only comes from column 3 on.
 function map_roll_stop(_node) {
     var _r = random(1);
-    _node.room = noone;
+    _node.rm = noone;
     if (_r < 0.45) {
         _node.kind = "house";
-        _node.room = choose(h_townhouse, h_apartment);
-        if (map_gentle_run() && _node.col <= 2) _node.room = h_townhouse;
+        _node.rm = choose(h_townhouse, h_apartment);
+        if (map_gentle_run() && _node.col <= 2) _node.rm = h_townhouse;
     } else if (_r < 0.63) {
         _node.kind = "shop";
     } else if (_r < 0.85) {
@@ -319,7 +322,7 @@ function map_repeats_before(_i, _prev_col) {
 /// Two stops in a row that would feel the same: the same kind (and for houses the same house).
 function map_same_stop(_a, _b) {
     if (_a.kind != _b.kind) return false;
-    if (_a.kind == "house") return _a.room == _b.room;
+    if (_a.kind == "house") return _a.rm == _b.rm;
     return true;
 }
 
@@ -334,8 +337,8 @@ function map_kinds_ok() {
     var _count = map_count();
     for (var _i = 0; _i < _count; _i++) {
         var _node = global.map[_i];
-        if (_node.room == h_townhouse) _has_town = true;
-        if (_node.room == h_apartment) _has_flat = true;
+        if (_node.rm == h_townhouse) _has_town = true;
+        if (_node.rm == h_apartment) _has_flat = true;
         for (var _k = 0; _k < array_length(_node.next); _k++) {
             if (map_same_stop(_node, global.map[_node.next[_k]])) return false;
         }
@@ -383,18 +386,18 @@ function map_roll_mods() {
     for (var _i = 0; _i < map_count(); _i++) {
         var _node = global.map[_i];
         if (_node.kind == "boss") {
-            if (notoriety() >= 5 && _node.room == h_mansion) _node.modifier = ["trigger"];
+            if (notoriety() >= 5 && _node.rm == h_mansion) _node.modifier = ["trigger"];
             continue;
         }
-        if (_node.kind != "house" || !map_mod_room_ok(_node.room)) continue;
+        if (_node.kind != "house" || !map_mod_room_ok(_node.rm)) continue;
         var _no_bane = (_first_run && _node.col == 1) || (_gentle && _node.col <= 2);
         var _r = random(1);
         if (_node.col >= _double_col && _r < TWIST_DOUBLE_CHANCE && !_no_bane) {
-            _node.modifier = map_roll_double(_node.room);
+            _node.modifier = map_roll_double(_node.rm);
         } else if (_r < _chance) {
             var _bane = (random(1) < 0.5);
             if (_no_bane) _bane = false;
-            _node.modifier = [ map_roll_twist(_bane, _node.room, "") ];
+            _node.modifier = [ map_roll_twist(_bane, _node.rm, "") ];
         }
     }
 }
@@ -639,8 +642,8 @@ function map_node_name(_node) {
         case "den":   return "Dice Den";
         case "event": return "???";
     }
-    if (_node.room == tutorial) return "Tutorial";
-    return house_title(_node.room);
+    if (_node.rm == tutorial) return "Tutorial";
+    return house_title(_node.rm);
 }
 
 /// Are the twists of node _i shown (it has at least one)? Always for the stops you can go to and where you are;
@@ -931,8 +934,8 @@ function map_paint_lamps(_lamps) {
 /// "tower" (penthouse) or "easy" (cottage / tutorial).
 function map_icon_kind(_node) {
     if (_node.kind != "house") return _node.kind;
-    if (_node.room == h_townhouse) return "town";
-    if (_node.room == h_apartment) return "tower";
+    if (_node.rm == h_townhouse) return "town";
+    if (_node.rm == h_apartment) return "tower";
     return "easy";
 }
 
@@ -1143,7 +1146,7 @@ function map_draw_hover_icon(_i) {
     global.map_pen_flat = MAP_HOVER;
     var _offsets = [[-4, 0], [4, 0], [0, -4], [0, 4]];   // 1 art px each way (node x/y are GUI px)
     for (var _k = 0; _k < 4; _k++) {
-        var _moved = { x: _node.x + _offsets[_k][0], y: _node.y + _offsets[_k][1], kind: _node.kind, room: _node.room };
+        var _moved = { x: _node.x + _offsets[_k][0], y: _node.y + _offsets[_k][1], kind: _node.kind, rm: _node.rm };
         map_icon_draw(_moved, "go");
     }
     global.map_pen_flat = -1;
@@ -1224,7 +1227,7 @@ function map_draw_mod_panel(_i) {
     if (_i < 0 || _i >= map_count()) return;
     var _node = global.map[_i];
     // The Hair trigger's alarm as this stop will really give it (the Mansion keeps its floor)
-    var _alarm_s = notoriety_alarm_time(notoriety(), true, _node.room == h_mansion);
+    var _alarm_s = notoriety_alarm_time(notoriety(), true, _node.rm == h_mansion);
     var _mods = map_mod_shown(_i) ? map_mods_of(_node.modifier) : [];
     var _order = map_order_of(_node);
     if (array_length(_mods) == 0 && _order == "") return;
@@ -1232,7 +1235,7 @@ function map_draw_mod_panel(_i) {
     var _risky_text = "Risky: +" + string(round(TWIST_BANE_CASH * 100)) + "% cash, +" + string(TWIST_BANE_REP)
         + " REP at rank B or better";
     var _order_title = "ORDER: ";
-    var _order_text = _order + "  +" + money_string(map_order_bounty(_node.room, _order)) + " bounty, +"
+    var _order_text = _order + "  +" + money_string(map_order_bounty(_node.rm, _order)) + " bounty, +"
         + string(ORDER_REP) + " REP";
     // How wide: the longest line
     var _w = 0;
@@ -1376,7 +1379,7 @@ function map_roll_orders() {
         var _node = global.map[_i];
         _node.order = "";
         if (_node.kind != "house") continue;
-        var _items = map_order_items(_node.room);
+        var _items = map_order_items(_node.rm);
         if (array_length(_items) == 0) continue;
         if (random(1) >= ORDER_CHANCE) continue;
         var _total = 0;

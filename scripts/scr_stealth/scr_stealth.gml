@@ -770,7 +770,7 @@ function stealth_search_start(_x, _y, _kind = "noise") {
     alert_t = 0;
     // "Hmm?" - only when it is news (not when an ongoing walk is just redirected, and not
     // over and over while the alarm has everyone hunting).
-    if (_was != "turn" && _was != "go" && !global.alarm) {
+    if (_was != "turn" && _was != "go" && !global.alarm_on) {
         q_pop = 1;
         sfx(snd_hmm, box_cx(), box_cy());
         tip_try("search", "They heard something and will come and look. Move away, or throw a coin (C) to lead them off.");
@@ -1429,7 +1429,7 @@ function player_knock_wall() {
 function player_knock_step() {
     // knock_cd counts down at the top of o_player Step_0 (so it runs on while hidden or picking).
     knock_can = false;
-    if (room == hideout || !house_active() || global.alarm) {
+    if (room == hideout || !house_active() || global.alarm_on) {
         knock_reset();
         return;
     }
