@@ -484,17 +484,90 @@ function stealth_patrol_step() {
 /// Run by an o_npc25 in its Step event: the routine of someone who is not searching.
 /// Talkers chat and glance, patrols walk their route; while they stare at the burglar
 /// (alert_t, set while they see them) the routine waits. Sleepers: stealth_sleeper_step.
+/// Last of all, anyone awake checks for a lamp the burglar switched off (npc_notice_step).
 function stealth_npc_routine() {
-    if (kind == "sleeper") return;
-    if (alert_t > 0) {
-        alert_t -= 1;
-        walking = false;
-        view_target = point_direction(box_cx(), box_cy(), look_x, look_y);
-    } else if (kind == "patrol") {
-        stealth_patrol_step();
-    } else {
-        stealth_talker_step();
+    if (kind != "sleeper") {
+        if (alert_t > 0) {
+            alert_t -= 1;
+            walking = false;
+            view_target = point_direction(box_cx(), box_cy(), look_x, look_y);
+        } else if (kind == "patrol") {
+            stealth_patrol_step();
+        } else {
+            stealth_talker_step();
+        }
     }
+    npc_notice_step();
+}
+
+/// Run by an o_npc25 (end of stealth_npc_routine, so only while it is not searching): does it
+/// see a lamp the burglar switched off (lamp switches in scr_security)? A lamp counts once it
+/// has been off for LAMP_NOTICE_DELAY frames and nobody has noticed it yet; it must be within
+/// STEALTH_VIEW_RANGE, inside the cone and not behind a wall or furniture (lamp_line_blocked).
+/// The nearest such lamp is theirs (noticed = true, so nobody else takes it): they go and switch
+/// it back on (search_kind "lamp", see the "look" part of stealth_search_step).
+/// Not during the alarm, not with the power out, not with eyes shut, not while staring at the
+/// burglar or about to react to a sound.
+/// Uses: search, heard, alert_t, seeing, view_dir, search_lamp.
+function npc_notice_step() {
+    if (global.alarm_on) return;
+    if (!stealth_npc_eyes_open() || !stealth_npc_awake()) return;
+    if (search != "" || heard >= 1) return;
+    if (alert_t > 0 || seeing) return;
+    if (lamp_power_out()) return;   // the whole house is dark: one more dark lamp is no news
+    var _ex = box_cx();
+    var _ey = box_cy();
+    var _dir = view_dir;
+    var _half = stealth_npc_view_half();
+    var _best = noone;
+    var _best_dist = infinity;
+    with (o_light25) {
+        if (lamp_off && !noticed && dark_t > LAMP_NOTICE_DELAY) {
+            // The floor just in front of the lamp, never inside the wall it stands against.
+            var _lx = lamp_seen_x(id);
+            var _ly = lamp_seen_y(id);
+            var _dist = point_distance(_ex, _ey, _lx, _ly);
+            var _in_cone = abs(angle_difference(_dir, point_direction(_ex, _ey, _lx, _ly))) <= _half;
+            if (_dist <= STEALTH_VIEW_RANGE && _dist < _best_dist && _in_cone && !lamp_line_blocked(_ex, _ey, id)) {
+                _best = id;
+                _best_dist = _dist;
+            }
+        }
+    }
+    if (_best == noone) return;
+    _best.noticed = true;
+    stealth_search_start(lamp_seen_x(_best), lamp_seen_y(_best), "lamp");   // news: the "Hm?" and its sound
+    search_lamp = _best;
+}
+
+/// Run by an o_npc25 looking around after a "lamp" search (stealth_search_step, "look"):
+/// standing at the dark lamp (within LAMP_RELIGHT_REACH of the floor in front of it, and on the
+/// same side of every wall: lamp_seen_x / lamp_seen_y), it faces the lamp for
+/// LAMP_RELIGHT_WAIT frames, then switches it back on (lamp_relight in scr_security).
+/// Returns true while it is still waiting (the look-around has not started yet).
+/// A lamp it cannot reach, one the burglar already switched on, or the power going out: it
+/// just looks around (the lamp stays noticed, so it is free darkness until switched again).
+/// Uses: search_kind, search_lamp, relight_t, view_target.
+function npc_relight_step() {
+    if (search_kind != "lamp" || search_lamp == noone) return false;
+    var _lamp = search_lamp;
+    if (!instance_exists(_lamp) || !_lamp.lamp_off || lamp_power_out()) {
+        search_lamp = noone;
+        return false;
+    }
+    var _lx = lamp_seen_x(_lamp);
+    var _ly = lamp_seen_y(_lamp);
+    if (point_distance(box_cx(), box_cy(), _lx, _ly) > LAMP_RELIGHT_REACH
+        || stealth_wall_on_line(box_cx(), box_cy(), _lx, _ly)) {
+        search_lamp = noone;   // out of reach, or behind a wall: no relighting from another room
+        return false;
+    }
+    view_target = point_direction(box_cx(), box_cy(), _lx, _ly);
+    relight_t += 1;
+    if (relight_t < LAMP_RELIGHT_WAIT) return true;
+    lamp_relight(_lamp);
+    search_lamp = noone;
+    return false;
 }
 
 /// Run by an o_npc25 sleeper (End Step, once): the bed it lies on, or noone.
@@ -747,9 +820,16 @@ function stealth_npc_draw_marks() {
 /// A new search drops the first breadcrumb where they stand now; a redirected one keeps the
 /// old breadcrumbs, so the way back still leads all the way home.
 /// _kind: "noise" (they heard something: a yellow "?" pin marks the spot, npc_ghost_draw) or
-/// "sight" (they lost sight of the burglar: an orange ghost marks the spot). Drawing only.
+/// "sight" (they lost sight of the burglar: an orange ghost marks the spot), or "lamp" (they
+/// saw a dark lamp and go to switch it back on: npc_notice_step sets search_lamp after this).
+/// Any other kind drops a lamp errand (a noise redirects them): the lamp is free to be
+/// noticed again (lamp_errand_drop), so a coin cannot keep a reachable lamp dark for good.
 function stealth_search_start(_x, _y, _kind = "noise") {
     search_kind = _kind;
+    if (_kind != "lamp") {
+        lamp_errand_drop(search_lamp);
+        search_lamp = noone;
+    }
     var _fps = game_get_speed(gamespeed_fps);
     var _was = search;
     if (search == "") {
@@ -874,16 +954,23 @@ function stealth_search_crumb(_always) {
 function stealth_search_look(_arrived) {
     search = "look";
     search_t = 0;
+    relight_t = 0;
     walking = false;
-    if (!_arrived) search_wardrobe = noone;
+    if (!_arrived) {
+        search_wardrobe = noone;
+        search_lamp = noone;   // gave up on the way to a lamp: no relighting from afar
+    }
 }
 
 /// Run by an o_npc25: head back home along the breadcrumbs.
+/// A lamp errand still open here was given up (stuck, or too long on the way): the lamp
+/// stays noticed, so it is free darkness until the burglar switches it again.
 function stealth_search_back() {
     search = "back";
     search_t = 0;
     stuck_t = 0;
     search_wardrobe = noone;
+    search_lamp = noone;
 }
 
 /// Run by an o_npc25 back home: the search is over, the routine goes on.
@@ -895,6 +982,8 @@ function stealth_search_done() {
     stuck_t = 0;
     trail = [];
     search_ignore = [];
+    lamp_errand_drop(search_lamp);   // ended early with the errand still open: free it again
+    search_lamp = noone;
     alert_t = 0;
     if (kind != "patrol") {
         if (point_distance(box_cx(), box_cy(), home_x, home_y) < SEARCH_ARRIVE) {
@@ -958,8 +1047,10 @@ function stealth_search_step() {
             break;
 
         case "look":
-            // Left, right, left, right... around the way they came.
+            // At a dark lamp (a "lamp" search): first stand at it and switch it back on.
             walking = false;
+            if (npc_relight_step()) break;
+            // Left, right, left, right... around the way they came.
             search_t += 1;
             var _swap = max(1, round(SEARCH_LOOK_SWAP * _fps));
             var _side = ((search_t div _swap) mod 2 == 0) ? 1 : -1;

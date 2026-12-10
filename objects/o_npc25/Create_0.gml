@@ -94,7 +94,9 @@ home_x = box_cx();
 home_y = box_cy();
 q_pop = 0;               // 1 when a search starts, back to 0 quickly: the "?" bounces in
 alert_sfx_t = 0;         // frames until the "!" sting may play again (no sting spam at a cone's edge)
-search_kind = "";        // "noise" or "sight": why the search started (stealth_search_start; drawing only)
+search_kind = "";        // "noise", "sight" or "lamp": why the search started (stealth_search_start)
+search_lamp = noone;     // the dark o_light25 they are going to switch back on (npc_notice_step), or noone
+relight_t = 0;           // frames standing at that lamp so far (npc_relight_step, LAMP_RELIGHT_WAIT)
 
 // The last-known-position ghost (npc_ghost_draw in scr_juice, drawing only): an orange burglar
 // silhouette where they last saw the burglar, while they search there.

@@ -162,6 +162,9 @@ function player_can_reach(_px, _py, _cx, _cy, _target) {
 /// Doors and safes behind a wall (in another room) do not count.
 /// A fuse box (scr_security) hangs on a wall's face: it is only in reach from the floor in
 /// front of (below) that wall, and not once the power is cut.
+/// A switchable lamp (lamp switches in scr_security) is in reach like a safe (floor and table
+/// lamps) or like the fuse box (a wall sconce); not with the power out, not in the hideout, and
+/// not for LAMP_SWITCH_GAP frames after it was switched.
 function player_find_use() {
     var _px = box_cx();
     var _py = box_cy();
@@ -199,6 +202,37 @@ function player_find_use() {
             _found = id;
         }
     }
+    // Lamp switches (scr_security): lamp_reach_dist is infinity for anything that is not a
+    // switchable lamp, or that cannot be switched from here.
+    // o_player only looks for a wardrobe (player_find_hide) when use_target is noone, so a
+    // lamp must never shadow a nearer wardrobe: a lamp only counts when it is strictly closer
+    // than the nearest wardrobe the burglar could hide in (player_find_hide's rule, inlined
+    // here because player_find_hide fires a First Night tip).
+    if (room != hideout && !lamp_power_out()) {
+        var _hide_best = pickup_range;
+        with (o_prop25) {
+            if (look.hide && !no_hide) {
+                var _hx = clamp(_px, bbox_left, box_x2());
+                var _hy = box_y2();
+                var _hd = point_distance(_px, _py, _hx, _hy);
+                if (_py > _hy && _hd < _hide_best && player_can_reach(_px, _py, _hx, _hy, noone)) _hide_best = _hd;
+            }
+        }
+        with (o_prop25) {
+            var _dist = lamp_reach_dist(_px, _py);
+            if (_dist < _best && _dist < _hide_best) {
+                _best = _dist;
+                _found = id;
+            }
+        }
+        with (o_decor25) {
+            var _dist = lamp_reach_dist(_px, _py);
+            if (_dist < _best && _dist < _hide_best) {
+                _best = _dist;
+                _found = id;
+            }
+        }
+    }
     // The hideout (scr_hideout): the planning board hangs on a wall like the fuse box,
     // the stash stands on the floor like a safe.
     with (o_board25) {
@@ -226,10 +260,15 @@ function player_find_use() {
 /// Run by o_player (2.5D rooms) when no loot is in reach: E opens a door or starts picking
 /// a lock, F kicks a locked door in, holding E at a fuse box cuts the power, holding E at a
 /// safe with no lockpicks left cracks it by ear, E at the hideout's planning board opens the
-/// planning panel.
+/// planning panel, E at a lamp switches it off or on (lamp_toggle in scr_security).
 /// Uses use_target (from player_find_use).
 function player_use_step() {
     if (use_target == noone) return;
+    // A lamp (the only o_prop25 / o_decor25 player_find_use returns): E switches it.
+    if (use_target.object_index == o_prop25 || use_target.object_index == o_decor25) {
+        if (e_pressed) lamp_toggle(use_target);
+        return;
+    }
     // The hideout (scr_hideout): E at the planning board opens the planning panel.
     // The stash has nothing to press: its prompt only shows the numbers.
     if (use_target.object_index == o_board25) {
@@ -295,7 +334,8 @@ function picks_string() {
 
 /// Run by o_player in Draw End (2.5D rooms): the prompt over the door or safe in reach,
 /// e.g. "E Open", "E Pick lock (3 picks)  F Kick", "No lockpicks - F Kick" or, at a safe with
-/// no picks left, "E Hold: crack by ear (12 s)" with its progress bar.
+/// no picks left, "E Hold: crack by ear (12 s)" with its progress bar, or at a lamp
+/// "E Lamp off" / "E Lamp on".
 function player_draw_use_prompt() {
     if (!instance_exists(use_target) || instance_exists(o_lockpick)) return;
     if (global.busted || global.escaped) return;   // the run is over
@@ -310,6 +350,11 @@ function player_draw_use_prompt() {
     }
     if (use_target.object_index == o_stash25) {
         stash_draw_prompt(use_target);
+        return;
+    }
+    // A lamp: "E Lamp off" / "E Lamp on" (scr_security)
+    if (use_target.object_index == o_prop25 || use_target.object_index == o_decor25) {
+        lamp_draw_prompt(use_target);
         return;
     }
     if (!lock_is_shut(use_target)) return;

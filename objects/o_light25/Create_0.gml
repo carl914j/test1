@@ -12,3 +12,12 @@ col = style25_light_colour(colour);
 power_now = intensity;
 flicker_t = random(1000);
 if (!variable_instance_exists(id, "bulb_y")) bulb_y = y;
+
+// Lamp switches (see "lamp switches" in scr_security). Only lamps that lamp_switchable allows
+// are ever switched; for every other light these stay as they are.
+lamp_off = false;       // true while the burglar (E) has switched this lamp off
+dark_t = 0;             // frames since it was switched off
+noticed = false;        // true once someone saw it dark and set off to switch it back on
+switch_t = 0;           // frames until it can be switched again (stops toggle spam)
+lamp_full = intensity;  // the intensity it is switched back on to
+lamp_prop = noone;      // the lamp (o_prop25 / o_decor25) it belongs to, set when it is switched off

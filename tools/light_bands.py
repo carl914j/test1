@@ -1,6 +1,6 @@
 """How much of a 2.5D room's floor is in each light band of the shadow gem (HUD, o_stealth25).
 
-    python3 tools/light_bands.py [<room> ...] [--png out.png] [--project P]
+    python3 tools/light_bands.py [<room> ...] [--png out.png] [--project P] [--lamps-off]
 
 With no room, all the houses are measured: test25 h_cottage h_townhouse h_apartment h_mansion.
 
@@ -21,6 +21,10 @@ What it does (all numbers follow the GML code):
 Prints the share of floor in each band and the median light; a WARNING (not a failure) when
 DARK + DIM is less than 25 % of a room's floor. --png writes a band overlay of the (last) room:
 floor points tinted blue (DARK), mauve (DIM), gold (LIT) and orange (BRIGHT), blockers grey.
+--lamps-off (0.9, lamp switches in scr_security): also measures every room with all its
+switchable lamps switched off (intensity 0): floor lamps, table lamps and wall sconces whose
+light is electric (colour not "fire") and does not flicker - the same rule as lamp_switchable.
+Prints a second 'lamps off' table and the LIT + BRIGHT share before and after per room.
 Needs numpy (and pillow for --png).
 """
 import sys, os, re, math
@@ -34,6 +38,7 @@ COLS = {'warm': (255, 176, 96), 'fire': (255, 150, 64), 'cool': (120, 150, 230),
         'tv': (110, 150, 255), 'white': (255, 236, 200)}   # style25_light_colour
 TINTS = [(70, 110, 230), (150, 100, 160), (255, 214, 74), (255, 146, 44)]
 STEP = 8
+LAMP_KINDS = ('floor_lamp', 'table_lamp', 'wall_sconce')   # lamp_switchable (scr_security)
 
 
 def falloff(t):
@@ -59,6 +64,7 @@ def load_lights(P):
         size[m.group(1)] = (int(m.group(5)), int(m.group(6)))
     for m in re.finditer(r'_cat\.(\w+)\.light\s*=\s*\[(-?\d+),\s*(\d+),\s*(\d+),\s*"(\w+)",\s*(\w+)\]', g):
         lights[m.group(1)] = (int(m.group(2)), int(m.group(3)), int(m.group(4)), m.group(5))
+        FLICKER[m.group(1)] = m.group(6) == 'true'
     for m in re.finditer(r'_cat\.(\w+)\.hang\s*=\s*(\d+)', g):
         hang[m.group(1)] = int(m.group(2))
     for m in re.finditer(r'_cat\.(\w+)\.light_k\s*=\s*([\d.]+)', g):
@@ -66,8 +72,24 @@ def load_lights(P):
     return lights, hang, light_k, size
 
 
-def room_lights(R, P):
-    """Every light of the room as (x, y, reach in room px, strength)."""
+FLICKER = {}   # kind -> flickers (filled by load_lights)
+
+
+def lamp_switchable(key, cat_l):
+    """lamp_switchable (scr_security): a floor lamp, table lamp or wall sconce whose light runs
+    on the mains (style25_prop_create: colour != "fire") and does not flicker."""
+    return key in LAMP_KINDS and key in cat_l and cat_l[key][3] != 'fire' and not FLICKER.get(key, False)
+
+
+def room_lamps(R, P):
+    """Every switchable lamp as (kind, pool x, pool y, reach, strength, prop rect, object)."""
+    return [l for l in room_lights(R, P, with_info=True) if l[0] is not None]
+
+
+def room_lights(R, P, lamps_off=False, with_info=False):
+    """Every light of the room as (x, y, reach in room px, strength). lamps_off: switchable lamps
+    count as intensity 0 (left out). with_info: (switchable kind or None, x, y, reach, strength,
+    placed rect, object name) instead."""
     cat_l, cat_hang, cat_k, cat_size = load_lights(P)
     out = []
     for obj in ('o_prop25', 'o_decor25'):
@@ -88,16 +110,28 @@ def room_lights(R, P):
             if cat_hang.get(key, 0) > 0:
                 pool = ay + 6 * S25
             c = COLS.get(col, COLS['warm'])
-            out.append((lx, pool, rad * S25, cat_k.get(key, 1.0) * sum(c) / 765))
+            switch = lamp_switchable(key, cat_l)
+            if lamps_off and switch:
+                continue
+            if with_info:
+                out.append((key if switch else None, lx, pool, rad * S25, cat_k.get(key, 1.0) * sum(c) / 765,
+                            (x1, y1, x2, y2), obj))
+            else:
+                out.append((lx, pool, rad * S25, cat_k.get(key, 1.0) * sum(c) / 765))
     for i, pr in R.of('o_light25'):
         c = COLS.get(pr.get('colour', 'warm').lower(), COLS['warm'])
-        out.append((i['x'], i['y'], float(pr.get('radius', 80)) * S25,
-                    float(pr.get('intensity', 1)) * sum(c) / 765))
+        if with_info:
+            out.append((None, i['x'], i['y'], float(pr.get('radius', 80)) * S25,
+                        float(pr.get('intensity', 1)) * sum(c) / 765, None, 'o_light25'))
+        else:
+            out.append((i['x'], i['y'], float(pr.get('radius', 80)) * S25,
+                        float(pr.get('intensity', 1)) * sum(c) / 765))
     return out
 
 
-def light_map(R, P, xs, ys):
-    """style25_light_at for every point (xs, ys arrays). Returns (light, night?)."""
+def light_map(R, P, xs, ys, lamps_off=False, skip=None):
+    """style25_light_at for every point (xs, ys arrays). Returns (light, night?).
+    lamps_off: every switchable lamp off. skip: (x, y) of one lamp pool to leave out."""
     world = R.of('o_world25')
     night = True
     dark = 0.75
@@ -116,7 +150,9 @@ def light_map(R, P, xs, ys):
         x1, y1, x2, y2 = rect(i)
         indoor |= (xs >= x1) & (xs < x2) & (ys >= y1) & (ys < y2)
     light = np.where(indoor, 0.283, 0.177) * k
-    for lx, ly, reach, strength in room_lights(R, P):
+    for lx, ly, reach, strength in room_lights(R, P, lamps_off):
+        if skip is not None and (lx, ly) == skip:
+            continue
         d = np.hypot(xs - lx, ys - ly)
         light += np.where(d < reach, falloff(d / reach) * strength, 0)
     for i, pr in R.of('o_wall25'):
@@ -193,13 +229,15 @@ def band_of(light):
     return band
 
 
-def measure(P, name, png=None):
+def measure(P, name, png=None, lamps_off=False):
+    """Prints the band shares of one room. Returns (shares, shares with the lamps off or None,
+    number of switchable lamps)."""
     R = RoomData(P, name)
     xs, ys, block = walkable(R)
     if len(xs) == 0:
         print(f'{name:12s} no walkable floor found (no o_player?)')
-        return
-    light, night = light_map(R, P, xs, ys)
+        return None
+    light, night = light_map(R, P, xs, ys, lamps_off)
     band = band_of(light)
     shares = [float((band == b).mean()) * 100 for b in range(4)]
     line = '  '.join(f'{BANDS[b][1]:6s} {shares[b]:5.1f}%' for b in range(4))
@@ -207,6 +245,7 @@ def measure(P, name, png=None):
           f'  max {float(light.max()):.3f}' + ('' if night else '  (daylight)'))
     if shares[0] + shares[1] < 25:
         print(f'  WARNING: {name}: only {shares[0] + shares[1]:.1f}% of the floor is DARK or DIM')
+    result = (shares, len(room_lamps(R, P)))
     if png:
         from PIL import Image
         W, H = int(R.W), int(R.H)
@@ -218,6 +257,7 @@ def measure(P, name, png=None):
             img[max(0, y0):y0 + STEP, max(0, x0):x0 + STEP] = TINTS[b]
         Image.fromarray(img).save(png)
         print(f'  saved {png}')
+    return result
 
 
 def main():
@@ -232,11 +272,32 @@ def main():
         k = args.index('--project')
         P = args[k + 1]
         del args[k:k + 2]
+    lamps_off = False
+    if '--lamps-off' in args:
+        lamps_off = True
+        args.remove('--lamps-off')
     rooms = args or ROOMS
     print('share of the walkable floor (8 px grid) in each light band '
           '(DARK <0.22, DIM <0.35, LIT <0.55, BRIGHT)')
+    before = {}
     for k, name in enumerate(rooms):
-        measure(P, name, png if k == len(rooms) - 1 else None)
+        before[name] = measure(P, name, png if k == len(rooms) - 1 and not lamps_off else None)
+    if not lamps_off:
+        return
+    print()
+    print('lamps off: every switchable lamp (floor lamp, table lamp, wall sconce on the mains) at intensity 0')
+    after = {}
+    for k, name in enumerate(rooms):
+        after[name] = measure(P, name, png if k == len(rooms) - 1 else None, lamps_off=True)
+    print()
+    print(f'{"room":12s} {"lamps":>5s}  {"LIT+BRIGHT before":>17s}  {"after":>6s}  {"drop":>6s}')
+    for name in rooms:
+        if before[name] is None or after[name] is None:
+            continue
+        (b, n), (a, _) = before[name], after[name]
+        lb, la = b[2] + b[3], a[2] + a[3]
+        drop = (lb - la) / lb * 100 if lb > 0 else 0.0
+        print(f'{name:12s} {n:5d}  {lb:16.1f}%  {la:5.1f}%  {drop:5.1f}%')
 
 
 if __name__ == '__main__':

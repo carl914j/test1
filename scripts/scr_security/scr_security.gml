@@ -1,4 +1,4 @@
-/// scr_security - security cameras, laser beams, the alarm and the fuse box (2.5D rooms only).
+/// scr_security - security cameras, laser beams, the alarm, the fuse box and lamp switches (2.5D rooms only).
 ///
 /// How it plays:
 ///   - A camera (o_camera25) hangs on a wall and sweeps back and forth between two angles at a
@@ -15,6 +15,8 @@
 ///     to cut the power: every camera and laser in the house switches off for good, and every
 ///     lamp goes out (the house gets darker). People who are awake nearby hear the click
 ///     (sleepers sleep through it).
+///   - Lamp switches (0.9): E next to an electric lamp switches it off (or on). Someone awake
+///     who sees the dark lamp comes over and switches it back on (see "lamp switches" below).
 ///
 /// Globals (reset per house by o_world25, and for a new run by game_reset):
 ///   global.alarm_on       - true while the alarm is ringing
@@ -623,4 +625,207 @@ function fusebox_draw_prompt(_box) {
 /// Used by security_alarm_start and the BUSTED debrief.
 function security_alarm_time() {
     return notoriety_alarm_time(notoriety(), house_mod_is("trigger"), room == h_mansion);
+}
+
+
+// ============================================================== lamp switches
+//
+// How it plays (0.9 "Lights Out"):
+//   - E next to a switchable electric lamp (a floor lamp, a table lamp or a wall sconce) turns
+//     it off: its pool of light goes dark at once. A soft click is heard by awake people close
+//     by (LAMP_CLICK_RADIUS); sleepers never hear it. E again turns it back on.
+//   - An awake person who sees a dark lamp (LAMP_NOTICE_DELAY frames after it went off) comes
+//     over, stands at it for LAMP_RELIGHT_WAIT frames, switches it back on and looks around in
+//     the now bright pool (npc_notice_step and the "look" part of stealth_search_step,
+//     scr_stealth). A predictable lure that also changes the light.
+//   - A lamp nobody can reach stays dark ("free darkness") until the burglar switches it again.
+//     A person who is called away from the errand (a noise, the burglar, the alarm) frees the
+//     lamp again: it waits a fresh LAMP_NOTICE_DELAY and can be noticed anew (lamp_errand_drop).
+//   - People look at, walk to and relight a lamp from the floor just in front of it
+//     (lamp_seen_x / lamp_seen_y), never through a wall: a pool that lies inside a wall's foot
+//     does not let the next room see it.
+//   - With the power out (the fuse box is cut, or the "Power cut" twist) there is nothing to
+//     switch: no prompt is shown and nobody relights anything.
+// The state lives on the lamp's o_light25 (declared in its Create event): lamp_off, dark_t,
+// noticed, switch_t, lamp_full, lamp_prop.
+
+#macro LAMP_CLICK_RADIUS  50    // how far the click of a lamp switch is heard (room pixels, awake people only)
+#macro LAMP_CLICK_LOUD    0.25  // how much the click fills a listener's "?" (1 = full)
+#macro LAMP_NOTICE_DELAY  45    // frames a lamp must be off before someone who sees it notices
+#macro LAMP_SWITCH_GAP    30    // frames after a switch before the same lamp can be switched again
+#macro LAMP_RELIGHT_REACH 64    // room pixels from the pool's middle: close enough to switch it back on
+#macro LAMP_RELIGHT_WAIT  60    // frames standing at the lamp before it comes back on
+
+/// Can the burglar switch this o_prop25 / o_decor25 off and on? Only electric lamps: a floor
+/// lamp, a table lamp or a wall sconce whose light (my_light) runs on the mains and does not
+/// flicker. Street lamps, Christmas trees, the TV, fires and candles never are.
+function lamp_switchable(_prop) {
+    if (!instance_exists(_prop)) return false;
+    if (_prop.object_index != o_prop25 && _prop.object_index != o_decor25) return false;
+    var _light = _prop.my_light;
+    if (_light == noone || !instance_exists(_light)) return false;
+    if (!_light.mains || _light.flicker) return false;
+    var _key = string_replace_all(string_lower(string_trim(_prop.kind)), " ", "_");   // like style25_look
+    return (_key == "floor_lamp" || _key == "table_lamp" || _key == "wall_sconce");
+}
+
+/// Is the power out in this house (any fuse box cut, by the burglar or by the "Power cut"
+/// twist)? Then no lamp can be switched and nobody relights one.
+function lamp_power_out() {
+    var _out = false;
+    with (o_fusebox25) {
+        if (cut) _out = true;
+    }
+    return _out;
+}
+
+/// Run by an o_prop25 / o_decor25 (from player_find_use): how far the burglar at (_px, _py) is
+/// from this lamp's switch, or infinity when it cannot be switched from there.
+/// Floor and table lamps are reached like a safe (the nearest point of the foot box); a wall
+/// sconce like the fuse box (only from the floor in front of / below the wall it hangs on).
+function lamp_reach_dist(_px, _py) {
+    if (!lamp_switchable(id)) return infinity;
+    if (my_light.switch_t > 0) return infinity;   // just switched: no toggle spam
+    var _cx = clamp(_px, bbox_left, box_x2());
+    var _cy = clamp(_py, bbox_top, box_y2());
+    if (look.hang > 0) {
+        _cy = box_y2();   // the front edge of the wall's foot
+        if (_py <= _cy) return infinity;
+    }
+    if (!player_can_reach(_px, _py, _cx, _cy, noone)) return infinity;
+    return point_distance(_px, _py, _cx, _cy);
+}
+
+/// Run by o_player (player_use_step) when E is pressed at the lamp _prop: off if it is lit,
+/// on again if it is off. Lights that are not switchable (mains == false, flickering ...) are
+/// never touched: lamp_switchable is checked first.
+function lamp_toggle(_prop) {
+    if (!lamp_switchable(_prop) || lamp_power_out()) return;
+    var _light = _prop.my_light;
+    if (_light.switch_t > 0) return;
+    if (_light.lamp_off) {
+        lamp_switch_on(_light, LAMP_SWITCH_GAP);
+        return;
+    }
+    with (_light) {
+        lamp_prop = _prop;   // the lamp it belongs to (lamp_seen_y)
+        intensity = 0;
+        power_now = 0;     // o_light25 Step only rewrites power_now for flickering lights
+        lamp_off = true;
+        dark_t = 0;
+        noticed = false;
+        switch_t = LAMP_SWITCH_GAP;
+        sfx(snd_pin_click, x, y, 0.6, 0.7);   // the click
+        stealth_noise(x, y, LAMP_CLICK_RADIUS, LAMP_CLICK_LOUD, false, noone, true);   // awake people only
+    }
+    tip_try("lamp", "Lamps can be switched off (E). Someone who sees it will come and switch it back on.");   // First Night (scr_game)
+}
+
+/// Switches the o_light25 _light back on to its full intensity (lamp_full), with a click a bit
+/// higher than the "off" one. _gap: frames before it can be switched again. Silent for people.
+function lamp_switch_on(_light, _gap) {
+    with (_light) {
+        intensity = lamp_full;
+        power_now = intensity;
+        lamp_off = false;
+        noticed = false;
+        switch_t = _gap;
+        sfx(snd_pin_click, x, y, 0.6, 0.8);
+    }
+}
+
+/// Run by an o_npc25 standing at a dark lamp (stealth_search_step, "look"): it switches the
+/// o_light25 _light back on. switch_t is LAMP_SWITCH_GAP * 3, so the burglar cannot kill it
+/// again on the same frame.
+function lamp_relight(_light) {
+    if (!instance_exists(_light) || !_light.lamp_off || lamp_power_out()) return;
+    lamp_switch_on(_light, LAMP_SWITCH_GAP * 3);
+}
+
+/// Run by o_light25 in its Step event: counts dark_t up while the lamp is off, and the
+/// switch gap (switch_t) down.
+function lamp_step() {
+    if (lamp_off) dark_t += 1;
+    switch_t = max(0, switch_t - 1);
+}
+
+/// Where people look at and walk to for the o_light25 _light (x): the middle of its pool.
+function lamp_seen_x(_light) {
+    return _light.x;
+}
+
+/// Where people look at and walk to for the o_light25 _light (y): its pool, but never above
+/// the front edge of its lamp's foot box (lamp_prop) or of the furniture it stands on, and
+/// pushed down past the foot of any wall or furniture it still lies in: the
+/// floor just in front of the lamp. A lamp's pool can lie inside the foot of the wall it stands
+/// against; this point never does, so the room on the other side of that wall cannot see or
+/// relight it. A wall sconce's pool already lies on the floor in front of its wall (like its
+/// reach rule, lamp_reach_dist).
+function lamp_seen_y(_light) {
+    var _x = _light.x;
+    var _y = _light.y;
+    var _prop = _light.lamp_prop;
+    if (_prop != noone && instance_exists(_prop)) {
+        var _foot = _y;
+        with (_prop) _foot = box_y2();
+        _y = max(_y, _foot + 1);
+        // A table lamp stands on furniture (a nightstand): the o_prop25 whose art holds the
+        // lamp's foot. The floor in front of that furniture, not behind it.
+        with (o_prop25) {
+            if (id != _prop && point_in_rectangle(_x, _foot, art_x1, art_y1, art_x2, art_y2)) {
+                _y = max(_y, box_y2() + 1);
+            }
+        }
+    }
+    // Out of the wall's foot or furniture it still lies in (a few at most).
+    repeat (4) {
+        var _w = collision_point(_x, _y, o_wall, false, true);
+        if (_w == noone) break;
+        with (_w) _y = box_y2() + 1;
+    }
+    return _y;
+}
+
+/// Run by an o_npc25 whose lamp errand ends before the lamp is back on (a noise or the burglar
+/// sent them elsewhere, the search ended early): nobody is coming for the o_light25 _light any
+/// more, so it can be noticed again after a fresh LAMP_NOTICE_DELAY. Not for a lamp they gave
+/// up on (stuck, too far, behind a wall): those clear search_lamp first and stay free darkness.
+function lamp_errand_drop(_light) {
+    if (_light == noone || !instance_exists(_light)) return;
+    if (!_light.lamp_off) return;
+    _light.noticed = false;
+    _light.dark_t = 0;
+}
+
+/// Is the line from (_x1, _y1) to the o_light25 _light (the floor in front of it: lamp_seen_x /
+/// lamp_seen_y) blocked by a wall, a shut door or furniture (o_wall and its children)? Like
+/// stealth_line_blocked, but the lamp's own furniture and furniture the point lies on (the table
+/// under a table lamp) do not count, nor anything the first point stands in. A wall (o_wall25)
+/// or a shut door at the lamp's end always counts: nobody sees a lamp through a wall.
+function lamp_line_blocked(_x1, _y1, _light) {
+    static _list = ds_list_create();
+    ds_list_clear(_list);
+    var _x2 = lamp_seen_x(_light);
+    var _y2 = lamp_seen_y(_light);
+    var _n = collision_line_list(_x1, _y1, _x2, _y2, o_wall, false, true, _list, false);
+    for (var _i = 0; _i < _n; _i++) {
+        var _w = _list[| _i];
+        var _skip = false;
+        var _is_wall = (_w.object_index == o_wall25 || _w.object_index == o_door25);
+        if (_x1 >= _w.bbox_left && _x1 <= _w.bbox_right && _y1 >= _w.bbox_top && _y1 <= _w.bbox_bottom) _skip = true;
+        if (!_is_wall && _x2 >= _w.bbox_left && _x2 <= _w.bbox_right && _y2 >= _w.bbox_top && _y2 <= _w.bbox_bottom) _skip = true;
+        if (_w == _light.lamp_prop) _skip = true;
+        if (_w.object_index == o_prop25 && _w.my_light == _light) _skip = true;
+        if (!_skip) return true;
+    }
+    return false;
+}
+
+/// Run by o_player (player_draw_use_prompt) while a lamp is in reach: "E Lamp off" over a lit
+/// lamp, "E Lamp on" over one that is off.
+function lamp_draw_prompt(_prop) {
+    var _mid_x = (_prop.art_x1 + _prop.art_x2) / 2;
+    var _mid_y = _prop.art_y1 - 16;
+    var _text = _prop.my_light.lamp_off ? "Lamp on" : "Lamp off";
+    prompt_draw(_mid_x, _mid_y, ["E"], [_text], [c_white]);
 }

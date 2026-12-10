@@ -1186,3 +1186,134 @@ N0. Then:
   `map_mod_text` calls (fixed in QA 4).
 
 Have fun, and good luck staying unseen!
+
+
+## 16. Lights Out: lamp switches (0.9)
+
+Light is now something the burglar changes. Killing a lamp gives a dark lane AND sends a
+predictable visitor into that light about 1.5 s later (0.75 s before anyone notices, then the walk).
+All the code is in the "lamp switches" section of `scr_security`, plus `npc_notice_step` /
+`npc_relight_step` in `scr_stealth`.
+
+**The verb.** Stand next to a switchable lamp and the prompt reads **E Lamp off** (or **E Lamp on**
+when it is off). Switchable = an `o_prop25` / `o_decor25` floor lamp, table lamp or wall sconce
+whose light runs on the mains and does not flicker (`lamp_switchable`). Street lamps, the
+Christmas tree, the TV, fires and candles never are. Floor and table lamps are reached like a safe
+(the nearest point of their foot box, 52 px); a wall sconce like the fuse box (only from the floor
+in front of / below its wall). Off: the pool goes dark at once (intensity and `power_now` 0, so the
+light map, the bulb halo and the glowing shade all go out), a soft low click plays (`snd_pin_click`
+at pitch 0.7) and a small sound ring shows its reach. On: back to full, a slightly higher click
+(pitch 0.8), no noise. A wardrobe you could hide in wins over a lamp unless the lamp is strictly
+closer, so a lamp never takes "E Hide" away. A lamp cannot be switched again for `LAMP_SWITCH_GAP` frames (no strobe
+spam). The first time, a First Night tip explains the lure.
+
+**The click.** `LAMP_CLICK_RADIUS` 50 px, `LAMP_CLICK_LOUD` 0.25: someone awake standing right
+next to the lamp gets a quarter "?", nobody further away hears anything, sleepers never do (it is an
+awake-only noise and never wakes anyone).
+
+**Who notices, and when.** Anyone awake with open eyes who is not searching, not staring at the
+burglar and not about to react to a full "?" (`npc_notice_step`, run at the end of
+`stealth_npc_routine`). The lamp must have been off for more than `LAMP_NOTICE_DELAY` (45 frames,
+0.75 s), be within `STEALTH_VIEW_RANGE` (300 px), inside their cone (35 deg each side) and not
+behind a wall, shut door or furniture (`lamp_line_blocked`). All of this is measured to the lamp's
+**floor point** (`lamp_seen_x` / `lamp_seen_y`): the pool, but never above the front edge of the
+lamp's foot or of the nightstand / table it stands on, and pushed out of any wall foot or furniture
+it still lies in. Many table lamps stand against a wall and their pool lies inside (or even north
+of) that wall's foot; the floor point is in the lamp's own room, so the room on the other side of
+the wall never sees it. Walls are never skipped by the sight line (only the lamp's own furniture
+and what the eye stands in). The nearest such lamp is theirs: "Hm?", a "lamp" search to that
+floor point. Only one person takes a lamp (`noticed`). Sleepers lying down never notice; a
+sleeper who got up can, while their eyes are open. During the alarm nobody notices (everyone is
+hunting you); a lamp switched off during the alarm is simply noticed later.
+
+**The relight.** At the lamp (within `LAMP_RELIGHT_REACH` 64 px of its floor point, with no wall
+or shut door on the line between: nobody relights through a wall) they stand facing
+the lamp for `LAMP_RELIGHT_WAIT` (60 frames, 1 s), switch it on, then do the normal 3 s look-around
+in the bright pool and walk home. After a relight the lamp is locked for 3 x `LAMP_SWITCH_GAP`
+(1.5 s) so you cannot kill it again on the same frame. If they see you on the way, the usual
+staring / "sight" search wins and the lamp errand is dropped. A noise (coin, knock) redirects them
+and drops the errand too. A dropped errand frees the lamp (`lamp_errand_drop`: `noticed` false,
+`dark_t` 0), so after a fresh 0.75 s someone who sees it comes for it again: a coin cannot keep a
+reachable lamp dark for good. The same happens if a search ends early with the errand still open.
+
+**Free darkness.** If they cannot get there (a locked door, a wall: they give up on the way, get
+stuck, take too long, or stop too far away / behind a wall) or you switched the lamp back on first,
+they just look around. Only in these cases the lamp stays "noticed", so it stays dark for free
+until you switch it again (switching off resets `noticed`).
+
+**Power cut.** With the fuse box cut (by you or the "Power cut" twist) every mains lamp is out
+anyway: no lamp prompt, nobody relights anything (`lamp_power_out`).
+
+**The pin.** A "lamp" search shows the usual yellow diamond on the spot, but with a tiny light bulb
+(3 x 3 art px glass on a 1 x 2 stem, dark outline) instead of the "?", so you learn why someone is
+walking over.
+
+| macro (scr_security) | value | meaning |
+|---|---|---|
+| `LAMP_CLICK_RADIUS` | 50 | room px the click reaches (awake people only) |
+| `LAMP_CLICK_LOUD` | 0.25 | how much the click fills a listener's "?" |
+| `LAMP_NOTICE_DELAY` | 45 | frames a lamp must be dark before someone who sees it notices |
+| `LAMP_SWITCH_GAP` | 30 | frames before the same lamp can be switched again (x3 after a relight) |
+| `LAMP_RELIGHT_REACH` | 64 | room px from the pool's middle: close enough to switch it on |
+| `LAMP_RELIGHT_WAIT` | 60 | frames standing at the lamp before it comes back on |
+
+State lives on the lamp's `o_light25` (Create): `lamp_off`, `dark_t`, `noticed`, `switch_t`,
+`lamp_full`; on `o_npc25` (Create): `search_lamp`, `relight_t`. The counters run in `o_light25`
+Step (`lamp_step`), paused with the game and during hitstops.
+
+**`python3 tools/light_bands.py --lamps-off`** (every switchable lamp off at once):
+
+```
+room         lamps  LIT+BRIGHT before   after    drop
+test25           4               4.0%    2.6%   33.4%
+h_cottage        5               4.9%    2.7%   44.2%
+h_townhouse     12               4.9%    2.3%   53.9%
+h_apartment      9               5.3%    2.8%   46.7%
+h_mansion       12               5.8%    3.5%   39.6%
+```
+
+The brief expected a drop of at least 2/3: it is 33-54%. What stays lit is not switchable on
+purpose: fireplaces, the TV, candles, lit outside windows, and the lights placed in the room editor
+(e.g. the townhouse hall light and porch light). DARK + DIM goes up by about 1-3 points per house;
+the real gain is local: a single floor lamp turns about 310-380 floor cells (8 px) to a darker band,
+a table lamp about 70-145, a wall sconce 60-100 (`tools/lamp_sim.py`).
+
+**`python3 tools/lamp_sim.py`** (who notices from their routine, and whether they get there):
+
+```
+house        lamps  noticed  relightable
+test25           4        3            3
+h_cottage        5        0            0
+h_townhouse     12        3            3
+h_apartment      9        2            2
+h_mansion       12        2            2
+```
+
+(After the floor-point fix. Before it, four table lamps (two in h_townhouse, two in h_apartment)
+were "seen" and relit from the corridor through the wall they stand against; those no longer
+count, while lamps on nightstands seen from their own room now do. lamp_sim also fails if a floor point lies inside a
+wall: none does.)
+
+Every noticed lamp in these houses is also relit (each search reaches the floor point, 7-12 s there
+and home, no wall overlaps). Most noticers are patrols walking towards the lamp, who see it at the
+far end of their 300 px range (the mansion's two are table lamps on nightstands seen by the lower
+corridor patrols). **The cottage has no lamp that anyone notices from its routine:** its only awake
+person patrols a short up/down route far from every lamp. There, switching lamps off is free
+darkness unless a woken sleeper or a searcher passes by and sees it. Furniture was not moved (no room changes were in scope).
+
+**Check these first**
+- The relight pose next to furniture clusters: people walk to the floor just in front of the lamp
+  (or of the nightstand under a table lamp) and relight from there (within 64 px, no wall between). Watch for
+  someone facing the lamp from an odd side or standing inside a cluster of chairs.
+- The prompt fighting other prompts: a lamp next to a door or a safe competes by distance (the
+  closest wins). A wardrobe always beats a lamp unless the lamp is strictly closer:
+  player_find_use measures the nearest wardrobe the burglar could hide in (player_find_hide's
+  rule) and drops every lamp that is not nearer than it, so "E Hide" is never taken away by a
+  lamp standing beside the wardrobe. Check that a lamp on a nightstand next to a wardrobe still
+  shows "E Lamp off" from the lamp's own side, and that the swap between the two prompts as you
+  walk past does not flicker.
+- Repeated luring feeling too strong: off - wait - they come - they relight - off again is a
+  reliable way to pull a patrol off its route every ~12 s. If it feels cheap, raise
+  `LAMP_NOTICE_DELAY` or make a relit lamp stay locked longer (3 x `LAMP_SWITCH_GAP`).
+- The lamp tip shows on the first switch-off; the "They heard something" search tip may follow
+  right after, the first time someone comes over for a lamp.

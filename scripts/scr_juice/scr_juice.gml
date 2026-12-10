@@ -320,14 +320,17 @@ function npc_ghost_draw() {
 }
 
 /// Run by o_stealth25 in its Draw event: the noise pins. For each o_npc25 searching because it
-/// heard something (search_kind "noise") and turning, walking or looking ("turn", "go", "look"):
-/// a 5 x 5 art px yellow diamond on the spot (search_x, search_y) with a small "?" above it.
+/// heard something (search_kind "noise") or saw a dark lamp ("lamp", lamp switches in
+/// scr_security) and turning, walking or looking ("turn", "go", "look"): a 5 x 5 art px yellow
+/// diamond on the spot (search_x, search_y) with a small "?" above it - or, for a lamp, a tiny
+/// light bulb (3 x 3 art px on a 1 x 2 stem), so the player learns why they are coming.
 /// Only reads the people: it changes nothing.
 function npc_noise_pin_draw() {
     if (global.alarm_on) return;
     var _e = S25;
     with (o_npc25) {
-        if (search_kind == "noise" && (search == "turn" || search == "go" || search == "look")) {
+        var _pin = (search_kind == "noise" || search_kind == "lamp");
+        if (_pin && (search == "turn" || search == "go" || search == "look")) {
             var _cx = round(search_x / _e) * _e;
             var _cy = round(search_y / _e) * _e;
             // Rows 1, 3, 5, 3, 1 art px wide, the middle row on the spot
@@ -335,7 +338,16 @@ function npc_noise_pin_draw() {
                 var _half = 2 - abs(_r);
                 draw_box(_cx - _half * _e, _cy + _r * _e, _cx + (_half + 1) * _e, _cy + (_r + 1) * _e, STEALTH_YELLOW, PIN_ALPHA);
             }
-            stealth_draw_glyph("?", _cx, _cy - 3 * _e, 1, STEALTH_YELLOW, PIN_ALPHA);
+            if (search_kind == "lamp") {
+                // The bulb: a 1 x 2 stem standing where the "?" would, a 3 x 3 glass on top,
+                // with a dark outline like the "?" has (STEALTH_INK_CHAR)
+                draw_box(_cx - 2 * _e, _cy - 9 * _e, _cx + 3 * _e, _cy - 4 * _e, STEALTH_INK_CHAR, PIN_ALPHA);
+                draw_box(_cx - _e, _cy - 4 * _e, _cx + 2 * _e, _cy - 3 * _e, STEALTH_INK_CHAR, PIN_ALPHA);
+                draw_box(_cx, _cy - 5 * _e, _cx + _e, _cy - 3 * _e, STEALTH_YELLOW, PIN_ALPHA);
+                draw_box(_cx - _e, _cy - 8 * _e, _cx + 2 * _e, _cy - 5 * _e, STEALTH_YELLOW, PIN_ALPHA);
+            } else {
+                stealth_draw_glyph("?", _cx, _cy - 3 * _e, 1, STEALTH_YELLOW, PIN_ALPHA);
+            }
         }
     }
 }
