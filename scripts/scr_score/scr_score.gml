@@ -241,7 +241,13 @@ function house_start() {
         brush: {},
         brush_near: {},
         nerve_pop: -1000,   // global.time_frames of the last CLOSE CALL popup (one per 30 frames)
+        // After a slip (nerve_slip) the eye meter sits at SLIP_RESUME, above NERVE_SHAKE_HI: this
+        // keeps the shake-off latch from arming again on that same high meter (nerve_step)
+        nerve_slip_hold: false,
+        // The HEY! slip window (slip_step, below): true once this house's one slip is used up
+        slip_used: false,
     };
+    slip_reset();   // no slip window carried over from the last house (slip_step)
     // The Fence Order of the stop you came in by. It needs the new global.house, so it runs
     // here and not straight after house_mod_start (which runs before global.house is made).
     house_order_start();
@@ -953,6 +959,10 @@ function results_draw_nerve(_r, _x, _y, _count) {
 //               climb in, and the bust takes longer than the drain), the payout waits with the
 //               latch kept: it pays once that searcher gives up (search_wardrobe back to noone)
 //               if the meter is still low, and never if the hunt ends in a bust.
+//   SLIP      - (0.9) breaking line of sight inside the HEY! window (slip_step, below):
+//               nerve_slip counts it like a close call and disarms the shake-off latch, holding
+//               it (global.house.nerve_slip_hold) while the meter drains from SLIP_RESUME, so the
+//               same escape is never paid twice.
 // tools/nerve_sim.py is a Python copy of these rules.
 
 #macro NERVE_BRUSH_DIST  40     // px (box centres): an unseeing person this close is a brush
@@ -1037,7 +1047,15 @@ function nerve_step() {
 
     // SHAKE-OFF: the eye meter went high and drained low again without the alarm. Not while a
     // searcher hunts your wardrobe: the latch stays armed until it gives up (or busts you).
-    if (global.detect >= NERVE_SHAKE_HI) global.house.nerve_armed = true;
+    // After a slip the meter starts at SLIP_RESUME (above NERVE_SHAKE_HI): that high meter must not
+    // arm the latch again, or draining it would pay the slip a second time. The hold ends once the
+    // meter is back down at NERVE_SHAKE_LO (no pay) or climbs past SLIP_RESUME (seen again).
+    var _hold = variable_struct_exists(global.house, "nerve_slip_hold") && global.house.nerve_slip_hold;
+    if (_hold && (global.detect <= NERVE_SHAKE_LO || global.detect > SLIP_RESUME)) {
+        global.house.nerve_slip_hold = false;
+        _hold = false;
+    }
+    if (global.detect >= NERVE_SHAKE_HI && !_hold) global.house.nerve_armed = true;
     if (global.house.nerve_armed && global.detect <= NERVE_SHAKE_LO && !_hunted) {
         global.house.nerve_armed = false;
         nerve_close_call(_px, _py);
@@ -1067,6 +1085,232 @@ function nerve_close_call(_px, _py) {
     sfx(_snd, undefined, undefined, 0.5);
     global.nerve_relief = NERVE_RELIEF_TIME;
     global.heart_skip = NERVE_RELIEF_TIME;
+}
+
+/// A slip (slip_step, below): the burglar broke line of sight inside the HEY! window. It is a close
+/// call: counted and paid like nerve_close_call (up to NERVE_MAX per house, house_rate pays them),
+/// but the "SLIPPED!" popup (white with a red tint) shows even past the cap, with no pay then.
+/// The eye meter is left at SLIP_RESUME, above NERVE_SHAKE_HI, so the shake-off latch is disarmed
+/// and held (global.house.nerve_slip_hold, see nerve_step): draining from there pays nothing more.
+/// _px, _py: the burglar's box centre.
+function nerve_slip(_px, _py) {
+    if (!house_active()) return;
+    var _h = global.house;
+    if (!variable_struct_exists(_h, "nerve")) return;   // an old house struct
+    _h.nerve_armed = false;
+    _h.nerve_slip_hold = true;
+    if (_h.nerve < NERVE_MAX) _h.nerve += 1;   // paid like any close call (house_rate counts nerve)
+    _h.nerve_pop = global.time_frames;         // a CLOSE CALL right after waits NERVE_POP_GAP frames
+    // Above the art, not the 12 px feet mask (the burglar is 46 room px tall on box_y2)
+    var _top = _py;
+    with (o_player) _top = box_y2() - 46;
+    var _pop = instance_create_depth(_px, _top - 20, -14200, o_popup);   // in front of the lighting (o_world25)
+    _pop.text = "SLIPPED!";
+    _pop.col = merge_colour(c_white, STEALTH_RED, 0.35);
+    var _snd = asset_get_index("snd_exhale");
+    if (_snd == -1) _snd = snd_sneak_step;
+    sfx(_snd, undefined, undefined, 0.5);
+    global.nerve_relief = NERVE_RELIEF_TIME;
+    global.heart_skip = NERVE_RELIEF_TIME;
+}
+
+
+// ============================================================== the HEY! slip window (0.9)
+// The first time per house that a PERSON fills the eye meter, the bust waits SLIP_WINDOW frames
+// (0.6 s; SLIP_WINDOW_GENTLE on a gentle first night, map_gentle_run in scr_map). The watcher
+// freezes where they stand (o_npc25 Step: slip_holds) with a red "!!" over their head (o_stealth25
+// Draw), the screen edge glows red (o_stealth25 Draw GUI), a sharp sting plays and the heart
+// races (audio_heartbeat, scr_audio); lock picking stops so the burglar can move. Out of every
+// sight line (nobody and no camera sees you; a wardrobe counts, unless anyone - the frozen watcher
+// or another person - saw you climb in: slip_hide_was_seen) for SLIP_CLEAR frames in a row inside the window: SLIPPED! - the eye meter
+// drops to SLIP_RESUME, the watcher starts a sight search where they lost you and it is a close
+// call (nerve_slip). Still seen when the window runs out: BUSTED, as before.
+// No slip: a second full meter in the same house (global.house.slip_used), a security camera
+// (it fills the meter, or it sees you on the frame a person fills it), or the alarm ringing.
+// Touch, hiding and police busts are other stealth_bust calls and never slip.
+// State: global.slip_t (frames left, 0 = no window), global.slip_clear (frames out of sight in a
+// row), global.slip_who (the frozen watcher, an o_npc25 or noone), global.slip_watch (the
+// bust_watch of the frame the window opened, for the debrief). slip_reset() makes them.
+// tools/slip_sim.py is a Python copy of these rules.
+
+#macro SLIP_WINDOW        36    // frames (0.6 s) to break line of sight once the meter is full
+#macro SLIP_WINDOW_GENTLE 54    // the same on a gentle first night (map_gentle_run)
+#macro SLIP_CLEAR         6     // frames in a row out of every sight line that count as a slip
+#macro SLIP_RESUME        0.8   // the eye meter right after a slip
+
+/// No slip window open. Run by house_start (and by slip_step if the globals are missing).
+function slip_reset() {
+    global.slip_t = 0;
+    global.slip_clear = 0;
+    global.slip_who = noone;
+    global.slip_watch = undefined;
+}
+
+/// True while a slip window is open (and the run is still on).
+function slip_open() {
+    if (!variable_global_exists("slip_t")) return false;
+    if (global.slip_t <= 0) return false;
+    return !stealth_paused();
+}
+
+/// True while the person _id is the frozen watcher of an open slip window (o_npc25 Step).
+function slip_holds(_id) {
+    return slip_open() && global.slip_who == _id;
+}
+
+/// Is the HEY! slip still there to use in this house? (the SLIP pip on the HUD)
+function slip_available() {
+    if (!house_active()) return false;
+    if (!variable_struct_exists(global.house, "slip_used")) return false;
+    return !global.house.slip_used;
+}
+
+/// Run by o_stealth25 every End Step, after the eye meter moved (in place of the old
+/// "full meter = BUSTED"): opens, runs and closes the slip window (see above), and busts
+/// the burglar the way it always did when no slip applies.
+function slip_step() {
+    if (!variable_global_exists("slip_t")) slip_reset();
+    var _px = 0;
+    var _py = 0;
+    with (o_player) {
+        _px = box_cx();
+        _py = box_cy();
+    }
+
+    // a) The window is open: out of every sight line for SLIP_CLEAR frames in a row, or busted.
+    if (global.slip_t > 0) {
+        global.detect = 1;
+        var _seen = security_camera_sees_player();   // cameras still count as sight lines
+        with (o_npc25) {
+            if (seeing) _seen = true;   // nobody can see a burglar hiding in a wardrobe
+        }
+        // ... unless anyone saw them climb in (player_hide set that person's search_wardrobe):
+        // that is no slip (they would open the wardrobe later anyway), so it stays "in sight".
+        if (slip_hide_was_seen()) _seen = true;
+        if (_seen) {
+            global.slip_clear = 0;
+        } else {
+            global.slip_clear += 1;
+        }
+        if (global.slip_clear >= SLIP_CLEAR) {
+            slip_escape(_px, _py);
+            return;
+        }
+        global.slip_t -= 1;
+        if (global.slip_t <= 0) {
+            global.slip_t = 0;
+            global.slip_who = noone;
+            slip_bust(true);   // stayed in sight: BUSTED
+        }
+        return;
+    }
+
+    // b) The meter just filled: open the window if a slip applies, else BUSTED as always.
+    if (global.detect < 1) return;
+    if (slip_can_open()) {
+        slip_start(_px, _py);
+    } else {
+        slip_bust(false);
+    }
+}
+
+/// Can a full eye meter open the slip window right now? Only once per house, never while the
+/// alarm rings, and only when a PERSON filled it with no security camera on the burglar.
+function slip_can_open() {
+    if (!slip_available()) return false;
+    if (global.alarm_on) return false;
+    var _w = variable_global_exists("bust_watch") ? global.bust_watch : undefined;
+    if (!is_struct(_w)) return false;
+    if (_w.who == "camera") return false;
+    if (security_camera_sees_player()) return false;
+    return true;
+}
+
+/// Opens the slip window (the burglar's box centre _px, _py): the house's slip is used up, the
+/// quickest person watching freezes (slip_holds), a sharp sting, a red jolt and a heartbeat at once.
+function slip_start(_px, _py) {
+    global.house.slip_used = true;
+    global.slip_t = map_gentle_run() ? SLIP_WINDOW_GENTLE : SLIP_WINDOW;
+    global.slip_clear = 0;
+    global.slip_watch = global.bust_watch;   // for the debrief if this ends in BUSTED
+    // The watcher: the person who sees the burglar quickest this frame (bust_watch only has text)
+    var _best = noone;
+    var _rate = 0;
+    with (o_npc25) {
+        if (see_rate > _rate) {
+            _rate = see_rate;
+            _best = id;
+        }
+    }
+    global.slip_who = _best;
+    global.detect = 1;
+    sfx(snd_alert, _px, _py, 1, 1.3);
+    juice_hit(0.4, _px, _py, 0, 0.25, STEALTH_RED);   // no hitstop: every frame of the window counts
+    global.heart_t = 0;   // a heartbeat at once (audio_heartbeat races while the window is open)
+    // Lock picking stops (the pick is lost, as on Q): the burglar must be free to move at once,
+    // and the panel would cover the burglar and the frozen watcher.
+    with (o_lockpick) instance_destroy();
+}
+
+/// True while ANY person saw the burglar climb into the wardrobe they are hiding in now
+/// (player_hide sets search_wardrobe on every person who sees the climb-in, not only the frozen
+/// watcher). slip_step counts that as still in sight: climbing in under someone's eyes is no slip,
+/// since that person (frozen or not) would search the wardrobe and bust them for hiding anyway.
+function slip_hide_was_seen() {
+    if (!stealth_player_hidden()) return false;
+    var _prop = noone;
+    with (o_player) _prop = hide_prop;
+    if (_prop == noone) return false;
+    var _saw = false;
+    with (o_npc25) {
+        if (search_wardrobe != noone && search_wardrobe == _prop) _saw = true;
+    }
+    return _saw;
+}
+
+/// The burglar broke line of sight in time: the meter drops to SLIP_RESUME, the frozen watcher
+/// searches where they lost the burglar (its look_x / look_y: the last place it saw them, with
+/// the orange ghost there) and it counts as a close call (nerve_slip).
+function slip_escape(_px, _py) {
+    global.detect = SLIP_RESUME;
+    global.slip_t = 0;
+    global.slip_clear = 0;
+    var _who = global.slip_who;
+    global.slip_who = noone;
+    if (instance_exists(_who)) {
+        with (_who) {
+            if (stealth_npc_awake()) {
+                stealth_search_start(look_x, look_y, "sight");
+                ghost_x = look_x;
+                ghost_y = look_y;
+                ghost_a = 1;
+            }
+        }
+    }
+    nerve_slip(_px, _py);
+}
+
+/// BUSTED by a full eye meter (cause "spotted"). _ended: true when this bust closes a slip window
+/// (the burglar stayed in sight), false for a plain full meter. Notes for the debrief
+/// (bust_debrief_lines in scr_game) in global.bust_info.slip: "ended", "used" (the house's slip was
+/// already gone) or "", and global.bust_info.slip_secs (how long the window was).
+function slip_bust(_ended) {
+    // the watcher that filled the meter, not whoever happens to look on the window's last frame
+    if (_ended && is_struct(global.slip_watch)) global.bust_watch = global.slip_watch;
+    var _used = !slip_available() && house_active();
+    var _secs = (map_gentle_run() ? SLIP_WINDOW_GENTLE : SLIP_WINDOW) / game_get_speed(gamespeed_fps);
+    var _was = global.busted;
+    stealth_bust("Spotted!");   // cause "spotted" (the default)
+    if (_was || !global.busted) return;
+    if (!variable_global_exists("bust_info") || !is_struct(global.bust_info)) return;
+    var _slip = "";
+    if (_ended) {
+        _slip = "ended";
+    } else if (_used) {
+        _slip = "used";
+    }
+    global.bust_info.slip = _slip;
+    global.bust_info.slip_secs = _secs;
 }
 
 

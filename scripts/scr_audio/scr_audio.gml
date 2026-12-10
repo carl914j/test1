@@ -184,7 +184,8 @@ function audio_tension_allowed() {
 
 /// How tense it is right now, 0..1 (global.tension), smoothed so the music swells and settles
 /// slowly. It aims at the biggest of: the eye meter x 1.4, 0.55 while anyone searches, 0.35 while
-/// anyone's "?" is more than half full, 1 while the alarm rings. 0 outside a house.
+/// anyone's "?" is more than half full, 1 while the alarm rings or the HEY! slip window is open
+/// (slip_open in scr_score). 0 outside a house.
 /// Right after a close call (nerve_close_call in scr_score) the aim dips by up to NERVE_RELIEF,
 /// fading over NERVE_RELIEF_TIME frames (global.nerve_relief counts them down).
 function audio_tension() {
@@ -204,6 +205,7 @@ function audio_tension() {
     }
     if (_searching) _target = max(_target, 0.55);
     if (_hearing) _target = max(_target, 0.35);
+    if (slip_open()) _target = 1;   // the HEY! slip window: everything on edge (slip_step, scr_score)
     if (global.alarm_on) {
         _target = 1;
         global.nerve_relief = 0;   // the alarm cancels a close call's breath out still in progress
@@ -227,6 +229,7 @@ function audio_tension() {
 ///   - while the heart beats, its next beat is skipped once (the heart misses a beat);
 ///   - while it does not beat (the eye meter is low, e.g. after a shake-off), one soft beat
 ///     plays on the frame the close call lands, then silence: "ba-dum ... nothing".
+/// While the HEY! slip window is open (slip_open in scr_score) it races at HEART_FAST, HEART_GAIN_MAX.
 function audio_heartbeat() {
     if (!variable_global_exists("heart_t")) global.heart_t = 0;
     if (!variable_global_exists("heart_skip")) global.heart_skip = 0;
@@ -249,6 +252,7 @@ function audio_heartbeat() {
         return;
     }
     var _k = clamp((global.detect - HEART_START) / 0.4, 0, 1);
+    if (slip_open()) _k = 1;   // the HEY! slip window: HEART_FAST at HEART_GAIN_MAX (slip_step, scr_score)
     global.heart_t -= 1;
     if (global.heart_t <= 0) {
         if (global.heart_skip > 0) {

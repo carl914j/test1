@@ -1186,3 +1186,150 @@ N0. Then:
   `map_mod_text` calls (fixed in QA 4).
 
 Have fun, and good luck staying unseen!
+
+## 17. Close shaves: the slip window and the tumblers (0.9)
+
+Two pieces of feel. **HEY!**: the first time in a house that a person fills the eye meter you get
+0.6 s to break line of sight before the bust. **Tumblers**: the lockpick gets a PERFECT band, a
+tumbler row, a rising click per pin and a FLAWLESS popup. Code: `slip_*` section in
+`scripts/scr_score` (after `nerve_close_call`), `o_npc25` Step (the freeze), `o_stealth25`
+Step_2 / Draw / Draw GUI, `audio_heartbeat` / `audio_tension`, `bust_slip_line` in `scr_game`,
+`o_lockpick` (all events), `LOCK_*` next to `LOCK_ZONE_MAX` in `scr_hideout`.
+
+### The slip window: who can slip, and when not
+
+| Full eye meter because ...                                      | What happens |
+|-----------------------------------------------------------------|--------------|
+| a person saw you, first time this house, no camera on you, no alarm | **HEY!** window opens (0.6 s; 0.9 s on a gentle first night) |
+| a person, but this house's slip is already used                 | BUSTED at once |
+| a security camera filled it                                     | BUSTED at once |
+| a person filled it while a camera also sees you that frame      | BUSTED at once |
+| the alarm is ringing                                            | BUSTED at once |
+| walked into someone awake (touch), seen climbing into a wardrobe, the police | BUSTED as before (other `stealth_bust` calls: never slip) |
+| inside the window, you climb into a wardrobe while the frozen watcher or anyone else sees you | no slip: still "in sight" (they saw where you went), BUSTED when the window runs out |
+| the meter fills while you are picking a lock                    | the window opens and the lockpick panel closes at once (the pick is lost, as on Q), so you can move; E on the lock does not reopen it until the window is over (`o_lockpick` Create checks `slip_open`, no pick used) |
+
+In the window:
+- the watcher (the person seeing you quickest that frame) **freezes**: no routine, no search, no walking,
+  eyes locked on you, a pulsing red **"!!"** over the head. Other people keep moving and looking.
+- the screen edge glows red, the eye meter bar blinks white / red, a sharp sting (`snd_alert` at pitch
+  1.3), a red jolt (no hitstop: every frame counts), the heart races (HEART_FAST = 22 frames, gain 0.9)
+  and the tension music goes to full.
+- **out of sight** = nobody sees you: no person with `seeing` and no camera with `seeing` (cameras
+  still count as sight lines once the window is open). Behind a wall, a shut door, out of range, out
+  of the cone, or inside a wardrobe all count (nobody can see a hidden burglar) - except a wardrobe
+anyone saw you climb into - the frozen watcher or a second person who is not frozen
+(`slip_hide_was_seen` checks every person's `search_wardrobe`): that stays "in sight", or you would
+get SLIPPED! and then a hiding bust when they open it. You need
+  **6 frames in a row** (SLIP_CLEAR) out of sight.
+- slipped: **SLIPPED!** popup (white with a red tint), the eye meter drops to **0.8** (SLIP_RESUME),
+  the watcher starts a sight search where it last saw you (orange ghost there) and it is a **close
+  call** ($25 through the usual count and the cap of 4; past the cap the popup still shows, no pay).
+  The shake-off latch is disarmed and held while the meter drains from 0.8, so the same escape
+  never pays twice. Seen again (meter above 0.8) re-arms it: a later drain is a new shake-off.
+- not out of sight in time: BUSTED when the window runs out.
+
+| Macro | Value | Meaning |
+|---|---|---|
+| SLIP_WINDOW | 36 | frames (0.6 s) of the window |
+| SLIP_WINDOW_GENTLE | 54 | frames (0.9 s) on a gentle first night (`map_gentle_run`) |
+| SLIP_CLEAR | 6 | frames in a row out of every sight line |
+| SLIP_RESUME | 0.8 | the eye meter after a slip |
+
+**SLIP pip**: a 10 x 10 diamond at the right end of the eye meter (inside its panel, left of the
+lockpicks panel; the meter bar is 30 px shorter in a house to make room), "SLIP" under it at 14 px.
+Gold = available, grey with a red slash = used. Not shown outside a house.
+
+**Debrief**: o_game draws exactly two debrief lines, so on a person's "spotted" bust the slip note
+goes in front of the "what if" on the gold second line (the advice is kept):
+- the window ran out: `You had 0.6 s and stayed in sight.  Sneaking in an unlit spot: 5.1 s`
+- the slip was already used: `Your slip was already used.  Sneaking right there: 5.1 s`
+(0.9 s on a gentle first night; with no faster "what if" the short `Wait in the dark for a look-away.`
+follows the note.) `tools/bust_sim.py` checks every combination fits the panel at 24 px (widest
+~910 of 920 px). Camera busts keep their own two lines.
+
+`python3 tools/slip_sim.py` (a port of `slip_step` with a per-frame sight table; real output):
+
+```
+== a person fills the meter
+   ok      out of sight for 6 frames from frame 20: slipped on frame 25, busted None
+   ok      ... the eye meter is 0.800 right after (want 0.8)
+   ok      ... the watcher starts a sight search: [('watcher', 'sight')]
+   ok      ... and it is one close call: 1
+   ok      ... the heart races in the window: every beat 22 frames apart at gain 0.9
+   ok      seen for the whole window: busted on frame 36 (want 36)
+   ok      out of sight only 5 frames: busted on frame 36
+   ok      the latest escape: out of sight from frame 31 slips on frame 36
+   ok      ... one frame later (from frame 32) is BUSTED on frame 36
+   ok      picking a lock when the window opens: the panel closes at once, so you can walk off (slipped on frame 16)
+   ok      climbing into a wardrobe nobody saw counts as out of sight: slipped on frame 16
+== no slip
+   ok      climbing into a wardrobe while the frozen watcher looks: no slip, busted on frame 36 (want 36), 0 close calls
+   ok      climbing into a wardrobe while a second (not frozen) person looks: no slip, busted on frame 36 (want 36), 0 close calls
+   ok      ... (asking only the frozen watcher would have shown SLIPPED! on frame 16, then a hiding bust)
+   ok      a camera fills the meter: busted on frame 0 (want 0, no window)
+   ok      a person fills it with a camera on you too: busted on frame 0
+   ok      the alarm rings: busted on frame 0
+   ok      a second full meter in the same house: busted on frame 0
+   ok      a camera turns onto you inside the window: it counts as sight (busted on frame 36)
+== gentle first nights
+   ok      gentle run: a 54-frame window, busted on frame 54
+== the close call is paid once
+   ok      slip, then the meter drains to 0.01 (past NERVE_SHAKE_LO): 1 close call(s), want 1
+   ok      without the slip hold the same drain would pay a second one: 2
+   ok      slip, a second look (meter climbs past 0.8 but stays below 1) then a drain: 2 close calls, want 2
+== how far you get in the window
+   normal window 36 frames (0.60 s): walking 108 px (93 px before you must be out of sight), sneaking 54 px (65 px with Soft Soles)
+   gentle window 54 frames (0.90 s): walking 162 px (147 px before you must be out of sight), sneaking 81 px (97 px with Soft Soles)
+   ok      walking covers ~108 px in the normal window: 108 px
+```
+
+So you have about **93 px of walking** (a bit under 3 floor tiles) to reach a corner, a doorway or a
+wardrobe; sneaking gets you only half as far. `tools/nerve_sim.py` has the slip rule too (one close
+call for slip + drain; a slip past the cap still shows its popup).
+
+### Tumblers (o_lockpick)
+
+Same rules as before (zone, picks, miss noise, Steady Hands); new feel:
+- **PERFECT band**: the middle 34 % (LOCK_PERFECT_SHARE) of the green zone, drawn as a gold strip
+  4 px tall on the bar's centre line. A perfect hit speeds the needle up x1.1 (LOCK_SPEEDUP_PERFECT)
+  instead of x1.2, so perfect play keeps the next pins easier.
+- **Tumbler row** above the bar: one 12 x 40 pin per lock pin, 20 px apart. Dark grey until set,
+  then it springs up 16 px over 6 frames (ease-out): gold for perfect, white for good.
+- **Pitch ladder**: the click rises 0.1 per pin (1.0, 1.1, 1.2 ...); a perfect one +0.05 and a quiet
+  high bell (the click at pitch 2.0, gain 0.35), and "PERFECT" pops 22 px above the bar (fades in 20 frames).
+- **Miss**: the panel jolts 10 px sideways (x0.6 per frame) and the lockpicks number is red for 20 frames.
+- **Last pin**: the lock opens at once, as before. All pins perfect: a gold **FLAWLESS** popup over
+  the door / safe. (`lock_open` already plays the door / safe sound, so no extra sound; the
+  "hold" beat was dropped so a door never stays shut while people walk: LOCK_OPEN_HOLD is unused.)
+
+`python3 tools/lock_sim.py` (frames the needle spends in the PERFECT band / the whole zone, per pin; real output):
+
+```
+== base zone 0.18: PERFECT band 0.0612 of the bar
+   4 pin(s)  all-perfect  band/zone frames per pin: 5.1/15.0  4.6/13.6  4.2/12.4  3.8/11.3
+             all-good     band/zone frames per pin: 5.1/15.0  4.2/12.5  3.5/10.4  3.0/8.7
+   ok      base zone 0.18: the PERFECT band is 3.83 frames at its narrowest (pin 4 of 4, all-perfect; want >= 2)
+== widest zone 0.37 (LOCK_ZONE_MAX + Wide Pick): PERFECT band 0.1258 of the bar
+   4 pin(s)  all-perfect  band/zone frames per pin: 10.5/30.8  9.5/28.0  8.7/25.5  7.9/23.2
+             all-good     band/zone frames per pin: 10.5/30.8  8.7/25.7  7.3/21.4  6.1/17.8
+   ok      widest zone 0.37 (LOCK_ZONE_MAX + Wide Pick): the PERFECT band is 7.88 frames at its narrowest (pin 4 of 4, all-perfect; want >= 2)
+== the port, played
+   ok      ... the speed curve is today's 0.012 x 1.2^n: 0.0120, 0.0144, 0.0173, 0.0207, 0.0249
+      speeds: 0.0120, 0.0132, 0.0145, 0.0160, 0.0176
+```
+
+### Check these first
+
+1. **Does 0.6 s feel fair or like a free pass?** About 93 px of walking. Try it in a lit room with a
+   guard 150 px away and in a corridor next to a door. If it is a free pass, try SLIP_WINDOW 30 or
+   SLIP_CLEAR 8; if it never works, 42.
+2. **Does the frozen watcher read clearly?** The red "!!" sits 6 px above the head; while the watcher
+   still sees you its own single "!" (Draw End) shows between the two. Is it clear WHO froze, and
+   that the red screen edge means "move now"?
+3. **Can a slip chain into a touch bust?** The watcher is frozen, but other people keep walking. Slip
+   past a second person and walk into them: that must still be a touch bust (it is, by design). Also
+   check that a frozen watcher you are standing right next to cannot be walked through.
+4. **Is the PERFECT band readable at pin 4?** 3.8 frames at the base zone (0.06 s). Is the gold strip
+   visible on the green, and does a perfect hit feel different from a good one (click, bell, pin colour)?
+5. The meter after a slip is 0.8: one more look of ~0.3 s busts you (the slip is used). Too harsh?

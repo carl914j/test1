@@ -14,6 +14,10 @@ A Python copy of the two close-call rules, frame by frame:
     does not see you (and, hidden, is not hunting your own wardrobe); a bust while close (a touch
     grab) pays nothing, since nerve_step returns once busted. Once per NERVE_COOLDOWN frames per
     person; a house pays at most NERVE_MAX, and past the cap there is no feedback either.
+  * SLIP (0.9, nerve_slip): breaking line of sight in the HEY! slip window is a close call through
+    the same count and cap (its popup shows even past the cap). It disarms the shake-off latch and
+    holds it (global.house.nerve_slip_hold) until the meter is back at NERVE_SHAKE_LO or climbs past
+    SLIP_RESUME, so the drain from SLIP_RESUME never pays the same escape twice.
 The macros are read from scr_score.gml, so the sim follows them.
 
 It also checks statically that nerve_step never writes to a person: inside its with (o_npc25)
@@ -58,6 +62,16 @@ class House:
         self.nerve, self.armed, self.brush, self.calls, self.frame = 0, False, {}, 0, 0
         self.near = {}                        # global.house.brush_near
         self.busted = False
+        self.hold = False                     # global.house.nerve_slip_hold (set by nerve_slip)
+
+    def slip(self):
+        """nerve_slip (0.9, the HEY! slip window): a close call through the same count and cap,
+        and the shake-off latch disarmed and held while the meter drains from SLIP_RESUME."""
+        self.armed = False
+        self.hold = True
+        if self.nerve < M['NERVE_MAX']:
+            self.nerve += 1
+        self.calls += 1                       # the SLIPPED! popup shows even past the cap
 
     def close_call(self):
         if self.nerve >= M['NERVE_MAX']:
@@ -87,7 +101,10 @@ class House:
                 if self.frame - last >= M['NERVE_COOLDOWN']:
                     self.brush[who] = self.frame
                     self.close_call()
-        if detect >= M['NERVE_SHAKE_HI']:
+        hold = self.hold
+        if hold and (detect <= M['NERVE_SHAKE_LO'] or detect > M['SLIP_RESUME']):
+            self.hold = hold = False
+        if detect >= M['NERVE_SHAKE_HI'] and not hold:
             self.armed = True
         if self.armed and detect <= M['NERVE_SHAKE_LO'] and not hunted:
             self.armed = False
@@ -229,6 +246,19 @@ def main():
     check(h.armed, '... and the latch stays armed while hunted')
     h = run_hunted([0, 0.75, 0.05], hunt_extra=60)
     check(h.nerve == 1, f'the same, the hunt ends 60 frames after the drain: {h.nerve}, want 1')
+    print('== the HEY! slip (nerve_slip)')
+    h = House()
+    for d, _ in trace([0, 0.95]):
+        h.step(d)
+    h.slip()                                   # the window closes with a slip: meter at SLIP_RESUME
+    for d, _ in trace([M['SLIP_RESUME'], 0.05]):
+        h.step(d)
+    check(h.nerve == 1, f'meter 0 -> 0.95, slip, drain {M["SLIP_RESUME"]} -> 0.05: {h.nerve} close call(s), want 1')
+    h = House()
+    h.nerve = M['NERVE_MAX']
+    h.slip()
+    check(h.nerve == M['NERVE_MAX'] and h.calls == 1,
+          f'a slip past the cap: still {h.nerve} paid, but the SLIPPED! popup shows ({h.calls})')
     print('== brushes')
     fps = 60
     h = run_brush([(10, 'A'), (10 + 80, 'A'), (10 + 200, 'A')])       # 3 passes inside 4 s
