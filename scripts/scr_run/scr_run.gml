@@ -77,11 +77,15 @@ function run_start() {
         perk_offer: [],          // the cards rolled at a house's exit, not shown yet (heist_complete)
         perk_nodes: [],          // map stops that already rolled an offer (a stop never offers twice)
         draft: undefined,        // the open draft panel: { cards, t, hover, enter_quiet } (perk_draft_open)
+        // The trophy trail (1.0): one { node, rank } per rated house (house_rate in scr_score);
+        // the map shows each robbed stop's rank letter on its label (map_node_rank, scr_map)
+        log: [],
     };
     global.run.cut = run_start_cut(global.run.notoriety);    // 80% +5% per upgrade, N4: -10%
     global.run.picks = notoriety_picks(global.run.notoriety); // 3 + upgrades, N2: one less
     global.house_mod_next = "";  // the twist of the next house (map_enter), see scr_map
     global.house_mod = "";
+    global.house_big_next = false;   // is the next house the Big Fish (map_enter, scr_map)
     getaway_reset();             // no getaway beat left over (R during the beat comes here)
     map_build();                 // a new route (scr_map)
 }
@@ -369,10 +373,12 @@ function notoriety_effects_text(_n) {
 
 /// A stop on the route map: where it is (GUI px), what it is, the room it leads to (houses),
 /// the stops you can go to next, whether you have been there, its twist ("" = none, see
-/// scr_map), its column (0 = the hideout) and its Fence Order ("" = none; read it with
-/// map_order_of). The route is made by map_build (scr_map).
+/// scr_map), its column (0 = the hideout), its Fence Order ("" = none; read it with
+/// map_order_of) and whether it is the Big Fish (big_fish; read it with map_is_big_fish. Not
+/// called "big": that is the Big score twist's id). The route is made by map_build (scr_map).
 function map_node(_x, _y, _kind, _room, _next) {
-    return { x: _x, y: _y, kind: _kind, rm: _room, next: _next, done: false, modifier: "", col: 0, order: "" };
+    return { x: _x, y: _y, kind: _kind, rm: _room, next: _next, done: false, modifier: "", col: 0, order: "",
+        big_fish: false };
 }
 
 function map_can_go(_i) {
@@ -383,8 +389,9 @@ function map_can_go(_i) {
     return false;
 }
 
-/// Goes to stop _i: remembers the road for the footprints and the stop's twist and Fence Order
-/// for the house (house_mod_start and house_order_start in scr_map read them when it starts).
+/// Goes to stop _i: remembers the road for the footprints and the stop's twist, Fence Order
+/// and Big Fish flag for the house (house_mod_start and house_order_start in scr_map, and
+/// house_start in scr_score, read them when it starts).
 function map_enter(_i) {
     array_push(global.run.trail, [global.run.node, _i]);
     global.run.node = _i;
@@ -392,6 +399,7 @@ function map_enter(_i) {
     _node.done = true;
     global.house_mod_next = _node.modifier;
     global.house_order_next = map_order_of(_node);   // "" when the stop has no order
+    global.house_big_next = map_is_big_fish(_node);   // the Big Fish (scr_map)
     switch (_node.kind) {
         case "house":
         case "boss":  room_goto(_node.rm); break;
@@ -530,7 +538,9 @@ function perk_house_start() {
 // --- The offer
 
 /// How many cards a house's rank offers: S or A 3, B or C 2, D (also an empty-handed exit) 0.
-function perk_offer_count(_rank) {
+/// The Big Fish (_big_fish) offers BIGFISH_CARDS (3) at rank C or better, and still 0 at D.
+function perk_offer_count(_rank, _big_fish = false) {
+    if (_big_fish && (_rank == "S" || _rank == "A" || _rank == "B" || _rank == "C")) return BIGFISH_CARDS;
     switch (_rank) {
         case "S":
         case "A": return 3;
@@ -559,8 +569,9 @@ function perk_candidates() {
 /// Rolls the cards for a house of rank _rank: the candidates shuffled (Fisher-Yates), then
 /// taken in order, at most one stealth card per offer. Fewer cards when the pool runs dry.
 /// Returns an array of keys (empty = no draft). tools/perk_sim.py is a copy of this.
-function perk_roll_offer(_rank) {
-    var _count = perk_offer_count(_rank);
+/// _big_fish: the house was the Big Fish (more cards, perk_offer_count).
+function perk_roll_offer(_rank, _big_fish = false) {
+    var _count = perk_offer_count(_rank, _big_fish);
     var _offer = [];
     if (_count <= 0) return _offer;
     var _cands = perk_candidates();
@@ -592,7 +603,7 @@ function perk_offer_after_house(_rank) {
     if (global.map[_node].kind == "boss") return;
     if (array_contains(global.run.perk_nodes, _node)) return;
     array_push(global.run.perk_nodes, _node);
-    global.run.perk_offer = perk_roll_offer(_rank);
+    global.run.perk_offer = perk_roll_offer(_rank, map_is_big_fish(global.map[_node]));
 }
 
 /// Takes a perk: owned from now on; Pick Roll and Fence Friend pay out at once.
@@ -729,7 +740,13 @@ function perk_draft_draw() {
     draw_set_halign(fa_center);
     ui_text_shadow(_gw * 0.5, _py1 + 60, "CREW KIT", 56, HUD_GOLD, _a);
     var _rank = results_open() ? global.results.rank : "?";
-    ui_text(_gw * 0.5, _py1 + 108, "Rank " + _rank + " - pick one perk for this run", 26, c_white, 0.7 * _a);
+    // After the Big Fish (house_start's big_fish): a gold header line in the same place
+    var _big_fish = house_active() && variable_struct_exists(global.house, "big_fish") && global.house.big_fish;
+    if (_big_fish) {
+        ui_text(_gw * 0.5, _py1 + 108, "BIG FISH: pick 1 of " + string(array_length(_d.cards)), 26, BIGFISH_GOLD, _a);
+    } else {
+        ui_text(_gw * 0.5, _py1 + 108, "Rank " + _rank + " - pick one perk for this run", 26, c_white, 0.7 * _a);
+    }
 
     var _n = array_length(_d.cards);
     for (var _i = 0; _i < _n; _i++) {

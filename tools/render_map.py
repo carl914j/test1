@@ -35,6 +35,13 @@ order item really exists in that room's generator (tools/rooms/<room>.py) and th
 table matches map_order_items in scr_map.gml, the share of ordered houses (45-55%) and the
 bounties (<= ORDER_MAX). --render draws the gold crate and, with --hover, the ORDER line.
 
+Big Fish (map_roll_big_fish, 1.0): on BIGFISH_CHANCE of the maps one townhouse / penthouse from
+column BIGFISH_COL on (one the route can skip: map_big_fish_avoidable) is the Big Fish ('big_fish'
+True), with a fresh double twist. Never on the first run or the gentle runs. --test checks those
+rules, that a road 0 -> boss skips it, and prints the share of maps with one. --render draws the
+gold fish on its label and its "BIG FISH:" line in the --hover panel (--hover-fish: hover the Big Fish). A node's 'rank' (from a
+dump, or --ranks i:R,...) draws the trophy-trail rank letter at the end of its label.
+
 Keep it in step with scr_map.gml when you change the map there.
 """
 import sys, os, math, json, random, argparse
@@ -54,6 +61,19 @@ FUSE_HOUSES = ['h_townhouse', 'h_apartment', 'h_mansion']
 TWIST_CHANCE = 0.55
 TWIST_DOUBLE_CHANCE = 0.15
 TWIST_DOUBLE_COL = 3
+# The Big Fish (BIGFISH_ macros at the top of scr_map.gml)
+BIGFISH_CHANCE = 0.6
+BIGFISH_COL = 3
+BIGFISH_REP = 2
+BIGFISH_CARDS = 3
+BIGFISH_GOLD = (255, 196, 64)
+# map_draw_fish: (x1, y1, x2, y2, colour) in GUI px from the top left of its 16 x 10 box
+FISH_BOXES = ((0, 0, 2, 2, BIGFISH_GOLD), (0, 8, 2, 10, BIGFISH_GOLD),      # tail tips
+              (2, 2, 4, 4, BIGFISH_GOLD), (2, 6, 4, 8, BIGFISH_GOLD),       # tail fork
+              (4, 4, 6, 6, BIGFISH_GOLD),                                   # where the tail joins
+              (6, 2, 14, 8, BIGFISH_GOLD), (14, 4, 16, 6, BIGFISH_GOLD),    # body (3 rows), nose
+              (10, 2, 12, 4, (28, 18, 21)))                                # the eye (MAP_INK)
+BIGFISH_TEXT = '%d-card Crew Kit at rank C+, +%d REP at B+' % (BIGFISH_CARDS, BIGFISH_REP)
 # Notoriety (macros at the top of scr_run.gml) and the First Night (TIP_RUNS in scr_game.gml)
 NOTORIETY_TWIST_CHANCE = 0.75
 NOTORIETY_DOUBLE_COL = 2
@@ -210,7 +230,8 @@ def col_x(c, last):
 
 def node(x, y, kind, room, col):
     # 'mod' here is node.modifier in GML ('mod' is a GML word)
-    return dict(x=x, y=y, kind=kind, room=room, next=[], done=False, mod=[], col=col, order='')
+    return dict(x=x, y=y, kind=kind, room=room, next=[], done=False, mod=[], col=col, order='', big_fish=False,
+                rank='')
 
 
 def pick_lanes(count, rnd):
@@ -384,6 +405,44 @@ def roll_mods(nodes, rnd, first_run=False):
             n['mod'] = [roll_twist(bane, n['room'], '', rnd)]
 
 
+def roll_double(room, rnd):
+    """map_roll_double: [boon, bane], never power + trigger, never key + bolts in the cottage."""
+    boon = roll_twist(False, room, '', rnd)
+    skip = ''
+    if boon == 'power':
+        skip = 'trigger'
+    elif boon == 'key' and room == 'h_cottage':
+        skip = 'bolts'
+    return [boon, roll_twist(True, room, skip, rnd)]
+
+
+def big_fish_avoidable(nodes, i):
+    """map_big_fish_avoidable: is there a road 0 -> boss that does not pass node i?"""
+    cnt = len(nodes)
+    ok = [False] * cnt
+    ok[cnt - 1] = True
+    for j in range(cnt - 2, -1, -1):
+        ok[j] = j != i and any(ok[k] for k in nodes[j]['next'])
+    return ok[0]
+
+
+def roll_big_fish(nodes, rnd, first_run=False):
+    """map_roll_big_fish: none on gentle or first runs; else with BIGFISH_CHANCE one townhouse /
+    penthouse from column BIGFISH_COL on that the route can skip gets big_fish and a new double."""
+    rules = as_rules(first_run)
+    if rules.gentle or rules.first_run:
+        return
+    if rnd.random() >= BIGFISH_CHANCE:
+        return
+    cands = [i for i, n in enumerate(nodes) if n['kind'] == 'house' and n['room'] in ('h_townhouse', 'h_apartment')
+             and n['col'] >= BIGFISH_COL and big_fish_avoidable(nodes, i)]
+    if not cands:
+        return
+    n = nodes[cands[rnd.randrange(len(cands))]]
+    n['big_fish'] = True
+    n['mod'] = roll_double(n['room'], rnd)
+
+
 def try_build(rnd, first_run=False, stats=None):
     """stats (a dict, optional) counts 'rolls': map_roll_kinds calls, and 'mid': the columns."""
     mid = rnd.randint(5, 6)
@@ -406,6 +465,7 @@ def try_build(rnd, first_run=False, stats=None):
             stats['rolls'] = stats.get('rolls', 0) + 1
         if kinds_ok(nodes):
             roll_mods(nodes, rnd, first_run)
+            roll_big_fish(nodes, rnd, first_run)   # the Big Fish, before the orders (map_try_build)
             roll_orders(nodes, rnd)      # Fence Orders, right after the twists (map_try_build)
             nodes[0]['done'] = True
             return nodes
@@ -539,6 +599,21 @@ def check(nodes, first_run=False):
             'order %r on %s %s' % (o, x['kind'], x['room'])
         assert o in [it[0] for it in order_items(x['room'])], 'order %r not in the %s table' % (o, x['room'])
         assert 0 < order_bounty(x['room'], o) <= ORDER_MAX
+    # the Big Fish: at most one, a townhouse / penthouse from column BIGFISH_COL on, a double
+    # [boon, bane] (checked with the other doubles above), a road 0 -> boss that skips it, and
+    # none on the first run or the gentle runs
+    fish = [i for i, x in enumerate(nodes) if x.get('big_fish')]
+    assert len(fish) <= 1, '%d big fish on one map' % len(fish)
+    if rules.first_run or rules.gentle:
+        assert not fish, 'big fish on a first / gentle run'
+    for i in fish:
+        x = nodes[i]
+        assert x['kind'] == 'house' and x['room'] in ('h_townhouse', 'h_apartment'), 'big fish on %s' % x['room']
+        assert x['col'] >= BIGFISH_COL, 'big fish in column %d' % x['col']
+        mods = mods_of(x['mod'])
+        assert len(mods) == 2 and mods[0] in BOONS and mods[1] in BANES, 'big fish twists %s' % mods
+        assert big_fish_avoidable(nodes, i), 'big fish %d cannot be skipped' % i
+        assert any(i not in p for p in paths(nodes)), 'no path skips the big fish %d' % i
     # no two nodes too close (icons and labels must not overlap)
     for a in nodes:
         for b in nodes:
@@ -867,6 +942,8 @@ MOD_TEXT = {'power': ('Power cut', 'Fuse already off: cameras and lasers dead, d
             'trigger': ('Hair trigger', 'Alarm gives 6 s; cameras spot you 25% faster'),
             'bolts': ('Deadbolts', 'Locked doors: +1 pin, kicks need 2 hits')}
 BANE_RED = (235, 64, 52)        # TWIST_BANE_COLOUR
+RANK_COLOUR = {'S': (255, 214, 74), 'A': (46, 204, 113), 'B': (90, 200, 255), 'C': (230, 230, 230),
+               'D': (150, 150, 160)}   # SCORE_*_COLOUR (results_rank_colour in scr_score)
 RISKY_TEXT = "Risky: +30% cash, +1 REP at rank B or better"
 
 
@@ -878,8 +955,60 @@ def node_name(n):
     return {'start': 'Hideout', 'shop': 'Shop', 'den': 'Dice Den', 'event': '???'}[k]
 
 
+def label_layout(nodes, i, here, scouted, measure, old=False):
+    """map_draw_labels: what the label of stop i shows and where its panel is. measure(text) is
+    the width of 26 px text. The Big Fish shows its 2 diamonds and then the fish; a robbed stop
+    (a 'rank') only its rank letter (and the fish); labels with a fish or a rank drop "The ".
+    old=True: the label as 0.8 drew it (no fish, no rank), to tell new overlaps from old ones."""
+    n = nodes[i]
+    if old:
+        n = dict(n, big_fish=False, rank='')
+        nodes = nodes[:i] + [n] + nodes[i + 1:]
+    st = node_state(nodes, i, here)
+    fish = bool(n.get('big_fish'))
+    rank = n.get('rank', '') or ''
+    # map_mod_shown: the mansion's twist (N5) and the Big Fish's are always shown
+    mods = mods_of(n['mod']) if (scouted or st in ('go', 'current') or n['kind'] == 'boss' or fish) else []
+    order = n.get('order', '')
+    if rank:
+        mods, order = [], ''             # robbed: only the trophy is left
+    text = node_name(n)
+    if (fish or rank) and text.startswith('The '):
+        text = text[4:]
+    w = measure(text)
+    extra = 18 * len(mods) + (16 if fish else 0) + (24 if order else 0) + (30 if rank else 0)
+    # a Big Fish label (2 diamonds + fish, maybe a crate) moves a quarter of its glyphs to the
+    # left, so it reaches less far into the next column's label (half would hit the column
+    # before it; --test checks both); other labels keep the name centred on the stop
+    sx = -round(extra / 4) if fish else 0
+    return dict(text=text, w=w, mods=mods, fish=fish, order=order, rank=rank, sx=sx,
+                x1=n['x'] + sx - w / 2 - 14, y1=n['y'] + 52, x2=n['x'] + sx + w / 2 + 14 + extra, y2=n['y'] + 88)
+
+
+def fish_dim(dim, rank):
+    """map_draw_labels: how dimmed the Big Fish is. Landed (rank C+): bright; missed (rank D):
+    dimmed (0.4) even while it is the current stop; not robbed: like the label (dim)."""
+    if rank == 'D':
+        return max(dim, 0.4)
+    return 0 if rank else dim
+
+
+def label_overlaps(nodes, here, scouted, measure, old=False):
+    """The pairs of stops whose label panels overlap: [(i, j)]. old=True: as 0.8 drew them."""
+    boxes = [label_layout(nodes, i, here, scouted, measure, old) for i in range(len(nodes))]
+    out = []
+    for p in range(len(boxes)):
+        for q in range(p + 1, len(boxes)):
+            a, b = boxes[p], boxes[q]
+            if a['x1'] < b['x2'] and b['x1'] < a['x2'] and a['y1'] < b['y2'] and b['y1'] < a['y2']:
+                out.append((p, q))
+    return out
+
+
 def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0, picks=3, coins=0, goal=False,
            notoriety=0):
+    """Draws the map into out (a PNG). Returns the label panels that overlap: [(node, node)]."""
+    overlaps = []
     from PIL import Image, ImageDraw, ImageFont
     import numpy as np
     im = Image.new('RGB', (480, 270))
@@ -945,36 +1074,55 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
     def panel(x1, y1, x2, y2, border=UI_BORDER, alpha=1.0):
         d.rounded_rectangle([x1, y1, x2, y2], 6, fill=border + (int(242 * alpha),))
         d.rounded_rectangle([x1 + 2, y1 + 2, x2 - 2, y2 - 2], 5, fill=UI_FILL + (int(224 * alpha),))
+    label_boxes = []                     # (node, x1, y1, x2, y2) of every label panel
     for i, n in enumerate(nodes):
         st = node_state(nodes, i, here)
-        t = node_name(n)
         col = {'go': UI_TEXT, 'current': GREEN}.get(st, UI_DIM)
-        w = d.textlength(t, font=F26)
-        cx, ty = n['x'], n['y'] + 56
-        # map_mod_shown: the mansion's twist (N5) is always shown
-        mods = mods_of(n['mod']) if (scouted or st in ('go', 'current') or n['kind'] == 'boss') else []
-        extra = 18 * len(mods)
-        order = n.get('order', '')
-        if order:
-            extra += 24                  # room for the order crate
-        panel(cx - w / 2 - 14, ty - 4, cx + w / 2 + 14 + extra, ty + 32, GOLD if i == hover else UI_BORDER)
+        lab = label_layout(nodes, i, here, scouted, lambda txt: d.textlength(txt, font=F26))
+        t, w, mods, fish, order, rank = lab['text'], lab['w'], lab['mods'], lab['fish'], lab['order'], lab['rank']
+        cx, ty = n['x'] + lab['sx'], n['y'] + 56
+        lx2 = lab['x2']
+        label_boxes.append((i, lab['x1'], lab['y1'], lab['x2'], lab['y2']))
+        panel(lab['x1'], ty - 4, lx2, ty + 32, GOLD if i == hover else UI_BORDER)
         d.text((cx - w / 2, ty - 1), t, font=F26, fill=col)
         for k, t in enumerate(mods):     # one diamond per twist: gold boon, red bane
             mx, my = cx + w / 2 + 16 + k * 18, ty + 14
             d.polygon([(mx, my - 6), (mx + 6, my), (mx, my + 6), (mx - 6, my)],
                       fill=BANE_RED if t in BANES else GOLD)
+        dim = 0.4 if st in ('locked', 'done') else 0
+        gx = cx + w / 2 + len(mods) * 18   # where the glyphs go on
+        if fish:                         # map_draw_fish: 8 x 5 squares of 2 px, landed = bright
+            fdim = fish_dim(dim, rank)
+            fa = int(255 * (1 - fdim))
+            fl, ft = round(gx + 16) - 8, round(ty + 14) - 5
+            for (x1, y1, x2, y2, c) in FISH_BOXES:
+                d.rectangle([fl + x1, ft + y1, fl + x2 - 1, ft + y2 - 1], fill=c + (fa,))
+            gx += 16
+        if rank:                         # results_rank_colour
+            d.text((lx2 - 20, ty + 14), rank, font=F26, fill=RANK_COLOUR.get(rank, RANK_COLOUR['D']), anchor='mm')
         if order:                        # map_draw_order_glyph: 5 x 4 art px, a darker lid line
-            dim = 0.4 if st in ('locked', 'done') else 0
             gold = tuple(round(c * (1 - dim)) for c in GOLD)
             lid = tuple(round((g * 0.55 + k * 0.45) * (1 - dim)) for g, k in zip(GOLD, INK))
-            ax = round((cx + w / 2 + 20 + len(mods) * 18) / 4) - 2
+            ax = round((gx + 20) / 4) - 2
             ay = round((ty + 14) / 4) - 2
             d.rectangle([ax * 4, ay * 4, (ax + 5) * 4 - 1, (ay + 4) * 4 - 1], fill=gold)
             d.rectangle([ax * 4, (ay + 1) * 4, (ax + 5) * 4 - 1, (ay + 2) * 4 - 1], fill=lid)
-    hmods = mods_of(nodes[hover]['mod']) if hover >= 0 else []
-    if hmods and not (scouted or node_state(nodes, hover, here) in ('go', 'current') or nodes[hover]['kind'] == 'boss'):
+    # labels must not run into each other (a long Big Fish label with its rank letter)
+    for p in range(len(label_boxes)):
+        for q in range(p + 1, len(label_boxes)):
+            _, ax1, ay1, ax2, ay2 = label_boxes[p]
+            _, bx1, by1, bx2, by2 = label_boxes[q]
+            if ax1 < bx2 and bx1 < ax2 and ay1 < by2 and by1 < ay2:
+                overlaps.append((label_boxes[p][0], label_boxes[q][0]))
+    if hover >= 0 and (nodes[hover].get('rank', '') or ''):
+        hover_panel = False              # map_draw_mod_panel: a robbed stop's twists/order/payout are spent
+    else:
+        hover_panel = hover >= 0
+    hfish = hover_panel and bool(nodes[hover].get('big_fish'))
+    hmods = mods_of(nodes[hover]['mod']) if hover_panel else []
+    if hmods and not (scouted or hfish or node_state(nodes, hover, here) in ('go', 'current') or nodes[hover]['kind'] == 'boss'):
         hmods = []                       # twists not shown yet (the boss house's twist always is)
-    horder = nodes[hover].get('order', '') if hover >= 0 else ''
+    horder = nodes[hover].get('order', '') if hover_panel else ''
     if hmods or horder:
         # map_draw_mod_panel: one "Title: text" line per twist, + the Risky line for a bane house,
         # + the ORDER line (always shown, so it also opens for an order without a twist)
@@ -983,6 +1131,8 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
         otitle = 'ORDER: '
         otext = '%s  +$%s bounty, +%d REP' % (horder, format(order_bounty(n['room'], horder), ','), ORDER_REP)
         w = 0
+        if hfish:
+            w = d.textlength('BIG FISH: ', font=F26) + d.textlength(BIGFISH_TEXT, font=F22)
         for t in hmods:
             title, text = MOD_TEXT[t]
             w = max(w, d.textlength(title + ': ', font=F26) + d.textlength(text, font=F22))
@@ -991,13 +1141,22 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
         if horder:
             w = max(w, d.textlength(otitle, font=F26) + d.textlength(otext, font=F22))
         w += 32
-        h = 16 + 36 * (len(hmods) + (1 if risky else 0) + (1 if horder else 0))
+        h = 16 + 36 * ((1 if hfish else 0) + len(hmods) + (1 if risky else 0) + (1 if horder else 0))
         x1 = min(n['x'] + 100, 1896 - w); y1 = n['y'] - 40
-        if x1 < n['x'] + 100: y1 = n['y'] - 70 - h    # no room on the right: above it
+        if x1 < n['x'] + 100:                          # no room on the right: above it
+            y1 = n['y'] - 70 - h
+            if y1 < 24 and n['x'] - 100 - w >= 24:     # no room above either: left of it
+                x1, y1 = n['x'] - 100 - w, n['y'] - 40
         x1 = max(24, min(x1, max(24, 1896 - w)))
         y1 = max(24, min(y1, 1056 - h))
         panel(x1, y1, x1 + w, y1 + h, GOLD)
+        assert 0 <= x1 and x1 + w <= 1920 and 0 <= y1 and y1 + h <= 1080, 'mod panel off the screen'
         y = y1 + 26
+        if hfish:
+            d.text((x1 + 16, y), 'BIG FISH: ', font=F26, fill=BIGFISH_GOLD, anchor='lm')
+            d.text((x1 + 16 + d.textlength('BIG FISH: ', font=F26), y + 1), BIGFISH_TEXT, font=F22, fill=GOLD,
+                   anchor='lm')
+            y += 36
         for t in hmods:
             title, text = MOD_TEXT[t]
             d.text((x1 + 16, y), title + ': ', font=F26, fill=BANE_RED if t in BANES else GOLD, anchor='lm')
@@ -1025,6 +1184,7 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
     panel(24, 1000, 24 + d.textlength(foot, font=F26) + 40, 1056)
     d.text((44, 1010), foot, font=F26, fill=UI_DIM)
     big.save(out)
+    return overlaps
 
 
 HOUSE_ROOMS = ('tutorial', 'h_cottage', 'h_townhouse', 'h_apartment', 'h_mansion')
@@ -1081,7 +1241,9 @@ def load_dump(path):
         nodes.append(dict(x=int(n['x']), y=int(n['y']), kind=kind, room=room_name(n.get('room'), kind),
                           next=[int(j) for j in n.get('next', [])], done=bool(n.get('done', False)),
                           mod=mods_of(n.get('modifier', n.get('mod', ''))), col=int(n.get('col', 0)),
-                          order=n.get('order', '') if isinstance(n.get('order', ''), str) else ''))
+                          order=n.get('order', '') if isinstance(n.get('order', ''), str) else '',
+                          big_fish=bool(n.get('big_fish', False)),
+                          rank=n.get('rank', '') if isinstance(n.get('rank', ''), str) else ''))
     here = int(data.get('node', 0))
     trail = [(int(t[0]), int(t[1])) for t in data.get('trail', [])]
     seed = int(data.get('seed', 1))
@@ -1093,7 +1255,8 @@ def dump_json(nodes, here, trail, seed):
     out = []
     for n in nodes:
         out.append(dict(x=n['x'], y=n['y'], kind=n['kind'], next=n['next'], done=n['done'], col=n['col'],
-                        modifier=n['mod'] if n['mod'] else '', room=n['room'] or '', order=n.get('order', '')))
+                        modifier=n['mod'] if n['mod'] else '', room=n['room'] or '', order=n.get('order', ''),
+                        big_fish=bool(n.get('big_fish')), rank=n.get('rank', '')))
     return 'MAP JSON: ' + json.dumps(dict(node=here, trail=[list(t) for t in trail], seed=seed, map=out))
 
 
@@ -1110,6 +1273,9 @@ def main():
     ap.add_argument('--first-run', action='store_true', help='the first run: the same as --runs 0')
     ap.add_argument('--runs', type=int, default=None, help='global.save.runs (default %d)' % TIP_RUNS)
     ap.add_argument('--notoriety', type=int, default=0, help='the run\'s notoriety level 0-5')
+    ap.add_argument('--hover-fish', action='store_true', help='--render: the mouse over the Big Fish (if any)')
+    ap.add_argument('--ranks', default='', help='--render: rank letters of robbed stops, e.g. 1:A,4:B '
+                    '(the trophy trail; "trail" = every house on the walked road to --at gets a rank)')
     a = ap.parse_args()
     runs = a.runs if a.runs is not None else (0 if a.first_run else TIP_RUNS)
     rules = Rules(runs=runs, notoriety=a.notoriety)
@@ -1123,6 +1289,19 @@ def main():
         # map_build's tries and map_try_build's kind rolls (map_roll_kinds until map_kinds_ok), per column count
         retry = {5: [0, 0, 0], 6: [0, 0, 0]}   # maps, build tries, kind rolls
         fallback = 0
+        fish = dict(maps=0, rooms={}, cols={})   # maps with a Big Fish, per room, per column
+        # Labels (map_draw_labels): walk one random road per map, robbing every house on it (the
+        # trophy trail's rank letters), and check the labels at every step. Labels with a fish
+        # or a rank must never overlap another label; other overlaps (0.8 twists / orders on the
+        # stops you can go to) are only counted.
+        from PIL import ImageFont
+        f26 = ImageFont.truetype(f'{P}/datafiles/LilitaOne-Regular.ttf', 26)
+        measure = lambda txt: f26.getlength(txt)
+        lab = dict(views=0, old=0, was=0)
+        # the fish's dim (map_draw_labels): a fish missed at rank D is dimmed even as the current stop
+        assert fish_dim(0, 'D') == 0.4 and fish_dim(0.4, 'D') == 0.4, 'a rank-D Big Fish must be dimmed'
+        assert all(fish_dim(d, r) == 0 for d in (0, 0.4) for r in 'SABC'), 'a landed Big Fish must be bright'
+        assert fish_dim(0, '') == 0 and fish_dim(0.4, '') == 0.4, 'an unrobbed Big Fish dims like its label'
         for s in range(a.test):
             st = {}
             m, t = build(s, rules, st)
@@ -1135,6 +1314,27 @@ def main():
             stats['cols%d' % mid] += 1
             retry[mid][0] += 1; retry[mid][1] += t; retry[mid][2] += st.get('rolls', 0)
             stats['mods'] += sum(1 for n in m if n['mod'])
+            walk = random.Random(10007 + s)           # not the map's own random numbers
+            road = walk.choice(paths(m))
+            mm = [dict(x) for x in m]
+            for k in range(len(road) + 1):
+                here = road[k - 1] if k else 0
+                for i in road[:k]:
+                    mm[i]['done'] = True
+                    if mm[i]['kind'] == 'house':
+                        mm[i]['rank'] = walk.choice('SABCD')
+                lab['views'] += 1
+                bad = label_overlaps(mm, here, False, measure)
+                was = label_overlaps(mm, here, False, measure, old=True)
+                for (i, j) in bad:
+                    assert (i, j) in was, 'seed %d at %d: labels %d and %d overlap (not in 0.8)' % (s, here, i, j)
+                lab['old'] += 1 if bad else 0
+                lab['was'] += 1 if was else 0
+            for n in m:
+                if n.get('big_fish'):
+                    fish['maps'] += 1
+                    fish['rooms'][n['room']] = fish['rooms'].get(n['room'], 0) + 1
+                    fish['cols'][n['col']] = fish['cols'].get(n['col'], 0) + 1
             for n in m:
                 if n['kind'] == 'house' and order_items(n['room']):
                     od['houses'] += 1
@@ -1148,6 +1348,8 @@ def main():
                         od['bounty'] += order_bounty(n['room'], n['order'])
                 if n['kind'] != 'house' or n['room'] not in TWIST_ROOMS:
                     continue
+                if n.get('big_fish'):
+                    continue             # its double is map_roll_big_fish's, not map_roll_mods'
                 mods = mods_of(n['mod'])
                 tw['houses'] += 1
                 tw['twisted'] += 1 if mods else 0
@@ -1184,6 +1386,18 @@ def main():
             assert tw['col2_doubles'] > 0, 'N1+: no double twist in column 2'
         if a.notoriety == 0:
             assert tw['col2_doubles'] == 0, 'N0: double twist in column 2'
+        print('big fish: %.1f%% of maps have one (expect ~%s); rooms %s; columns %s' % (
+            pc(fish['maps'], a.test - fallback),
+            '0 on first / gentle runs' if (rules.first_run or rules.gentle) else '55-60%',
+            ', '.join('%s %d' % kv for kv in sorted(fish['rooms'].items())),
+            ', '.join('%d: %d' % kv for kv in sorted(fish['cols'].items()))))
+        if rules.first_run or rules.gentle:
+            assert fish['maps'] == 0, 'big fish on a first / gentle run'
+        elif a.test >= 500:
+            fshare = fish['maps'] / max(1, a.test - fallback)
+            assert 0.45 <= fshare <= BIGFISH_CHANCE + 0.03, 'big fish share %.3f' % fshare
+        print('labels: %d map views along a robbed road; no overlap that 0.8 labels did not have; views with '
+              'an overlap: %d (0.8 labels: %d)' % (lab['views'], lab['old'], lab['was']))
         oshare = pc(od['ordered'], od['houses'])
         print('orders: %.1f%% of %d eligible houses carry one (expect 45-55%%); avg bounty $%.0f; per room %s' % (
             oshare, od['houses'], od['bounty'] / max(1, od['ordered']),
@@ -1204,10 +1418,24 @@ def main():
             k = here
             while k != 0:
                 trail.append((prev[k], k)); m[k]['done'] = True; k = prev[k]
-        render(m, out, here=here, trail=trail, scouted=a.scouted, hover=a.hover, seed=s, goal=runs < TIP_RUNS,
-               picks=3 - (1 if a.notoriety >= 2 else 0), notoriety=a.notoriety)
-        print('saved', out, ' '.join('%d:%s%s%s' % (i, n['room'] or n['kind'], ('/' + '+'.join(n['mod'])) if n['mod'] else '',
-                                                   ('[%s]' % n['order']) if n.get('order') else '') for i, n in enumerate(m)))
+        if a.ranks == 'trail':   # every house walked through so far (and where you stand) got a rank
+            for k, (u, v) in enumerate(trail):
+                if m[v]['kind'] == 'house':
+                    m[v]['rank'] = 'SABCD'[(s + k) % 5]
+        elif a.ranks:
+            for part in a.ranks.split(','):
+                k, r = part.split(':')
+                m[int(k)]['rank'] = r; m[int(k)]['done'] = True
+        hover = a.hover
+        if a.hover_fish:
+            hover = next((i for i, n in enumerate(m) if n.get('big_fish')), a.hover)
+        overlaps = render(m, out, here=here, trail=trail, scouted=a.scouted, hover=hover, seed=s, goal=runs < TIP_RUNS,
+                          picks=3 - (1 if a.notoriety >= 2 else 0), notoriety=a.notoriety)
+        if overlaps:
+            print('   WARNING: label panels overlap:', overlaps)
+        print('saved', out, ' '.join('%d:%s%s%s%s' % (i, n['room'] or n['kind'], ('/' + '+'.join(n['mod'])) if n['mod'] else '',
+                                                     ('[%s]' % n['order']) if n.get('order') else '',
+                                                     ' FISH' if n.get('big_fish') else '') for i, n in enumerate(m)))
         if a.write_json:
             jpath = os.path.join(a.out, 'map_seed%d.json' % s)
             open(jpath, 'w').write(dump_json(m, here, trail, s) + '\n')
@@ -1217,8 +1445,10 @@ def main():
     if a.json:
         data, here, trail, seed = load_dump(a.json)
         out = os.path.join(a.out, 'map_json.png')
-        render(data, out, here=here, trail=trail, scouted=a.scouted, hover=a.hover, seed=seed)
+        overlaps = render(data, out, here=here, trail=trail, scouted=a.scouted, hover=a.hover, seed=seed)
         print('saved', out)
+        if overlaps:
+            print('   WARNING: label panels overlap:', overlaps)
 
 if __name__ == '__main__':
     main()

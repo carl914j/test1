@@ -24,7 +24,15 @@
 ///     From column 3 on a house can have a DOUBLE twist: one boon and one bane (never power +
 ///     trigger, never key + bolts in the cottage: each would leave the bane with nothing to do).
 ///     You see the twists of the stops you can go to; the shop's Town map shows them all.
-///   A node: { x, y (GUI px on the 1920x1080 map), kind, room, next (node numbers), done, modifier, col }.
+///   BIG FISH (1.0, map_roll_big_fish): on BIGFISH_CHANCE of the maps one townhouse or penthouse
+///     from column BIGFISH_COL on is the Big Fish: a gold fish on its label, always a double twist,
+///     its twists always shown, and always a road to the mansion that skips it (a real fork).
+///     Robbed at rank C or better it offers a 3-card Crew Kit draft (perk_offer_count), at rank
+///     B or better +BIGFISH_REP REP on top of the bane pay (house_rate in scr_score).
+///   TROPHY TRAIL: every rated house is logged in global.run.log ({node, rank}, house_rate), and
+///     the map shows the rank letter at the end of that stop's label (map_node_rank).
+///   A node: { x, y (GUI px on the 1920x1080 map), kind, room, next (node numbers), done, modifier, col,
+///   order, big_fish } (read big_fish only through map_is_big_fish: old nodes have no field).
 ///   node.modifier is "" (no twist) or an array of twist ids, the boon first: ["big"], ["key", "bolts"].
 ///   Read it (and global.house_mod_next) only through map_mods_of.
 ///   tools/render_map.py is a Python copy of this file: it tests thousands of maps and draws them.
@@ -62,6 +70,13 @@
 #macro TWIST_TRIGGER_ALARM 6      // Hair trigger: seconds from the alarm to the police (ALARM_TIME is 10)
 #macro TWIST_TRIGGER_SEE   1.25   // Hair trigger: cameras fill the eye meter this much faster
 #macro TWIST_BANE_COLOUR   make_color_rgb(235, 64, 52)   // red diamond and title of a bane
+
+// The Big Fish (1.0): one opt-in elite house per map (map_roll_big_fish, see the top of this file)
+#macro BIGFISH_CHANCE 0.6    // share of the maps with a Big Fish
+#macro BIGFISH_COL    3      // the first column that can have it
+#macro BIGFISH_REP    2      // extra REP it pays at rank B or better (TWIST_BANE_RANK badges)
+#macro BIGFISH_CARDS  3      // Crew Kit cards it offers at rank C or better (perk_offer_count)
+#macro BIGFISH_GOLD   make_color_rgb(255, 196, 64)   // the fish glyph and the BIG FISH titles
 
 // Fence Orders (0.8): the fence wants one named item from a house (see the end of this file)
 #macro ORDER_CHANCE      0.5   // share of the 2.5D route houses (not the mansion) that carry an order
@@ -136,7 +151,8 @@ function map_debug_dump() {
         var _mod_out = (array_length(_mods) == 0) ? "" : _mods;
         var _row = {
             x: _n.x, y: _n.y, kind: _n.kind, next: _n.next, done: _n.done, col: _n.col,
-            modifier: _mod_out, order: map_order_of(_n)
+            modifier: _mod_out, order: map_order_of(_n),
+            big_fish: map_is_big_fish(_n), rank: map_node_rank(_i)
         };
         // The JSON key stays "room" for tools/render_map.py; set by name because `room` is a
         // GameMaker built-in global and must not be used as a literal key or dot field.
@@ -168,6 +184,7 @@ function map_try_build() {
         map_roll_kinds(_cols);
         if (map_kinds_ok()) {
             map_roll_mods();
+            map_roll_big_fish();   // after the twists: the Big Fish gets its own double
             map_roll_orders();   // Fence Orders (the end of this file)
             return true;
         }
@@ -400,6 +417,57 @@ function map_roll_mods() {
             _node.modifier = [ map_roll_twist(_bane, _node.rm, "") ];
         }
     }
+}
+
+/// Run by map_try_build right after map_roll_mods: maybe makes one house the BIG FISH.
+/// Never on gentle first nights (map_gentle_run) or the very first run. Else with chance
+/// BIGFISH_CHANCE one house is picked (uniformly) among the townhouses and penthouses from
+/// column BIGFISH_COL on that the route can skip (map_big_fish_avoidable): never the cottage
+/// (the easy house; its double twist is weak). It gets big_fish = true and a new double twist
+/// (map_roll_double: one boon + one bane, never power + trigger), whatever map_roll_mods gave it.
+/// No candidate: no Big Fish on this map. tools/render_map.py has a copy (same random order).
+function map_roll_big_fish() {
+    if (map_gentle_run()) return;
+    if (variable_global_exists("save") && global.save.runs == 0) return;
+    if (random(1) >= BIGFISH_CHANCE) return;
+    var _cands = [];
+    for (var _i = 0; _i < map_count(); _i++) {
+        var _node = global.map[_i];
+        if (_node.kind != "house") continue;
+        if (_node.rm != h_townhouse && _node.rm != h_apartment) continue;
+        if (_node.col < BIGFISH_COL) continue;
+        if (!map_big_fish_avoidable(_i)) continue;
+        array_push(_cands, _i);
+    }
+    if (array_length(_cands) == 0) return;
+    var _fish = global.map[_cands[irandom(array_length(_cands) - 1)]];
+    _fish.big_fish = true;
+    _fish.modifier = map_roll_double(_fish.rm);
+}
+
+/// Is there a way from the hideout to the mansion that does not pass stop _i? Worked out from
+/// the mansion backwards like map_kinds_ok: _ok[j] is true when a way on from j to the mansion
+/// skips _i. map_kinds_ok already made every way good (a shop, 3-4 houses), so that one is too.
+function map_big_fish_avoidable(_i) {
+    var _count = map_count();
+    var _ok = array_create(_count, false);
+    _ok[_count - 1] = true;   // the mansion
+    for (var _j = _count - 2; _j >= 0; _j--) {
+        if (_j == _i) continue;   // stays false: this way passes _i
+        var _next = global.map[_j].next;
+        for (var _k = 0; _k < array_length(_next); _k++) {
+            if (_ok[_next[_k]]) {
+                _ok[_j] = true;
+                break;
+            }
+        }
+    }
+    return _ok[0];
+}
+
+/// Is map stop _node the Big Fish? (Old nodes and saves have no big_fish field.)
+function map_is_big_fish(_node) {
+    return variable_struct_exists(_node, "big_fish") && _node.big_fish;
 }
 
 /// Share of the houses that get a twist: TWIST_CHANCE, or NOTORIETY_TWIST_CHANCE from N1 on.
@@ -649,9 +717,10 @@ function map_node_name(_node) {
 /// Are the twists of node _i shown (it has at least one)? Always for the stops you can go to and where you are;
 /// for all of them once the shop's Town map was bought (global.run.scouted).
 /// The mansion's twist (only ever the N5 Hair trigger, map_roll_mods) is always shown: the
-/// player chose it on the planning board.
+/// player chose it on the planning board. So are the Big Fish's (the fork must be readable).
 function map_mod_shown(_i) {
     if (array_length(map_mods_of(global.map[_i].modifier)) == 0) return false;
+    if (map_is_big_fish(global.map[_i])) return true;   // the Big Fish's twists: always shown
     if (global.run.scouted) return true;
     if (global.map[_i].kind == "boss") return true;
     var _state = map_node_state(_i);
@@ -1180,6 +1249,14 @@ function map_draw_ring(_i, _hover) {
 /// diamond per twist when its twists are shown (18 px each): gold for a boon, red for a bane,
 /// and after them a small gold crate when the house carries a Fence Order (always shown, 24 px).
 /// Green where you are, white where you can go, grey otherwise.
+/// The Big Fish shows its two diamonds (always shown, map_mod_shown) and after them a gold fish
+/// (16 px, map_draw_fish), before the order crate; its label sits a quarter of its glyph width
+/// left of the stop so it keeps clear of both neighbouring columns. A robbed stop (the trophy trail,
+/// map_node_rank) shows only its rank letter (30 px, in its rank colour) and, if it was the Big
+/// Fish, the fish: bright when landed at rank C or better, dimmed at rank D (also while it is the
+/// current stop, right after the house). Its twists and order are spent, so they go. Labels with a fish or a rank leave out
+/// "The " ("Penthouse"): the labels of two stops in a row must not run into each other
+/// (tools/render_map.py --test checks it).
 function map_draw_labels(_hover) {
     draw_set_valign(fa_middle);
     draw_set_halign(fa_left);
@@ -1190,25 +1267,79 @@ function map_draw_labels(_hover) {
         var _col = UI_TEXT_DIM;
         if (_state == "go") _col = UI_TEXT;
         if (_state == "current") _col = UI_GREEN;
-        var _w = ui_text_width(_text, 26);
+        var _fish = map_is_big_fish(_node);
+        var _rank = map_node_rank(_i);
         var _mods = map_mod_shown(_i) ? map_mods_of(_node.modifier) : [];
-        var _extra = 18 * array_length(_mods);
         var _order = map_order_of(_node);
+        if (_rank != "") {                 // robbed: only the trophy is left
+            _mods = [];
+            _order = "";
+        }
+        if ((_fish || _rank != "") && string_copy(_text, 1, 4) == "The ") _text = string_delete(_text, 1, 4);
+        var _w = ui_text_width(_text, 26);
+        var _extra = 18 * array_length(_mods);
+        if (_fish) _extra += 16;          // room for the fish
         if (_order != "") _extra += 24;   // room for the order crate
-        var _x1 = _node.x - _w * 0.5 - 14;
+        if (_rank != "") _extra += 30;    // room for the rank letter
+        // a Big Fish label moves a quarter of its glyphs to the left, so it reaches less far into
+        // the next column's label (half would hit the column before it; render_map.py --test)
+        var _cx = _node.x - (_fish ? round(_extra / 4) : 0);
+        var _x1 = _cx - _w * 0.5 - 14;
+        var _x2 = _cx + _w * 0.5 + 14 + _extra;
         var _y = _node.y + 56 + 14;   // 14 art px below the node, middle of the panel
-        draw_panel_ui(_x1, _y - 18, _node.x + _w * 0.5 + 14 + _extra, _y + 18, 1, (_i == _hover) ? HUD_GOLD : UI_BORDER);
+        draw_panel_ui(_x1, _y - 18, _x2, _y + 18, 1, (_i == _hover) ? HUD_GOLD : UI_BORDER);
         ui_text(_x1 + 14, _y, _text, 26, _col, 1);
         for (var _k = 0; _k < array_length(_mods); _k++) {
             var _dcol = map_mod_is_bane(_mods[_k]) ? TWIST_BANE_COLOUR : HUD_GOLD;
-            map_draw_diamond(_node.x + _w * 0.5 + 16 + _k * 18, _y, _dcol);
+            map_draw_diamond(_cx + _w * 0.5 + 16 + _k * 18, _y, _dcol);
         }
-        if (_order != "") {
-            // after the diamonds; dimmed like the name on stops you can no longer go to
-            var _dim = (_state == "locked" || _state == "done") ? 0.4 : 0;
-            map_draw_order_glyph(_node.x + _w * 0.5 + 20 + array_length(_mods) * 18, _y, _dim);
+        // dimmed like the name on stops you can no longer go to
+        var _dim = (_state == "locked" || _state == "done") ? 0.4 : 0;
+        var _gx = _cx + _w * 0.5 + array_length(_mods) * 18;   // where the glyphs go on
+        if (_fish) {
+            var _fish_dim = _dim;
+            if (_rank == "D") _fish_dim = max(_dim, 0.4);     // missed: dimmed, even as the current stop
+            else if (_rank != "") _fish_dim = 0;               // landed (rank C or better): bright
+            map_draw_fish(_gx + 16, _y, _fish_dim);
+            _gx += 16;
+        }
+        if (_order != "") map_draw_order_glyph(_gx + 20, _y, _dim);
+        if (_rank != "") {
+            draw_set_halign(fa_center);
+            ui_text(_x2 - 20, _y, _rank, 26, results_rank_colour(_rank), 1);
+            draw_set_halign(fa_left);
         }
     }
+}
+
+/// The rank letter a robbed stop _i got ("S" ... "D"), or "" when it was not rated in this run.
+/// Read from global.run.log (house_rate pushes { node, rank } per rated house); the last wins.
+function map_node_rank(_i) {
+    if (!variable_struct_exists(global.run, "log")) return "";
+    var _log = global.run.log;
+    var _rank = "";
+    for (var _k = 0; _k < array_length(_log); _k++) {
+        if (_log[_k].node == _i) _rank = _log[_k].rank;
+    }
+    return _rank;
+}
+
+/// The gold Big Fish on a map label: 16 x 10 GUI px of 2 px squares (like map_draw_diamond),
+/// centred on (_x, _y): a 3-row body with a round nose to the right, a 2-px tail fork to the
+/// left and one MAP_INK eye. _dim > 0 draws it see-through (alpha 1 - _dim; 0.4 on stops you
+/// can no longer go to, like the order crate).
+function map_draw_fish(_x, _y, _dim = 0) {
+    var _a = 1 - _dim;
+    var _l = round(_x) - 8;   // the 8 x 5 grid of 2 px squares
+    var _t = round(_y) - 5;
+    draw_box(_l, _t, _l + 2, _t + 2, BIGFISH_GOLD, _a);                  // tail, top tip
+    draw_box(_l, _t + 8, _l + 2, _t + 10, BIGFISH_GOLD, _a);             // tail, bottom tip
+    draw_box(_l + 2, _t + 2, _l + 4, _t + 4, BIGFISH_GOLD, _a);          // tail fork, top
+    draw_box(_l + 2, _t + 6, _l + 4, _t + 8, BIGFISH_GOLD, _a);          // tail fork, bottom
+    draw_box(_l + 4, _t + 4, _l + 6, _t + 6, BIGFISH_GOLD, _a);          // where the tail joins
+    draw_box(_l + 6, _t + 2, _l + 14, _t + 8, BIGFISH_GOLD, _a);         // body: 3 rows
+    draw_box(_l + 14, _t + 4, _l + 16, _t + 6, BIGFISH_GOLD, _a);        // the nose
+    draw_box(_l + 10, _t + 2, _l + 12, _t + 4, MAP_INK, _a);             // the eye
 }
 
 /// A small diamond: "this house has a twist" (gold: a boon, TWIST_BANE_COLOUR: a bane).
@@ -1222,15 +1353,23 @@ function map_draw_diamond(_x, _y, _col = HUD_GOLD) {
 /// shown: one "Title: text" line per twist (a bane's title in red, a boon's in gold), and for
 /// a bane house a gold line saying what it pays. A house with a Fence Order adds a gold
 /// "ORDER: Necklace  +$450 bounty, +1 REP" line (always shown, so the panel also opens for an
-/// order without a twist). The panel grows with its lines and always stays on the 1920x1080 screen.
+/// order without a twist). The Big Fish starts with a "BIG FISH: what it pays" line (its twists
+/// are always shown). The panel grows with its lines and always stays on the 1920x1080 screen
+/// (at most 5 lines: fish + 2 twists + Risky + order, 196 px high). A robbed stop (it has a
+/// rank in global.run.log) shows no panel: its twists, order and Big Fish payout are spent
+/// (matches map_draw_labels, which shows only its rank letter).
 function map_draw_mod_panel(_i) {
     if (_i < 0 || _i >= map_count()) return;
+    if (map_node_rank(_i) != "") return;  // robbed: twists, order and the Big Fish payout are spent (matches map_draw_labels)
     var _node = global.map[_i];
     // The Hair trigger's alarm as this stop will really give it (the Mansion keeps its floor)
     var _alarm_s = notoriety_alarm_time(notoriety(), true, _node.rm == h_mansion);
     var _mods = map_mod_shown(_i) ? map_mods_of(_node.modifier) : [];
     var _order = map_order_of(_node);
     if (array_length(_mods) == 0 && _order == "") return;
+    var _fish = map_is_big_fish(_node);
+    var _fish_title = "BIG FISH: ";
+    var _fish_text = string(BIGFISH_CARDS) + "-card Crew Kit at rank C+, +" + string(BIGFISH_REP) + " REP at B+";
     var _risky = map_mods_bane(_mods);
     var _risky_text = "Risky: +" + string(round(TWIST_BANE_CASH * 100)) + "% cash, +" + string(TWIST_BANE_REP)
         + " REP at rank B or better";
@@ -1239,6 +1378,7 @@ function map_draw_mod_panel(_i) {
         + string(ORDER_REP) + " REP";
     // How wide: the longest line
     var _w = 0;
+    if (_fish) _w = ui_text_width(_fish_title, 26) + ui_text_width(_fish_text, 22);
     for (var _k = 0; _k < array_length(_mods); _k++) {
         var _title = map_mod_title(_mods[_k]) + ": ";
         _w = max(_w, ui_text_width(_title, 26) + ui_text_width(map_mod_text(_mods[_k], _alarm_s), 22));
@@ -1246,18 +1386,30 @@ function map_draw_mod_panel(_i) {
     if (_risky) _w = max(_w, ui_text_width(_risky_text, 22));
     if (_order != "") _w = max(_w, ui_text_width(_order_title, 26) + ui_text_width(_order_text, 22));
     _w += 32;
-    var _lines = array_length(_mods) + (_risky ? 1 : 0) + ((_order != "") ? 1 : 0);
+    var _lines = (_fish ? 1 : 0) + array_length(_mods) + (_risky ? 1 : 0) + ((_order != "") ? 1 : 0);
     var _h = 16 + 36 * _lines;
-    // Right of the stop; no room there: above it instead. Then kept on the screen.
+    // Right of the stop; no room there: above it instead; no room above either (a tall panel
+    // over the top row would sit on the stop's own house): left of the stop. Then kept on the screen.
     var _x1 = min(_node.x + 100, 1896 - _w);
     var _y1 = _node.y - 40;
-    if (_x1 < _node.x + 100) _y1 = _node.y - 70 - _h;
+    if (_x1 < _node.x + 100) {
+        _y1 = _node.y - 70 - _h;
+        if (_y1 < 24 && _node.x - 100 - _w >= 24) {
+            _x1 = _node.x - 100 - _w;
+            _y1 = _node.y - 40;
+        }
+    }
     _x1 = clamp(_x1, 24, max(24, 1896 - _w));
     _y1 = clamp(_y1, 24, 1056 - _h);
     draw_panel_ui(_x1, _y1, _x1 + _w, _y1 + _h, 1, HUD_GOLD);
     draw_set_halign(fa_left);
     draw_set_valign(fa_middle);
     var _y = _y1 + 26;
+    if (_fish) {
+        ui_text(_x1 + 16, _y, _fish_title, 26, BIGFISH_GOLD, 1);
+        ui_text(_x1 + 16 + ui_text_width(_fish_title, 26), _y + 1, _fish_text, 22, HUD_GOLD, 1);
+        _y += 36;
+    }
     for (var _k = 0; _k < array_length(_mods); _k++) {
         var _title = map_mod_title(_mods[_k]) + ": ";
         var _col = map_mod_is_bane(_mods[_k]) ? TWIST_BANE_COLOUR : HUD_GOLD;

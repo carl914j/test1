@@ -1562,3 +1562,66 @@ the getaway stamp) and fails on any overlap.
   next to the SP chip and its countdown, the getaway stamp over the room-name banner area.
 - The burglar slides the way they FACED at the exit: walking into a side exit looks right, backing
   into one slides the wrong way.
+
+## 19. Big fish and the trophy trail (1.0)
+
+**What it is.** Every map now tries to have one headline decision. On 60% of the maps
+(`BIGFISH_CHANCE`) one house is the **BIG FISH**: a hard house that is the only reliable way to grow
+your Crew Kit mid-run. It is always opt-in: the route always has a road to the Mansion that skips it,
+so it is a real fork (rob it, or play it safe).
+- **Where:** a townhouse or a penthouse (never the cottage, never the tutorial), from column 3 on
+  (`BIGFISH_COL`), at most one per map. It is picked uniformly among the houses the route can skip
+  (`map_big_fish_avoidable`: a road 0 -> Mansion that does not pass it). `map_kinds_ok` already makes
+  every road have a shop and 3-4 houses, so the skipping road is a normal, valid road.
+- **Never** on the gentle first nights (`map_gentle_run`: the first 3 runs at N0) or the very first run.
+- **Always a double twist:** one boon + one bane (`map_roll_double`, so never Power cut + Hair
+  trigger), rolled after the normal twists and replacing whatever the house had.
+- **Always visible:** a gold fish (16 x 10 px) on its map label, and its twists are shown even
+  without the shop's Town map. The label shows the two twist diamonds (gold boon, red bane), then
+  the fish, then the Fence Order crate if it has one; it sits a quarter of its glyph width left of
+  the stop so it keeps clear of the labels in both neighbouring columns. Hover it for the panel: a first line
+  `BIG FISH: 3-card Crew Kit at rank C+, +2 REP at B+`, then the two twists, the Risky line and the
+  Fence Order line if it has one (5 lines at most, kept on screen; a tall panel on the top row that
+  has no room on the right or above now opens to the LEFT of the stop instead of covering its house).
+- **What it pays:** at rank C or better the Crew Kit draft offers **3 cards** (`BIGFISH_CARDS`,
+  instead of 2 at B/C) under a gold `BIG FISH: pick 1 of 3` header; at rank B or better **+2 REP**
+  (`BIGFISH_REP`) on top of the normal bane pay (+30% cash, +1 REP). The results panel's bane line
+  then reads **Big fish** (gold) `bonus +$X  +3 REP` instead of `Bane bonus` (same line, no layout
+  change). At rank C the bane pays nothing, so there is no line: the 3-card draft is the reward. At
+  rank D: nothing (no draft, as for any house).
+
+**The trophy trail.** Every rated house is logged in `global.run.log` (`{node, rank}`, house_rate).
+On the map a robbed stop keeps its rank letter at the end of its label, in the rank colour (S gold,
+A green, B blue, C white, D grey). A robbed Big Fish keeps its fish: bright when landed (rank C or
+better), dimmed at D. A robbed stop no longer shows its twists and order (they are spent), and labels
+with a fish or a rank drop "The " ("Penthouse B") so two labels in a row never run into each other.
+
+**How to test:**
+1. Start runs (after the first three, or at N1+) until a gold fish shows on a label; hover it and
+   read the panel. Check that a road to the Mansion avoids it.
+2. Rob it at rank C (exactly one badge): no results line for the bane, the
+   draft shows 3 cards with the gold `BIG FISH: pick 1 of 3` header.
+3. Rob it (another run) at rank B or better: the results line says `Big fish bonus +$X  +3 REP`, the
+   draft has 3 cards, and the REP at the end of the run includes the +2.
+4. Rob it at rank D: no draft, the fish on the map stays dim (including right after the house,
+   while it is the current stop).
+5. Back on the map after each house: the robbed stop shows its rank letter; the Big Fish shows the
+   fish bright (C+) next to it.
+
+Note: house_start uses up `global.house_big_next`, so the next house (or a house launched on its own
+from the IDE) is never a Big Fish.
+
+**Tool checks:**
+- `python3 tools/render_map.py --test 2000` (and `--notoriety 1..5`, `--first-run`, `--runs 1`): at
+  most one Big Fish, column 3+, townhouse / penthouse, a [boon, bane] double obeying the double rules,
+  a road that skips it (two ways: the backwards walk and the path list), none on first / gentle runs,
+  the share of maps with one (61% at N0 runs 3, 60% at N1-N5, 0% gentle). It also walks one robbed
+  road per map and checks that no label overlaps another label unless it did so in 0.8 already.
+  `--render S --hover-fish` draws the fish and its panel; `--ranks trail` (or `--ranks 4:A,9:B`)
+  draws rank letters; dumps (`map_debug_dump`) now carry `big_fish` and `rank`.
+- `python3 tools/perk_sim.py`: Big Fish offers S/A/B/C 3 cards (fewer only from a dry pool), D 0, at
+  most one stealth card.
+- `python3 tools/results_sim.py`: the worst-case `Big fish bonus +$9,999  +6 REP` line fits the
+  panel and overlaps nothing.
+- `python3 tools/twist_sim.py`: the Big Fish payout table (bane pay + 2 REP at B+, 3 cards at C+);
+  its twist share now leaves the Big Fish out (its double is not map_roll_mods').

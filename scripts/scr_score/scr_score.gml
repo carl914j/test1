@@ -248,7 +248,10 @@ function house_start() {
         nerve_slip_hold: false,
         // The HEY! slip window (slip_step, below): true once this house's one slip is used up
         slip_used: false,
+        // The Big Fish of the route map (scr_map): set by map_enter for the stop you came in by
+        big_fish: variable_global_exists("house_big_next") && global.house_big_next,
     };
+    global.house_big_next = false;   // used up: a restarted room or the next house is no Big Fish
     slip_reset();   // no slip window carried over from the last house (slip_step)
     global.or_slam_t = 0;   // no OR chip slam carried over from the last house (loot_pickup_fx)
     // The Fence Order of the stop you came in by. It needs the new global.house, so it runs
@@ -452,6 +455,12 @@ function house_rate(_cash) {
     global.run.cash += _bane_bonus;
     global.run.rep_gain += _bane_rep;
 
+    // --- The Big Fish (scr_map) pays BIGFISH_REP more at rank B or better (its 3-card Crew Kit
+    //     draft at rank C or better is perk_offer_count in scr_run)
+    var _big_fish = variable_struct_exists(_h, "big_fish") && _h.big_fish;
+    var _big_rep = (_big_fish && _count >= TWIST_BANE_RANK) ? BIGFISH_REP : 0;
+    global.run.rep_gain += _big_rep;
+
     // --- A filled Fence Order (scr_map) pays its bounty and ORDER_REP at ANY rank: you got out
     //     with the item (a bust never comes here)
     var _order = "";
@@ -483,6 +492,11 @@ function house_rate(_cash) {
     // Only count the house as robbed when something was actually stolen
     if (_h.loot_taken > 0) global.run.houses += 1;
 
+    // The trophy trail: the map shows this stop's rank letter from now on (map_node_rank)
+    if (variable_struct_exists(global.run, "log")) {
+        array_push(global.run.log, { node: global.run.node, rank: _ranks[_count] });
+    }
+
     return {
         time: _time,
         par: _h.par,
@@ -495,6 +509,8 @@ function house_rate(_cash) {
         bane: _bane,               // the house had a bane twist (scr_map)
         bane_bonus: _bane_bonus,   // extra cash it paid (0 below rank B)
         bane_rep: _bane_rep,       // extra REP it paid (0 below rank B)
+        big_fish: _big_fish,       // the house was the Big Fish (scr_map)
+        big_rep: _big_rep,         // extra REP the Big Fish paid (0 below rank B)
         order: _order,             // the house's Fence Order ("" = none, scr_map)
         order_filled: _order_filled,
         order_bonus: _order_bonus, // the bounty it paid (0 when missed)
@@ -890,14 +906,19 @@ function results_draw_confetti(_fx) {
 
 /// The house's bane bonus (the TWISTS track adds bane_bonus and bane_rep to global.results),
 /// centred on _x at _y: "Bane bonus +$X  +N REP", counting up with the bonus (_count 0..1).
-/// Draws nothing when the results have no bane bonus.
+/// The Big Fish (_r.big_fish) says "Big fish bonus +$X  +N REP" (gold) instead, its REP being
+/// bane_rep + big_rep: the same line, so the panel's layout does not change.
+/// Draws nothing when the results have no bane bonus (and no Big Fish REP).
 function results_draw_bane(_r, _x, _y, _count) {
     if (!variable_struct_exists(_r, "bane_bonus")) return;
-    if (_r.bane_bonus <= 0) return;
+    var _fish = variable_struct_exists(_r, "big_fish") && _r.big_fish;
     var _rep = 0;
     if (variable_struct_exists(_r, "bane_rep")) _rep = _r.bane_rep;
+    if (_fish && variable_struct_exists(_r, "big_rep")) _rep += _r.big_rep;
+    if (_r.bane_bonus <= 0 && !(_fish && _rep > 0)) return;
     var _px = 24;
-    var _part1 = "Bane";
+    var _part1 = _fish ? "Big fish" : "Bane";
+    var _col1 = _fish ? BIGFISH_GOLD : RESULTS_BANE_COLOUR;
     var _part2 = " bonus +" + money_string(round(_r.bane_bonus * _count));
     var _part3 = "  +" + string(round(_rep * _count)) + " REP";
     var _w1 = ui_text_width(_part1, _px);
@@ -905,7 +926,7 @@ function results_draw_bane(_r, _x, _y, _count) {
     var _w3 = ui_text_width(_part3, _px);
     var _left = round(_x - (_w1 + _w2 + _w3) / 2);
     draw_set_halign(fa_left);
-    ui_text(_left, _y, _part1, _px, RESULTS_BANE_COLOUR, 1);
+    ui_text(_left, _y, _part1, _px, _col1, 1);
     ui_text(_left + _w1, _y, _part2, _px, HUD_GOLD, 1);
     ui_text(_left + _w1 + _w2, _y, _part3, _px, c_white, 1);
     draw_set_halign(fa_center);

@@ -14,7 +14,8 @@ It checks (exit code 1 if any fails):
   * a skip at any frame >= RESULTS_MIN_WAIT lands on ALL_SHOWN, replays no tick or stamp, plays
     the slam at most once, and a second press closes the panel,
   * every tally tick pitch is within 0.9 .. 1.3,
-  * layout (0.8, 0.9): the right-column lines (+REP 500, bonus 550, bane 596, Fence Order 636),
+  * layout (0.8, 0.9, 1.0): the right-column lines (+REP 500, bonus 550, bane 596 - or the Big Fish's
+    "Big fish bonus +$9,999  +6 REP" in its place - Fence Order 636),
     the close-calls line (648) and the getaway's "Spare 0.8 s  +$40 by a hair" line (680, 0.9)
     in the left column and the "Press E" prompt (py2 - 50 = py1 + 710) never overlap, at their real sizes (24-36 px) with the longest texts, and stay in the panel,
   * juice: for each impact event the trauma is 0 within 45 frames, every camera offset is a
@@ -265,6 +266,8 @@ def layout_checks():
         ('+REP', text_box(rx, py1 + 500, '+6 REP', 36, 'c')),
         ('bonus', text_box(rx, py1 + 550, 'Bonus +$1,234', 30, 'c')),
         ('bane', text_box(rx, py1 + 596, 'Bane bonus +$1,234  +1 REP', 24, 'c')),
+        # the Big Fish (1.0) says this on the bane line instead (bane_rep + big_rep): worst case
+        ('big fish', text_box(rx, py1 + 596, 'Big fish bonus +$9,999  +6 REP', 24, 'c')),
         ('order', text_box(rx, py1 + 636, 'Order filled +$800  +1 REP', 24, 'c')),
         ('order missed', text_box(rx, py1 + 636, 'Order missed: Gold coins', 24, 'c')),
         ('nerve', text_box(lx, py1 + 648, 'Nerve x4 +$100', 24, 'l')),
@@ -277,7 +280,7 @@ def layout_checks():
     for i in range(len(lines)):
         for j in range(i + 1, len(lines)):
             (na, a), (nb, b) = lines[i], lines[j]
-            if {na, nb} == {'order', 'order missed'}:
+            if {na, nb} in ({'order', 'order missed'}, {'bane', 'big fish'}):
                 continue                    # never both
             hit = a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
             check(not hit, f'results lines "{na}" and "{nb}" overlap')

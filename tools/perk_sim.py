@@ -12,6 +12,8 @@ It checks that:
   3. no stealth card is offered once PERK_STEALTH_MAX stealth perks are owned;
   4. Fence Friend is never offered at a fence cut of 1.0;
   5. an exhausted pool gives fewer cards (or none) and never crashes;
+  5b. the Big Fish (1.0): S/A/B/C 3 cards (BIGFISH_CARDS; fewer only when the pool runs dry),
+     D 0, still at most 1 stealth card;
   6. 20000 random runs (4 houses before the mansion, ranks drawn S..D, a random card taken or a
      skip) never own more than PERK_STEALTH_MAX stealth perks;
   7. the balance guard: no single perk lowers the eye meter gained per pixel crossed by more
@@ -36,6 +38,7 @@ PERK_SNEAK_SPEED = 0.6
 PERK_DARK_SEE = 0.85
 PERK_PICKS = 2
 PERK_CUT = 0.05
+BIGFISH_CARDS = 3            # scr_map: Crew Kit cards the Big Fish offers at rank C or better
 SINGLE_LIMIT = 0.20          # the most one perk may lower meter-per-pixel
 COMBO_LIMIT = 0.30           # the most an allowed combination may lower it
 
@@ -57,7 +60,10 @@ def check(ok, what):
 
 # ------------------------------------------------------------------ scr_run copies
 
-def offer_count(rank):
+def offer_count(rank, big_fish=False):
+    """perk_offer_count: the Big Fish offers BIGFISH_CARDS at rank C or better."""
+    if big_fish and rank in ('S', 'A', 'B', 'C'):
+        return BIGFISH_CARDS
     return {'S': 3, 'A': 3, 'B': 2, 'C': 2}.get(rank, 0)
 
 
@@ -75,9 +81,9 @@ def candidates(owned, cut):
     return out
 
 
-def roll_offer(rank, owned, cut, rng):
+def roll_offer(rank, owned, cut, rng, big_fish=False):
     """perk_roll_offer: Fisher-Yates with irandom(i) (0..i inclusive), at most 1 stealth card."""
-    count = offer_count(rank)
+    count = offer_count(rank, big_fish)
     offer = []
     if count <= 0:
         return offer
@@ -142,6 +148,24 @@ def check_offers(rng):
             check(len(o) <= left, f'pool of {left}: {len(o)} cards')
     o = roll_offer('S', all_keys, 0.8, rng)
     check(o == [], 'empty pool must give no cards')
+    # 5b. The Big Fish: 3 cards at S/A/B/C, 0 at D; fewer only when the pool runs dry
+    for rank in RANKS:
+        want = BIGFISH_CARDS if rank != 'D' else 0
+        for _ in range(500):
+            o = roll_offer(rank, [], 0.8, rng, big_fish=True)
+            check(len(o) == want, f'big fish rank {rank}: {len(o)} cards, want {want}')
+            offer_ok(o, [], 0.8, f'big fish rank {rank}')
+        for _ in range(500):   # stealth cap reached, FEN gone: still 3 from the 7 left
+            o = roll_offer(rank, ['SOL', 'EYE'], 1.0, rng, big_fish=True)
+            check(len(o) == want, f'big fish rank {rank}, capped pool: {len(o)} cards')
+            offer_ok(o, ['SOL', 'EYE'], 1.0, f'big fish rank {rank}, capped pool')
+    for left in range(0, 4):
+        owned = all_keys[:len(all_keys) - left]
+        for _ in range(200):
+            o = roll_offer('C', owned, 0.8, rng, big_fish=True)
+            offer_ok(o, owned, 0.8, f'big fish, pool of {left}')
+            # the last 3 perks are not stealth perks: the dry pool gives all it has, up to 3
+            check(len(o) == min(left, BIGFISH_CARDS), f'big fish, pool of {left}: {len(o)} cards')
     # Only stealth perks left: one card, not two
     owned = [k for k in all_keys if k not in STEALTH]
     for _ in range(200):
@@ -248,6 +272,8 @@ if __name__ == '__main__':
     check_offers(rng)
     print('== offers: card counts S/A 3, B/C 2, D 0; no duplicates, no owned perk, at most 1 stealth card,'
           ' no stealth over the cap, no FEN at cut 1.0, exhausted pools give fewer cards')
+    print('== big fish offers: S/A/B/C %d cards, D 0 (fewer only from a dry pool), at most 1 stealth card'
+          % BIGFISH_CARDS)
     check_runs(rng, n)
     check_balance()
     print('OK' if not failures else f'PROBLEMS ({len(failures)})')

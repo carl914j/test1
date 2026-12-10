@@ -47,6 +47,8 @@ TWIST_BANE_CASH = gml_macro('scr_map', 'TWIST_BANE_CASH')
 TWIST_BANE_REP = gml_macro('scr_map', 'TWIST_BANE_REP')
 TWIST_BANE_RANK = gml_macro('scr_map', 'TWIST_BANE_RANK')
 TWIST_TRIGGER_ALARM = gml_macro('scr_map', 'TWIST_TRIGGER_ALARM')
+BIGFISH_REP = gml_macro('scr_map', 'BIGFISH_REP')
+BIGFISH_CARDS = gml_macro('scr_map', 'BIGFISH_CARDS')
 TWIST_TRIGGER_SEE = gml_macro('scr_map', 'TWIST_TRIGGER_SEE')
 ALARM_TIME = gml_macro('scr_security', 'ALARM_TIME')
 NOTORIETY_ALARM_CUT = gml_macro('scr_run', 'NOTORIETY_ALARM_CUT')
@@ -90,6 +92,16 @@ def bane_payout(mods, badges, cash):
     if bane and badges >= TWIST_BANE_RANK:
         return bane, round(cash * TWIST_BANE_CASH), TWIST_BANE_REP
     return bane, 0, 0
+
+
+def big_fish_payout(mods, badges, cash):
+    """house_rate for the Big Fish (1.0): the bane part, + BIGFISH_REP at rank B or better
+    (big_rep), and perk_offer_count's cards: BIGFISH_CARDS at rank C or better.
+    Returns (bane_bonus, bane_rep + big_rep, cards)."""
+    _, bonus, rep = bane_payout(mods, badges, cash)
+    big_rep = BIGFISH_REP if badges >= TWIST_BANE_RANK else 0
+    cards = BIGFISH_CARDS if badges >= 1 else 0
+    return bonus, rep + big_rep, cards
 
 
 def security_alarm_time(mods, notoriety=0, room=''):
@@ -147,6 +159,15 @@ def table_payout():
         print('   %s    %d      | %s | %s | %s | +$%d +%d' % (RANKS[badges], badges, cells[0], cells[1], cells[2], nb, nr))
     _, b2, r2 = bane_payout(['key', 'bolts'], 3, 1000)
     check(b2 == 300 and r2 == 1, 'a double (boon + bane) pays like one bane')
+    print('== Big Fish payout (house_rate + perk_offer_count): a double, cash 1000')
+    for badges in range(4, -1, -1):
+        bonus, rep, cards = big_fish_payout(['key', 'bolts'], badges, 1000)
+        print('   %s    %d      | +$%-4d +%d REP, %d Crew Kit cards' % (RANKS[badges], badges, bonus, rep, cards))
+        if badges >= TWIST_BANE_RANK:
+            check(rep == TWIST_BANE_REP + BIGFISH_REP and bonus == 300, 'big fish at rank B+: bane pay + 2 REP')
+        else:
+            check(rep == 0 and bonus == 0, 'big fish below rank B: no extra cash or REP')
+        check(cards == (BIGFISH_CARDS if badges >= 1 else 0), 'big fish cards: 3 at rank C+, 0 at D')
 
 
 def table_alarm():
@@ -244,7 +265,7 @@ def table_maps(count, notoriety=0):
     print('== %d rolled maps at N%d (render_map.py port of map_roll_mods): extra cash per bane house' % (count, notoriety))
     loot = {r: room_loot(r) for r in rm.TWIST_ROOMS}
     print('   full loot per house: ' + ', '.join('%s $%d' % (r, v) for r, v in loot.items()))
-    bane_houses = 0; extra = 0; twisted = 0; houses = 0; per_room = {r: [0, 0] for r in rm.TWIST_ROOMS}
+    bane_houses = 0; extra = 0; twisted = 0; houses = 0; fish = 0; per_room = {r: [0, 0] for r in rm.TWIST_ROOMS}
     for s in range(count):
         m, _ = rm.build(100000 + s, rules)
         boss = map_mods_of(m[-1]['mod'])
@@ -253,8 +274,11 @@ def table_maps(count, notoriety=0):
             if n['kind'] != 'house' or n['room'] not in rm.TWIST_ROOMS:
                 continue
             mods = map_mods_of(n['mod'])
-            houses += 1
-            twisted += 1 if mods else 0
+            if not n.get('big_fish'):          # the Big Fish's double is map_roll_big_fish's
+                houses += 1
+                twisted += 1 if mods else 0
+            else:
+                fish += 1
             check(sum(1 for t in mods if t in BANES) <= 1, 'never two banes (%s)' % mods)
             check(sum(1 for t in mods if t in BOONS) <= 1, 'never two boons (%s)' % mods)
             check(not ('key' in mods and 'bolts' in mods) or rm.LOCKED_DOORS[n['room']] >= 2,
@@ -266,8 +290,9 @@ def table_maps(count, notoriety=0):
                 per_room[n['room']][0] += 1; per_room[n['room']][1] += bonus
         if len(FAILS) > 20:
             break
-    print('   %d houses, %.1f%% with a twist, %.1f%% bane houses, %.2f bane houses per map' % (
-        houses, 100 * twisted / houses, 100 * bane_houses / houses, bane_houses / count))
+    print('   %d houses (not the Big Fish), %.1f%% with a twist; %.1f%% bane houses, %.2f bane houses per map '
+          '(Big Fish included: %d of them)' % (
+        houses, 100 * twisted / houses, 100 * bane_houses / (houses + fish), bane_houses / count, fish))
     check(abs(twisted / houses - rules.chance) < 0.02, 'N%d: twist share %.3f, expected %.2f' % (
         notoriety, twisted / houses, rules.chance))
     print('   at rank B+ with all the loot: +$%.0f per bane house on average, +$%.0f per map' % (
