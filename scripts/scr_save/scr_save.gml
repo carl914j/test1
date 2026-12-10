@@ -8,8 +8,10 @@ function save_load() {
     // vol_master, vol_music, vol_sfx: volumes 0..1 (scr_audio).
     // runs: runs finished so far (run_end); tips_seen: the First Night tips already shown,
     // { tip id: true } (tip_step in scr_game). Tips only show while runs < TIP_RUNS (scr_game).
+    // screen_shake: 0..1, how hard the screen shakes in the houses (0 = off, scr_juice). A setting,
+    // not progress: it does not count in the old-save rule below.
     global.save = { stash: 0, rep: 0, up_picks: 0, up_zone: 0, up_cut: 0, best_time: 0,
-        vol_master: 1, vol_music: 0.8, vol_sfx: 1, runs: 0, tips_seen: {} };
+        vol_master: 1, vol_music: 0.8, vol_sfx: 1, runs: 0, tips_seen: {}, screen_shake: 1 };
     if (!file_exists(SAVE_FILE)) return;
     try {
         // Read and close the file first: if json_parse fails on a broken file, the file is

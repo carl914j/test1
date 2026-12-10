@@ -2,6 +2,7 @@
 /// night lighting (o_world25, depth -14000), so they are never darkened. The cones are drawn
 /// additively like beams of light (stealth_cone_draw): warm yellow while someone looks around,
 /// orange to red while they can see the burglar (cameras: blue, then red). ART_DIRECTION.md 3.6.
+/// Footfall rings of people (npc: true, see npc_footfall_step in scr_juice) are thin and blue.
 /// Uses: rings, ring_life, coins, global.detect (and o_player's coin aim, see coin_aim_draw).
 var _detect = 0;
 if (variable_global_exists("detect")) _detect = global.detect;
@@ -29,9 +30,17 @@ for (var _i = 0; _i < array_length(rings); _i++) {
     var _ring = rings[_i];
     var _t = _ring.t / ring_life;
     var _r = round(_ring.radius * (0.3 + 0.7 * _t) / S25) * S25;
-    draw_set_alpha(0.45 * (1 - _t));
-    draw_circle(_ring.x, _ring.y, _r, true);
-    draw_circle(_ring.x, _ring.y, _r - 1, true);
+    if (variable_struct_exists(_ring, "npc")) {
+        // A person's footfall (scr_juice): 1 px thin, cool blue, fainter through a wall
+        draw_set_colour(NPC_RING_COLOUR);
+        draw_set_alpha(_ring.a * (1 - _t));
+        draw_circle(_ring.x, _ring.y, _r, true);
+        draw_set_colour(STEALTH_RING);
+    } else {
+        draw_set_alpha(0.45 * (1 - _t));
+        draw_circle(_ring.x, _ring.y, _r, true);
+        draw_circle(_ring.x, _ring.y, _r - 1, true);
+    }
 }
 draw_set_circle_precision(24);
 draw_set_alpha(1);

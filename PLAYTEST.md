@@ -409,7 +409,8 @@ a room renderer and a path check (everything reachable, patrols clear of walls).
 7. **Depth sorting**: walking behind/in front of furniture, beds and doors; NPCs and the burglar
    overlapping walls at the top of a room.
 8. **Doors**: patrols open closed doors on their way - check they never get stuck. Open doors
-   should not block anyone. Kicking should shake the screen and wake people.
+   should not block anyone. Kicking should jolt the screen (impact juice, section 12: trauma 0.7,
+   a 4-frame hitstop when the door is near you, a far-off kick is only a small rumble) and wake people.
 9. **Performance** in `h_mansion` (the biggest room, many people and cameras doing line-of-sight
    checks every frame). Watch for slowdown.
 10. **Room flow**: hideout -> map -> house -> results -> map ... -> mansion -> win screen;
@@ -597,5 +598,92 @@ Never while busted or with the results open.
 - The heartbeat: too loud or too busy over the music? Lower `HEART_GAIN_MAX` or raise `HEART_FAST`.
 - The ring and the marks must agree with what happens: throw at a spot where nobody is marked and
   check that nobody comes to look.
+
+## 12. Results drama, impact juice and guard tells (0.7)
+
+Three things that make the big moments land. None of them changes what anybody sees or hears,
+or how fast anything happens in a house - it is all presentation.
+
+**A. The results panel is now a short show** (about 2.1 s, `scr_score`): the TIME and LOOT numbers
+tally up from 0 with rising ticks, the four badges STAMP down one by one (a got badge thumps and
+shakes the panel, a missed one lands with a dull thud and its red cross slides in from the right),
+then the rank letter falls onto the panel from 3x and slams down: the panel clock holds for 6
+frames, a boom, a big shake and a white flash. S rank adds 70 gold and white confetti squares and
+a rising fanfare; D rank a sad trombone. Then "+N REP" and the bonus cash count up.
+The first E / Space / Enter (after the usual 20 frames) skips straight to the end (no tick or
+stamp is played again; the slam is heard once, quieter, if it had not been yet; S still gets its
+confetti); the next press goes on. The open jingle `snd_results` is now a 0.4 s cash-drawer
+"ching", over before the first stamp lands.
+
+Timeline (from `python3 tools/results_sim.py`; t = the panel's clock, real = game frames):
+
+| part        | t      | real frames | what you see / hear                                   |
+|-------------|--------|-------------|-------------------------------------------------------|
+| tally       | 0-36   | 0-36        | TIME and LOOT count up, 12 ticks (pitch 0.9 -> 1.3); at 36 TIME turns green + a high tick if within par |
+| stamp 1-4   | 40-46, 54-60, 68-74, 82-88 | same | badge lands 1.6x -> 1x; got: thump + 6 px shake, missed: thud + 2 px |
+| slam        | 96-104 | 96-104      | rank letter falls 3x -> 1x                             |
+| impact hold | 104    | 104-110     | clock holds 6 frames; boom, 14 px shake, white flash 0.35 (12 frames); S confetti + fanfare, D trombone |
+| count       | 104-119| 110-125     | "+N REP", "Bonus +$X" (and the bane bonus line, 0.7 twists) count up |
+| ALL_SHOWN   | 120    | 126 (2.10 s)| "Press E, Space or Enter to continue"                  |
+
+Macros (top of `scr_score`): `RESULTS_TALLY_TIME` 36, `RESULTS_POP_FIRST` 40, `RESULTS_POP_EVERY` 14,
+`RESULTS_STAMP_TIME` 6, `RESULTS_SLAM_TIME` 8, `RESULTS_SLAM_HOLD` 6, `RESULTS_COUNT_TIME` 15,
+`RESULTS_FLASH_TIME` 12, `RESULTS_FLASH_ALPHA` 0.35, `RESULTS_MIN_WAIT` 20, `RESULTS_TICK_EVERY` 3,
+`RESULTS_TICK_LOW` / `HIGH` / `PAR` 0.9 / 1.3 / 1.6, `RESULTS_SHAKE_GOT` / `MISS` / `SLAM` 6 / 2 / 14,
+`RESULTS_SHAKE_DECAY` 0.6, `RESULTS_CROSS_SLIDE` 60, `RESULTS_CONFETTI` 70, `RESULTS_CONFETTI_LIFE` 90,
+`RESULTS_CONFETTI_GRAVITY` 0.25, `RESULTS_SKIP_SLAM_GAIN` 0.6.
+New sounds (`tools/make_sounds.py`): `snd_tally_tick`, `snd_stamp_good`, `snd_stamp_bad`,
+`snd_rank_slam`, `snd_rank_s`, `snd_rank_d`; `snd_results` regenerated shorter.
+
+**B. Impact juice in the houses** (new script `scr_juice`). Big moments add *trauma* (0..1); the
+camera shakes by 14 px x trauma squared, in whole art pixels (never blurry), and trauma drains
+0.03 per frame (a full 1.0 is gone in 34 frames). Hits far from the burglar are scaled down with
+the same distance fall-off as the sounds (full within 120 px, 0.12 at 700 px), so a kick across
+the house is only a rumble. A *hitstop* freezes the burglar, the people and the eye meter / alarm
+countdown for a few frames - only when the hit is close (distance gain >= 0.5). The speedrun
+timer keeps counting during a freeze on purpose (it is never a free pause); cameras and lasers
+keep their own clocks (3-5 frames). A *flash* is a full-screen colour fading over 10 frames.
+
+| event                          | trauma | hitstop | flash            | shake next to you |
+|--------------------------------|--------|---------|------------------|-------------------|
+| door kicked in                 | 0.7    | 4       | -                | 6 px, 23 frames   |
+| alarm starts                   | 0.5    | -       | 0.3 laser red    | 4 px, 16 frames   |
+| fuse box cut                   | 0.35   | 3       | 0.5 black        | 2 px, 11 frames   |
+| safe opened (pick or by ear)   | 0.25   | -       | 0.15 gold        | under 1 art px    |
+| locked door picked open        | 0.12   | -       | -                | under 1 art px    |
+| first "!" of the house         | 0.3    | 5       | -                | 2 px, 10 frames   |
+| BUSTED                         | 1.0    | -       | 0.5 red          | 14 px, 33 frames  |
+| anything writing `o_world25.shake = 6` | 0.43 | - | -              | 2 px              |
+
+Macros: `JUICE_SHAKE_MAX` 14, `JUICE_DECAY` 0.03, `JUICE_FLASH_TIME` 10, `JUICE_FREEZE_MIN_GAIN` 0.5.
+**Save file:** `screen_shake` (0..1, default 1) multiplies all trauma; `"screen_shake": 0` in
+save.json turns shaking off (flashes stay). It is a setting, not progress (an old save without it
+is not treated as a new player).
+
+**C. Guard tells** (only drawing and sound - cones, timings, hearing and blind spots are exactly
+as before; `python3 tools/search_sim.py <rooms> --timeline` checks the windows and that the tell
+code never writes `view_target`):
+- *Footfall rings*: the 3 nearest walking people within 420 px of you leave a thin blue ring
+  (70 px) every 26 frames, fainter (0.25 instead of 0.5) with a wall between you; the nearest 2
+  also play a quiet, lower footstep. Nobody hears these: they are not noises.
+- *Talker glance*: 0.6 s before a talker glances, the "..." bubble turns into a yellow arrow
+  pointing where they will look; it ends on the frame the glance starts.
+- *Patrol turn*: in the last 0.5 s of a wait at a route point, a yellow arrow points to the next
+  point; it ends on the frame they walk on.
+- *Camera turn*: in the last 0.4 s of a camera's wait at either end (only if it waits longer
+  than that), the edges of its cone blink (twice as bright 4 frames, normal 4).
+Macros (`scr_juice`): `NPC_STEP_RING_EVERY` 26, `NPC_STEP_RING_R` 70, `NPC_RING_NEAR` 420,
+`NPC_RING_MAX` 3, `NPC_STEP_SFX_MAX` 2, `NPC_STEP_PITCH` 0.85, `TELL_TIME` 0.6,
+`PATROL_TELL_TIME` 0.5, `CAMERA_TELL_TIME` 0.4.
+
+**Check on the first real run:**
+- Results: the whole sequence feels quick (about 2 s), one press skips to the end, the second press
+  continues; the confetti stops the moment the panel closes; the stamps are readable while they
+  land; the cash "ching" does not clash with the first stamp or the tally ticks.
+- Juice: kick, alarm, fuse, safe, first "!" and BUSTED each feel different; a kick far away is a
+  small rumble, not a jolt; the shake is always crisp (whole pixels, no blur); during a hitstop
+  the eye meter and the alarm countdown never move; `screen_shake: 0` in save.json stops the shake.
+- Tells: footfall rings through a wall are fainter; the talker arrow appears about 0.6 s before the
+  glance; a camera's edges blink just before it turns; a patrol's arrow shows before it walks on.
 
 Have fun, and good luck staying unseen!

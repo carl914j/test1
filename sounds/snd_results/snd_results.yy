@@ -10,7 +10,7 @@
   "compression":0,
   "compressionQuality":4,
   "conversionMode":0,
-  "duration":1.8,
+  "duration":0.4,
   "exportDir":"",
   "name":"snd_results",
   "parent":{

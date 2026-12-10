@@ -1,7 +1,7 @@
 /// The eye meter: fills while anyone sees the burglar, drains slowly when nobody does.
 /// Full = BUSTED. Also ages the sound rings. Runs after everyone has moved and looked.
 /// Also counts the alarm down (see scr_security).
-/// Uses: global.detect, rings, ring_life, coins, and see_rate of every o_npc25 and o_camera25.
+/// Uses: global.detect, rings, ring_life, coins, step_near (footfall rings, scr_juice), and see_rate of every o_npc25 and o_camera25.
 /// Being seen is also noted for the house's rating (house_note_seen in scr_score).
 /// global.bust_watch: the quickest watcher this step { who, close, light, sneak, rate, searching },
 /// or undefined when nobody sees the burglar - the BUSTED screen explains a bust with it.
@@ -16,10 +16,14 @@ for (var _i = 0; _i < array_length(rings); _i++) {
 }
 rings = _keep;
 
+// The walking people nearest the burglar: they show footfall rings (o_npc25 Step, scr_juice)
+step_near = npc_step_near_list();
+
 // Thrown coins fly, land (a noise where they land) and fade (scr_stealth)
 coins_step();
 
 if (stealth_paused()) exit;
+if (juice_frozen()) exit;   // a hitstop: the eye meter and the alarm countdown hold (scr_juice)
 
 // The quickest watcher (a person or a security camera) decides how fast the meter fills.
 var _gain = 0;

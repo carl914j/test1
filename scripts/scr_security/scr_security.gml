@@ -57,7 +57,7 @@ function security_alarm_start() {
 
     // A big sound ring and a jolt of the screen, so the player feels it.
     with (o_stealth25) array_push(rings, { x: _px, y: _py, radius: 360, t: 0 });
-    with (o_world25) shake = max(shake, 6);
+    juice_hit(0.5, _px, _py, 0, 0.3, LASER_RED);   // a jolt and a red flash (scr_juice)
 }
 
 /// Run by o_stealth25 every End Step: counts the alarm down. At 0 the police arrive: BUSTED.
@@ -180,6 +180,23 @@ function camera_sweep_angle() {
     return angle_a + (angle_b - angle_a) * _f;
 }
 
+/// Run by an o_camera25: is it about to turn? True in the last CAMERA_TELL_TIME seconds of its
+/// wait at either end (the same clock as camera_sweep_angle), so its cone's edges can blink as
+/// a warning (security_draw_cones). Never for a camera that waits CAMERA_TELL_TIME or less.
+/// Only reads the clock: it changes nothing about where the camera looks.
+function camera_turn_soon() {
+    var _fps = game_get_speed(gamespeed_fps);
+    var _sweep = max(1, round(sweep_time * _fps));   // frames for one turn
+    var _wait = max(0, round(wait * _fps));          // frames paused at each end
+    var _tell = round(CAMERA_TELL_TIME * _fps);      // frames of warning
+    if (_wait <= _tell) return false;
+    var _t = clock mod (2 * (_sweep + _wait));
+    if (_t >= _wait - _tell && _t < _wait) return true;                      // waiting at angle_a
+    var _t2 = _t - (_wait + _sweep);
+    if (_t2 >= _wait - _tell && _t2 < _wait) return true;                    // waiting at angle_b
+    return false;
+}
+
 /// Can the camera (eye at eye_x, eye_y, looking towards view_dir) see the burglar?
 /// Returns -1 if not, otherwise how close the burglar is: 0 at the far end, 1 right in front.
 /// Same rules as people (stealth_line_blocked), but with the camera's own range and cone.
@@ -225,13 +242,18 @@ function security_camera_sees_player() {
 /// Run by o_stealth25 in its Draw event (after the night lighting): the cones of the cameras
 /// that still have power, drawn additively like a beam of light (stealth_cone_draw).
 /// Cool blue while sweeping, red while they see the burglar (ART_DIRECTION.md 3.6).
+/// The edges blink just before the camera turns (camera_turn_soon, scr_juice tells).
 function security_draw_cones() {
     with (o_camera25) {
         if (!disabled) {
+            // About to turn (camera_turn_soon): the cone's edges blink, twice as bright for
+            // 4 frames, normal for 4 (on the camera's own clock).
+            var _edge = 1;
+            if (camera_turn_soon() && (clock div 4) mod 2 == 0) _edge = 2;
             if (seeing) {
-                stealth_cone_draw(eye_x, eye_y, view_dir, STEALTH_RED, 0.20, 0.04, 0.55, range, CAMERA_VIEW_HALF);
+                stealth_cone_draw(eye_x, eye_y, view_dir, STEALTH_RED, 0.20, 0.04, 0.55 * _edge, range, CAMERA_VIEW_HALF);
             } else {
-                stealth_cone_draw(eye_x, eye_y, view_dir, CAMERA_BLUE, 0.08, 0.02, 0.30, range, CAMERA_VIEW_HALF);
+                stealth_cone_draw(eye_x, eye_y, view_dir, CAMERA_BLUE, 0.08, 0.02, 0.30 * _edge, range, CAMERA_VIEW_HALF);
             }
         }
     }
@@ -516,6 +538,7 @@ function fusebox_cut(_quiet = false) {
     if (_quiet) return;
     stealth_noise(box_cx(), box_y2() + 8, FUSE_NOISE_RADIUS, 1, false, noone, true);   // awake people only
     sfx(snd_fuse_cut, box_cx(), box_y2());
+    juice_hit(0.35, box_cx(), box_y2(), 3, 0.5, c_black);   // a blackout blink and a short hitstop (scr_juice)
 }
 
 /// Where the fuse box's panel is drawn: its top-left corner and size, in room pixels.

@@ -14,8 +14,18 @@ It checks (exit code 1 if any fails):
   * every search ends back home within 60 s (talkers/sleepers: on their spot, patrols: back on
     the route point where they left it),
 and prints how many spots were reached vs given up on (walls in the way are fine: they give up).
+
+    python3 tools/search_sim.py <room> [<room> ...] --timeline
+
+also prints the guard TELLS of each room (0.7, scr_juice): per talker the arrow window
+[look_every - TELL_TIME, look_every) and the glance window, per patrol point the arrow window
+(the last PATROL_TELL_TIME s of its wait), per camera the blinking window before each turn. It
+walks the routines frame by frame (copies of stealth_talker_step / stealth_patrol_step /
+camera_sweep_angle and of npc_tell_dir / camera_turn_soon) and checks that every tell ends
+exactly on the frame the glance / walk / turn starts, and (a static check of the GML) that the
+tell code never writes view_target or any other variable of the person or camera.
 """
-import sys, os, math
+import sys, os, math, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 from reach import RoomData, rect, prop_foot, safe_rect, fill
@@ -200,9 +210,175 @@ def run(P, name, n_targets, rng):
     return not probs
 
 
+# ============================================================== --timeline: the guard tells
+
+def gml_macros(path):
+    out = {}
+    for line in open(path, encoding='utf-8'):
+        m = re.match(r'\s*#macro\s+(\w+)\s+(-?[\d.]+)\b', line)
+        if m:
+            out[m.group(1)] = float(m.group(2))
+    return out
+
+
+def gml_function(text, name):
+    """The body of `function name(...) { ... }` in a GML script (braces counted)."""
+    i = text.index('function ' + name + '(')
+    j = text.index('{', i)
+    depth = 0
+    for k in range(j, len(text)):
+        if text[k] == '{':
+            depth += 1
+        elif text[k] == '}':
+            depth -= 1
+            if depth == 0:
+                return text[j:k + 1]
+    raise ValueError(name)
+
+
+def tell_code_is_read_only(P):
+    """Static check: the tell functions only read. No assignment to anything but their own
+    local variables (names starting with _), and view_target is never mentioned."""
+    probs = []
+    juice = open(f'{P}/scripts/scr_juice/scr_juice.gml', encoding='utf-8').read()
+    security = open(f'{P}/scripts/scr_security/scr_security.gml', encoding='utf-8').read()
+    stealth = open(f'{P}/scripts/scr_stealth/scr_stealth.gml', encoding='utf-8').read()
+    bodies = {name: gml_function(juice, name) for name in ('npc_tell_dir', 'npc_tell_glyph')}
+    bodies['camera_turn_soon'] = gml_function(security, 'camera_turn_soon')
+    marks = gml_function(stealth, 'stealth_npc_draw_marks')
+    a = marks.index('_tell_dir != -1')
+    bodies['stealth_npc_draw_marks (tell branch)'] = marks[a:marks.index('} else if', a)]
+    for name, body in bodies.items():
+        code = re.sub(r'//.*', '', body)
+        if 'view_target' in code:
+            probs.append(f'{name} mentions view_target')
+        for m in re.finditer(r'(?<![=!<>])\b([A-Za-z_][\w.\[\]]*)\s*(\+=|-=|\*=|/=|=)(?!=)', code):
+            target = m.group(1)
+            if not target.startswith('_'):
+                probs.append(f'{name} writes {target}')
+    return probs
+
+
+def timeline(P, name, M):
+    """Walks every talker, patrol and camera of the room for two whole cycles and checks the
+    tell windows. Returns a list of problems."""
+    R = RoomData(P, name)
+    probs = []
+    tell = round(M['TELL_TIME'] * FPS)
+    ptell = round(M['PATROL_TELL_TIME'] * FPS)
+    ctell = round(M['CAMERA_TELL_TIME'] * FPS)
+    print(f'== {name}: tells (seconds)')
+    for i, pr in R.of('o_npc25'):
+        kind = pr.get('kind', 'sleeper').strip().lower()
+        if kind == 'talker':
+            le = float(pr.get('look_every', '4'))
+            look, cycle = round(le * FPS), round((le + 2) * FPS)
+            routine_t, prev_tell, tells, glances, shown = 0, False, [], [], 0
+            for f in range(2 * cycle + 5):
+                # stealth_talker_step
+                routine_t += 1
+                if routine_t >= cycle:
+                    routine_t = 0
+                glancing = routine_t >= look
+                # npc_tell_dir (drawn after the step)
+                showing = (not glancing) and routine_t >= round((le - M['TELL_TIME']) * FPS)
+                if showing and not prev_tell:
+                    tells.append(f)
+                if showing:
+                    shown += 1
+                if prev_tell and not showing:
+                    if not glancing:
+                        probs.append(f'talker at frame {f}: the arrow ended without a glance')
+                    glances.append(f)
+                prev_tell = showing
+            print(f'   talker  look_every {le:g}: arrow [{le - M["TELL_TIME"]:.2f}, {le:.2f}), glance [{le:.2f}, {le + 2:.2f}),'
+                  f' arrow shown {len(tells)}x, {shown / max(1, len(tells)):g} frames each, each ending on the glance frame')
+            if tells and shown != tell * len(tells):
+                probs.append(f'talker look_every {le}: the arrow shows {shown / len(tells):g} frames, not {tell}')
+            if look - tell < 0:
+                probs.append(f'talker look_every {le} shorter than TELL_TIME')
+        if kind == 'patrol' and pr.get('route'):
+            pts = []
+            for part in pr['route'].split(';'):
+                nums = [v for v in part.split(',') if v.strip()]
+                if len(nums) >= 2:
+                    pts.append((float(nums[0]), float(nums[1]), round(float(nums[2]) * FPS) if len(nums) >= 3 else 0))
+            if len(pts) < 2:
+                continue
+            x, y = pts[0][0], pts[0][1]
+            wait_t, goal = pts[0][2], 1
+            speed = 1.2
+            prev_tell, ok_ends, total = False, 0, 0
+            loop = sum(p[2] for p in pts) + sum(math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]) / speed for k in range(len(pts)))
+            for f in range(int(2 * loop) + 10):
+                # stealth_patrol_step
+                walking = False
+                if wait_t > 0:
+                    wait_t -= 1
+                else:
+                    gx, gy = pts[goal][0], pts[goal][1]
+                    dx, dy = gx - x, gy - y
+                    dist = math.hypot(dx, dy)
+                    if dist <= speed:
+                        x, y = gx, gy
+                        wait_t = pts[goal][2]
+                        goal = (goal + 1) % len(pts)
+                    else:
+                        x += dx / dist * speed
+                        y += dy / dist * speed
+                        walking = True
+                # npc_tell_dir
+                here = pts[(goal - 1) % len(pts)]
+                showing = (not walking and math.hypot(x - here[0], y - here[1]) <= 1
+                           and here[2] > 0 and wait_t < ptell)
+                if prev_tell and not showing:
+                    total += 1
+                    if walking:
+                        ok_ends += 1
+                    else:
+                        probs.append(f'patrol at frame {f}: the arrow ended {wait_t} frames before walking on')
+                prev_tell = showing
+            waits = ', '.join(f'{p[2] / FPS:g}' for p in pts)
+            print(f'   patrol  waits [{waits}] s: arrow in the last {min(M["PATROL_TELL_TIME"], 99):g} s of each wait;'
+                  f' {ok_ends}/{total} arrows ended on the first walking frame')
+    for i, pr in R.of('o_camera25'):
+        sweep = max(1, round(float(pr.get('sweep_time', '4')) * FPS))
+        wait = max(0, round(float(pr.get('wait', '1')) * FPS))
+        clock = round(max(0, float(pr.get('offset', '0'))) * FPS)
+        period = 2 * (sweep + wait)
+        prev_tell, ends = False, 0
+
+        def moving(c):
+            t = c % period
+            return wait <= t < wait + sweep or t >= 2 * wait + sweep
+
+        for f in range(2 * period + 5):
+            clock += 1
+            t = clock % period
+            soon = False
+            if wait > ctell:
+                t2 = t - (wait + sweep)
+                soon = (wait - ctell <= t < wait) or (wait - ctell <= t2 < wait)
+            if prev_tell and not soon:
+                ends += 1
+                if not moving(clock):
+                    probs.append(f'camera at clock {clock}: the blink ended before the turn')
+            prev_tell = soon
+        if wait > ctell:
+            print(f'   camera  wait {wait / FPS:g} s, sweep {sweep / FPS:g} s: edges blink in the last'
+                  f' {M["CAMERA_TELL_TIME"]:g} s of each wait, {ends} blinks ended on the first turning frame')
+        else:
+            print(f'   camera  wait {wait / FPS:g} s: too short for a blink (<= {M["CAMERA_TELL_TIME"]:g} s)')
+    return probs
+
+
 if __name__ == '__main__':
     args = sys.argv[1:]
     n = 12
+    show_timeline = False
+    if '--timeline' in args:
+        show_timeline = True
+        args.remove('--timeline')
     if '--targets' in args:
         k = args.index('--targets')
         n = int(args[k + 1])
@@ -210,5 +386,14 @@ if __name__ == '__main__':
     P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     rng = np.random.default_rng(7)
     ok = all([run(P, r, n, rng) for r in args])
+    if show_timeline:
+        M = gml_macros(f'{P}/scripts/scr_juice/scr_juice.gml')
+        probs = tell_code_is_read_only(P)
+        for r in args:
+            probs += timeline(P, r, M)
+        print('== tell code is read-only (no view_target, no writes):', 'OK' if not probs else 'see problems')
+        for p in probs:
+            print('   PROBLEM', p)
+        ok = ok and not probs
     print('OK' if ok else 'PROBLEMS')
     sys.exit(0 if ok else 1)

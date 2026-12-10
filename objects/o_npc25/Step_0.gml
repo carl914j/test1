@@ -1,7 +1,9 @@
 /// Hearing, the routine (sleep / chat / patrol), searching, spotting the burglar, and grabbing them.
 /// Uses: kind, state, heard, heard_x, heard_y, alert_t, look_x, look_y, view_dir, view_target,
-/// seeing, see_rate, see_close, was_seeing, seen_pop, search, q_pop, alert_sfx_t (see scr_stealth).
+/// seeing, see_rate, see_close, was_seeing, seen_pop, search, q_pop, alert_sfx_t (see scr_stealth),
+/// step_ring_t (footfall rings, scr_juice).
 if (stealth_paused()) exit;
+if (juice_frozen()) exit;   // a hitstop: everyone stands still for a few frames (scr_juice)
 var _fps = game_get_speed(gamespeed_fps);
 q_pop = max(0, q_pop - 0.05);
 alert_sfx_t = max(0, alert_sfx_t - 1);
@@ -20,6 +22,9 @@ if (search != "") {
 } else {
     stealth_npc_routine();
 }
+
+// --- Footfall rings: a hint for the player only, nobody hears them (scr_juice)
+npc_footfall_step();
 
 // --- Turn smoothly towards where they want to look
 view_dir += angle_difference(view_target, view_dir) * 0.15;
@@ -50,6 +55,15 @@ if (stealth_npc_eyes_open()) {
 // --- The "!" pops in the moment they spot the burglar (see stealth_npc_draw_marks), with a sting
 if (seeing && !was_seeing) {
     seen_pop = 1;
+    // The first "!" of the house: a little shake and a short hitstop (scr_juice)
+    var _first = false;
+    with (o_world25) {
+        if (!spotted_once) {
+            spotted_once = true;
+            _first = true;
+        }
+    }
+    if (_first) juice_hit(0.3, box_cx(), box_cy(), 5);
     if (alert_sfx_t <= 0) {
         sfx(snd_alert, box_cx(), box_cy());
         alert_sfx_t = 2 * _fps;

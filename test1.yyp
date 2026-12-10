@@ -27,6 +27,13 @@
   },
   "name":"test1",
   "resources":[
+    {"id":{"name":"snd_rank_d","path":"sounds/snd_rank_d/snd_rank_d.yy",},},
+    {"id":{"name":"snd_rank_s","path":"sounds/snd_rank_s/snd_rank_s.yy",},},
+    {"id":{"name":"snd_rank_slam","path":"sounds/snd_rank_slam/snd_rank_slam.yy",},},
+    {"id":{"name":"snd_stamp_bad","path":"sounds/snd_stamp_bad/snd_stamp_bad.yy",},},
+    {"id":{"name":"snd_stamp_good","path":"sounds/snd_stamp_good/snd_stamp_good.yy",},},
+    {"id":{"name":"snd_tally_tick","path":"sounds/snd_tally_tick/snd_tally_tick.yy",},},
+    {"id":{"name":"scr_juice","path":"scripts/scr_juice/scr_juice.yy",},},
     {"id":{"name":"snd_heartbeat","path":"sounds/snd_heartbeat/snd_heartbeat.yy",},},
     {"id":{"name":"mus_tense","path":"sounds/mus_tense/mus_tense.yy",},},
     {"id":{"name":"scr_audio","path":"scripts/scr_audio/scr_audio.yy",},},
