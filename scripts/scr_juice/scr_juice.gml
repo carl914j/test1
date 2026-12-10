@@ -471,3 +471,322 @@ function loot_stamp_draw(_lb, _a) {
     ui_text(22, 288, _lb.stamp, 28 * _st_scale, c_black, 0.6 * _st_a);
     ui_text_shadow(24, 290, _lb.stamp, 28 * _st_scale, _lb.stamp_col, _st_a);
 }
+
+
+// ============================================================== edge eyes and the exit compass (1.1)
+//
+// Readable danger off screen (drawing only, o_stealth25 Draw GUI, under the eye meter):
+//   - EDGE EYES: a small pixel chevron on the screen's edge, pointing at a watcher you cannot see:
+//     red (pulsing with how fast they fill the meter) while a person sees you, orange while
+//     someone searches a spot within EDGE_SEARCH_NEAR of you, yellow while someone's "?" is more
+//     than EDGE_HEARD full, camera blue while a working camera sees you. During the alarm the
+//     nearest hunters are red. At most EDGE_MAX, nearest first, twice as big within EDGE_NEAR.
+//   - EXIT COMPASS: three green chevrons and "EXIT" pointing at the nearest exit once a quarter of
+//     the house's loot is taken (EXIT_SHARE), or at once when the alarm rings. In the alarm's
+//     final seconds it pops bigger on every beat. Not while hidden in a wardrobe.
+// The macros (EDGE_*, EXIT_SHARE) are in scr_stealth.
+
+/// The rows of an edge chevron pointing towards _dir (snapped to the nearest of 8 directions):
+/// "#" body, "." empty (edge_glyph_draw adds the INK outline). Built by hand, so every
+/// direction stays crisp pixel art (no sprite rotation).
+function edge_glyph_rows(_dir) {
+    var _oct = round(((_dir mod 360) + 360) / 45) mod 8;   // 0 right, 1 up-right, 2 up ... 7 down-right
+    switch (_oct) {
+        case 0: return ["##...", ".##..", "..##.", "...##", "..##.", ".##..", "##..."];   // right
+        case 1: return ["#####", "#####", "...##", "...##", "...##"];                      // up-right
+        case 2: return ["...#...", "..###..", ".##.##.", "##...##", "#.....#"];            // up
+        case 3: return ["#####", "#####", "##...", "##...", "##..."];                      // up-left
+        case 4: return ["...##", "..##.", ".##..", "##...", ".##..", "..##.", "...##"];   // left
+        case 5: return ["##...", "##...", "##...", "#####", "#####"];                      // down-left
+        case 6: return ["#.....#", "##...##", ".##.##.", "..###..", "...#..."];            // down
+    }
+    return ["...##", "...##", "...##", "#####", "#####"];                                  // down-right
+}
+
+/// Draws an edge chevron (edge_glyph_rows) centred at (_gx, _gy) in HUD px, pointing towards _dir,
+/// in _col with a 1 art px INK outline (STEALTH_INK_CHAR, like the "!" and "?" marks).
+/// One art pixel is 2 x _scale HUD px (rounded to whole pixels).
+function edge_glyph_draw(_gx, _gy, _dir, _col, _scale, _alpha) {
+    var _rows = edge_glyph_rows(_dir);
+    var _h = array_length(_rows);
+    var _w = string_length(_rows[0]);
+    var _e = max(1, round(2 * _scale));
+    var _left = round(_gx - _w * _e / 2);
+    var _top = round(_gy - _h * _e / 2);
+    // The outline: every empty cell (also the ring round the glyph) next to a body pixel
+    for (var _y = -1; _y <= _h; _y++) {
+        for (var _x = -1; _x <= _w; _x++) {
+            if (stealth_glyph_filled(_rows, _x, _y)) continue;
+            var _near = false;
+            for (var _ny = -1; _ny <= 1; _ny++) {
+                for (var _nx = -1; _nx <= 1; _nx++) {
+                    if (stealth_glyph_filled(_rows, _x + _nx, _y + _ny)) _near = true;
+                }
+            }
+            if (_near) draw_box(_left + _x * _e, _top + _y * _e, _left + (_x + 1) * _e, _top + (_y + 1) * _e, STEALTH_INK_CHAR, _alpha);
+        }
+    }
+    // The body
+    for (var _y = 0; _y < _h; _y++) {
+        for (var _x = 0; _x < _w; _x++) {
+            if (stealth_glyph_filled(_rows, _x, _y)) {
+                draw_box(_left + _x * _e, _top + _y * _e, _left + (_x + 1) * _e, _top + (_y + 1) * _e, _col, _alpha);
+            }
+        }
+    }
+}
+
+/// Half the size (HUD px) of an edge chevron drawn at _scale (edge_glyph_draw): its longest
+/// side is 7 art px plus a 1 art px outline at each end.
+function edge_glyph_half(_scale) {
+    return 9 * max(1, round(2 * _scale)) * 0.5;
+}
+
+/// Is the room point (_x, _y) off screen, or within EDGE_INSET room px of the view's edge?
+function edge_off_screen(_x, _y) {
+    var _cam = view_camera[0];
+    var _vx = camera_get_view_x(_cam) + EDGE_INSET;
+    var _vy = camera_get_view_y(_cam) + EDGE_INSET;
+    var _vx2 = camera_get_view_x(_cam) + camera_get_view_width(_cam) - EDGE_INSET;
+    var _vy2 = camera_get_view_y(_cam) + camera_get_view_height(_cam) - EDGE_INSET;
+    return (_x < _vx || _x > _vx2 || _y < _vy || _y > _vy2);
+}
+
+/// The bottom of the stack under the eye meter (HUD px): HUD_STACK_TOP, plus the ALARM panel
+/// while the alarm rings, plus the SNEAKING panel while Shift is held - the same sums as
+/// o_stealth25's Draw GUI uses to lay that stack out (both use the HUD_* macros in scr_stealth).
+/// Uses: global.alarm_on, o_player.sneaking.
+function hud_stack_bottom() {
+    var _below = HUD_STACK_TOP;
+    if (global.alarm_on) _below += HUD_ALARM_H;
+    var _sneak = false;
+    with (o_player) _sneak = sneaking;
+    if (_sneak) _below += HUD_SNEAK_H;
+    return _below;
+}
+
+/// The HUD panels the edge chevrons and the First Sight label must not sit on, as an array of
+/// [x1, y1, x2, y2] in HUD px (each drawn later than the chevrons, so it would hide them):
+///   - the top band: o_game's loot panel and bag slots, the gem, eye meter, lockpick and coin
+///     panels (from the left edge to EDGE_HUD_X2 right of the middle, down to HUD_STACK_TOP),
+///   - the ALARM / SNEAKING stack under the eye meter (hud_stack_bottom) and, in the alarm's
+///     final seconds, the slamming digit under it (scr_security),
+///   - in a house: the live-badge block on the left (loot bar, chips, OR chip, stamp) and the
+///     "badge lost" message (o_stealth25's toasts),
+///   - o_game's key bar at the bottom, and a First Night tip above it while one is up.
+function edge_hud_rects() {
+    var _gw = display_get_gui_width();
+    var _gh = display_get_gui_height();
+    var _cx = _gw * 0.5;
+    var _rects = [];
+    array_push(_rects, [0, 0, _cx + EDGE_HUD_X2, HUD_STACK_TOP]);
+    var _stack = hud_stack_bottom();
+    if (_stack > HUD_STACK_TOP) array_push(_rects, [_cx - HUD_STACK_HALF, HUD_STACK_TOP, _cx + HUD_STACK_HALF, _stack]);
+    if (global.alarm_on && global.alarm_beat > 0 && global.alarm_timer <= ALARM_FINAL) {
+        var _dy = HUD_STACK_TOP + ALARM_DIGIT_DY;
+        array_push(_rects, [_cx - ALARM_DIGIT_PX, _dy - ALARM_DIGIT_PX * 0.8, _cx + ALARM_DIGIT_PX, _dy + ALARM_DIGIT_PX * 0.8]);
+    }
+    if (house_active() && house_is_room(room) && room != hideout) {
+        array_push(_rects, [0, HUD_STACK_TOP, EDGE_LEFT_HUD_X2, EDGE_LEFT_HUD_Y2]);
+        var _toast_w = 0;
+        with (o_stealth25) {
+            if (array_length(toasts) > 0) _toast_w = ui_text_width(toasts[0].text, 20) + 28;
+        }
+        if (_toast_w > 0) array_push(_rects, [24, 214, 24 + _toast_w, 248]);
+    }
+    array_push(_rects, [0, _gh - 70, _gw, _gh]);   // o_game's key bar
+    // A First Night tip (not a First Sight callout) above the key bar: tip_draw's panel
+    if (variable_global_exists("tips") && array_length(global.tips) > 0) {
+        var _tip = global.tips[0];
+        var _sight = variable_struct_exists(_tip, "sight") && _tip.sight;
+        if (!_sight) {
+            var _tw = ui_text_width(_tip.text, 24) + 48;
+            array_push(_rects, [_cx - _tw * 0.5, _gh - 144, _cx + _tw * 0.5, _gh - 96]);
+        }
+    }
+    return _rects;
+}
+
+/// Does the box _x1, _y1, _x2, _y2 (HUD px) overlap any rectangle in _rects (edge_hud_rects)?
+function edge_rects_hit(_rects, _x1, _y1, _x2, _y2) {
+    for (var _i = 0; _i < array_length(_rects); _i++) {
+        var _r = _rects[_i];
+        if (_x2 > _r[0] && _x1 < _r[2] && _y2 > _r[1] && _y1 < _r[3]) return true;
+    }
+    return false;
+}
+
+/// Where on the screen's edge a chevron for the room point (_x, _y) goes: on the line from the
+/// middle of the screen towards the point, EDGE_GUI_IN HUD px inside the left, right and top
+/// edges and EDGE_GUI_BOTTOM inside the bottom one. If the chevron (_half HUD px from its middle
+/// to its edge) would sit on a HUD panel (edge_hud_rects), it slides along that same line
+/// towards the middle, 4 px at a time, until it is clear. _reach is for a row of chevrons (the
+/// exit compass): the row runs _reach HUD px inwards from the spot, and the whole row must be clear.
+/// The direction from the middle is kept (the chevron still points straight at the point).
+/// Returns [x, y, dir] in HUD px (dir: the way to the point, degrees). Shared by the edge eyes
+/// and the exit compass.
+function edge_place(_x, _y, _half = 14, _reach = 0) {
+    var _cam = view_camera[0];
+    var _gw = display_get_gui_width();
+    var _gh = display_get_gui_height();
+    var _kx = _gw / camera_get_view_width(_cam);    // HUD px per room px
+    var _ky = _gh / camera_get_view_height(_cam);
+    var _tx = (_x - camera_get_view_x(_cam)) * _kx;   // the point on the HUD (off its edges)
+    var _ty = (_y - camera_get_view_y(_cam)) * _ky;
+    var _cx = _gw * 0.5;
+    var _cy = _gh * 0.5;
+    var _dx = _tx - _cx;
+    var _dy = _ty - _cy;
+    var _len = max(1, point_distance(0, 0, _dx, _dy));
+    var _t = edge_place_t(_dx, _dy, _gw, _gh);
+    var _rects = edge_hud_rects();
+    var _h = _half + EDGE_GUI_PAD;
+    for (var _step = 0; _step < 200 && _t > 0; _step++) {
+        // the spot and (for a row) the middle and the inner end of the row
+        var _hit = false;
+        for (var _k = 0; _k <= 2; _k++) {
+            var _tk = _t - (_reach * _k / 2) / _len;
+            var _qx = _cx + _dx * _tk;
+            var _qy = _cy + _dy * _tk;
+            if (edge_rects_hit(_rects, _qx - _h, _qy - _h, _qx + _h, _qy + _h)) _hit = true;
+            if (_reach <= 0) break;
+        }
+        if (!_hit) break;
+        _t -= 4 / _len;
+    }
+    _t = max(0, _t);
+    return [_cx + _dx * _t, _cy + _dy * _t, point_direction(_cx, _cy, _tx, _ty)];
+}
+
+/// edge_place's helper: how far (0..1) along the line from the middle of a _gw x _gh screen by
+/// (_dx, _dy) HUD px the inset edge is reached first (EDGE_GUI_IN at the top and sides,
+/// EDGE_GUI_BOTTOM at the bottom).
+function edge_place_t(_dx, _dy, _gw, _gh) {
+    var _cx = _gw * 0.5;
+    var _cy = _gh * 0.5;
+    var _t = 1;
+    if (_dx > 0.001) _t = min(_t, (_gw - EDGE_GUI_IN - _cx) / _dx);
+    if (_dx < -0.001) _t = min(_t, (_cx - EDGE_GUI_IN) / -_dx);
+    if (_dy > 0.001) _t = min(_t, (_gh - EDGE_GUI_BOTTOM - _cy) / _dy);
+    if (_dy < -0.001) _t = min(_t, (_cy - EDGE_GUI_IN) / -_dy);
+    return max(0, _t);
+}
+
+/// Run by o_stealth25 in Draw GUI (under the eye meter): the edge eyes (see the top of this part).
+/// Uses o_npc25's seeing, see_rate, search, search_x, search_y and heard, and o_camera25's
+/// seeing and disabled. Nothing while the game is paused (results, BUSTED, the getaway).
+function edge_eyes_draw() {
+    if (stealth_paused()) return;
+    var _px = 0;
+    var _py = 0;
+    with (o_player) {
+        _px = box_cx();
+        _py = box_cy();
+    }
+    var _pulse = 0.5 + 0.5 * sin(current_time / 120);
+    var _list = [];   // { x, y, col, a, d }
+    with (o_npc25) {
+        var _nx = box_cx();
+        var _ny = box_cy();
+        if (edge_off_screen(_nx, _ny)) {
+            var _col = -1;
+            var _al = 1;
+            if (global.alarm_on && stealth_npc_awake()) {
+                _col = STEALTH_RED;                  // the alarm: everyone hunts you
+                _al = 0.6 + 0.4 * _pulse;
+            } else if (seeing) {
+                _col = STEALTH_RED;
+                _al = 0.5 + 0.5 * min(1, see_rate / EDGE_SEE_MAX);
+            } else if ((search == "go" || search == "look") && point_distance(search_x, search_y, _px, _py) <= EDGE_SEARCH_NEAR) {
+                _col = STEALTH_ORANGE;
+            } else if (heard > EDGE_HEARD) {
+                _col = STEALTH_YELLOW;
+            }
+            if (_col != -1) array_push(_list, { x: _nx, y: _ny, col: _col, a: _al, d: point_distance(_nx, _ny, _px, _py) });
+        }
+    }
+    with (o_camera25) {
+        if (seeing && !disabled && edge_off_screen(eye_x, eye_y)) {
+            array_push(_list, { x: eye_x, y: eye_y, col: CAMERA_BLUE, a: 0.6 + 0.4 * _pulse, d: point_distance(eye_x, eye_y, _px, _py) });
+        }
+    }
+    if (array_length(_list) == 0) return;
+    array_sort(_list, function(_a, _b) { return _a.d - _b.d; });   // nearest first
+    for (var _i = 0; _i < min(EDGE_MAX, array_length(_list)); _i++) {
+        var _w = _list[_i];
+        var _scale = (_w.d <= EDGE_NEAR) ? EDGE_SCALE * 2 : EDGE_SCALE;
+        var _spot = edge_place(_w.x, _w.y, edge_glyph_half(_scale), 0);
+        edge_glyph_draw(_spot[0], _spot[1], _spot[2], _w.col, _scale, _w.a);
+    }
+}
+
+/// Run by o_stealth25 in Draw GUI (under the eye meter): the exit compass (see the top of this
+/// part). Three green chevrons in a row on the screen's edge towards the nearest o_exit, "EXIT"
+/// under them. Only when that exit is off screen, once EXIT_SHARE of the house's loot is taken
+/// or the alarm rings; never while hidden in a wardrobe or while the game is paused. In the
+/// alarm's final seconds it pops to 1.25x on every beat (global.alarm_beat_t, scr_security).
+function exit_compass_draw() {
+    if (stealth_paused()) return;
+    if (stealth_player_hidden()) return;
+    var _show = global.alarm_on;
+    if (house_active()) {
+        var _h = global.house;
+        if (_h.loot_total > 0 && global.loot_value - _h.loot_start >= _h.loot_total * EXIT_SHARE) _show = true;
+    }
+    if (!_show) return;
+    var _px = 0;
+    var _py = 0;
+    with (o_player) {
+        _px = box_cx();
+        _py = box_cy();
+    }
+    // The nearest exit (by the middle of its rectangle)
+    var _ex = 0;
+    var _ey = 0;
+    var _best = -1;
+    with (o_exit) {
+        var _mx = (bbox_left + bbox_right) * 0.5;
+        var _my = (bbox_top + bbox_bottom) * 0.5;
+        var _d = point_distance(_mx, _my, _px, _py);
+        if (_best < 0 || _d < _best) {
+            _best = _d;
+            _ex = _mx;
+            _ey = _my;
+        }
+    }
+    if (_best < 0) return;
+    if (!edge_off_screen(_ex, _ey)) return;
+    // The final seconds: a pop on every beat, 1.25x back to 1x over 15 frames
+    var _scale = 1;
+    if (global.alarm_on && global.alarm_beat > 0 && global.alarm_timer <= ALARM_FINAL) {
+        _scale = 1 + 0.25 * max(0, 1 - global.alarm_beat_t / 15);
+    }
+    var _e = 2 * EDGE_SCALE * _scale;           // one art pixel, in HUD px
+    var _gap = 5 * _e;                          // from one chevron to the next (they just touch)
+    // The spot is the outermost chevron; the whole row (2 gaps inwards) is kept off the panels
+    var _spot = edge_place(_ex, _ey, edge_glyph_half(EDGE_SCALE * _scale), 2 * _gap);
+    var _alphas = [1, 0.7, 0.45];               // the one nearest the edge is the brightest
+    var _bx = lengthdir_x(_gap, _spot[2]);
+    var _by = lengthdir_y(_gap, _spot[2]);
+    for (var _i = 2; _i >= 0; _i--) {
+        edge_glyph_draw(_spot[0] - _bx * _i, _spot[1] - _by * _i, _spot[2], UI_GREEN, EDGE_SCALE * _scale, _alphas[_i]);
+    }
+    // "EXIT" under the middle chevron when they point sideways, beside it when they point up
+    // or down (the row of chevrons is upright then), kept on the screen
+    var _gh = display_get_gui_height();
+    var _gw = display_get_gui_width();
+    var _tx = _spot[0] - _bx;
+    var _ty = _spot[1] - _by + 6 * _e;
+    if (abs(_by) > abs(_bx)) {
+        _tx = _spot[0] - _bx + 9 * _e;
+        _ty = _spot[1] - _by;
+        if (_tx > _gw - 40) _tx = _spot[0] - _bx - 9 * _e;
+    }
+    _tx = clamp(_tx, 40, _gw - 40);
+    _ty = clamp(_ty, 16, _gh - 16);
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_middle);
+    ui_text_shadow(_tx, _ty, "EXIT", 16, UI_GREEN, 1);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+}

@@ -2,7 +2,12 @@
 # v0.5 (ART_DIRECTION.md): graded sheets, two ambients (inside / outside), floor light pools with bulb halos,
 # lit windows, glowing shades / flames / TV / painted decor, darker wall faces and caps. --night prints the
 # luminance stats of the image (or of the --view crop) to compare with ART_DIRECTION 1.2.
-# usage (from the project folder): python3 tools/render_room.py <project root, usually .> <room name> <out.png> [--night] [--view x,y] [--floor] [--glint]
+# usage (from the project folder): python3 tools/render_room.py <project root, usually .> <room name> <out.png> [--night] [--view x,y] [--floor] [--glint] [--cones]
+# --cones (1.1 cover shadows): instead of the old wall-only cones, every o_npc25 (sleepers too, dimmer: as if they
+# got up; facing from its properties, a patrol on its first route point facing the second, 35 deg, 300 px) and every
+# camera (at angle_a) gets its cone by the NEW rule of stealth_cone_draw: 24 rays plus rays at furniture edges, stopped
+# by walls, doors, furniture and safes like the sight rule (stealth_line_blocked), with the faint shadow lip behind
+# furniture on people's cones (ported in tools/cone_sim.py). Furniture blocks by its foot box.
 # --floor (1.0 floor talk): tints the floor by the reach of a walking footstep (floor_noise_at in scr_stealth):
 # carpet / rugs 70 px blue, snow 100 / dirt 110 faint blue, wood 120 untinted, tiles 160 orange. Creaky boards
 # (o_decor25 "creak board", drawn procedurally in style25_prop_draw) are always drawn; with --floor they get a yellow frame.
@@ -21,6 +26,7 @@ NIGHT = '--night' in sys.argv
 VIEW = None
 FLOOR = '--floor' in sys.argv   # tint the floor by how far a walking footstep is heard (floor_noise_at, scr_stealth)
 GLINT = '--glint' in sys.argv   # draw every creaky board's warning glint (as if the burglar stood next to it)
+CONES = '--cones' in sys.argv   # 1.1 cover shadows: every person's and camera's cone by the prop-aware ray rule (tools/cone_sim.py)
 if '--view' in sys.argv: VIEW = tuple(int(v) for v in sys.argv[sys.argv.index('--view') + 1].split(','))
 S = 2; WH = 48
 def loadyy(p):
@@ -407,7 +413,7 @@ def camera_late(x1, y1, x2, y2, pr):
     ex, ey = (x1 + x2) / 2, y2 + 2; a = float(pr.get('angle_a', 200)); b = float(pr.get('angle_b', 340)); rng = float(pr.get('range', 320))
     # the whole sweep, very faint, then the cone at both ends of the sweep
     lo, hi = min(a, b), max(a, b); draw_cone(ex, ey, (lo + hi) / 2, rng, (hi - lo) / 2 + 28, (90, 200, 255, 14))
-    add_cone(ex, ey, a, rng, 28, (90, 200, 255), 0.08, 0.02, 0.30)   # security_draw_cones (additive, 0.5)
+    if not CONES: add_cone(ex, ey, a, rng, 28, (90, 200, 255), 0.08, 0.02, 0.30)   # security_draw_cones (additive, 0.5)
     ox = snap((x1 + x2) / 2); oy = snap(y2 - 40 * S); box(dr, ox + 3 * S, oy + S, ox + 4 * S, oy + 2 * S, (255, 40, 40, 255))
 def laser_ends(x1, y1, x2, y2):
     if x2 - x1 >= y2 - y1: return (x1, (y1 + y2) / 2, x2, (y1 + y2) / 2)
@@ -517,7 +523,7 @@ for i in insts:
         pts_ = [q.split(',') for q in pr.get('route', '').split(';') if q.count(',') >= 1]
         if k_ == 'patrol' and len(pts_) >= 2:
             fx, fy = float(pts_[0][0]), float(pts_[0][1]); ang = math.degrees(math.atan2(-(float(pts_[1][1]) - fy), float(pts_[1][0]) - fx))
-        late.append(lambda fx=fx, fy=fy, ang=ang: add_cone(fx, fy, ang, 300, 35, (255, 220, 140), 0.10, 0.02, 0.30))
+        if not CONES: late.append(lambda fx=fx, fy=fy, ang=ang: add_cone(fx, fy, ang, 300, 35, (255, 220, 140), 0.10, 0.02, 0.30))
         draws.append((-fy - 6, lambda fx=fx, fy=fy, k_=k_: (dr.rectangle([fx - 11, fy - 46, fx + 11, fy + 6], outline=(240, 140, 60, 255), width=2), dr.text((fx - 14, fy - 58), k_, fill=(240, 140, 60, 255)))))
     elif o == 'o_exit':
         draws.append((35, lambda a=(x1, y1, x2, y2): (dr.rectangle([a[0], a[1], a[2] - 1, a[3] - 1], outline=(46, 204, 113, 255), width=3), dr.text((a[0] + 4, a[1] + 4), 'EXIT', fill=(46, 204, 113, 255)))))
@@ -626,6 +632,39 @@ if NIGHT:
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), 'RGBA')
 dr = ImageDraw.Draw(img)
 for fn in late: fn()
+if CONES:
+    # 1.1 cover shadows: the prop-aware cones (stealth_cone_draw), additive, with the shadow lip
+    import cone_sim
+    G_ = cone_sim.Geo(ROOM); H_, W_ = img.size[1], img.size[0]; yy_, xx_ = np.mgrid[0:H_, 0:W_]
+    def cone_new(x, y, ang, rng, half, col, a0, a1, edge, lip):
+        global img, dr
+        angs, lens, cut, extra = G_.cone(x, y, ang, rng, half, True, lip)
+        ends = [(x + math.cos(math.radians(ang + a)) * L, y - math.sin(math.radians(ang + a)) * L) for a, L in zip(angs, lens)]
+        m = Image.new('L', img.size, 0); md = ImageDraw.Draw(m)
+        for k in range(len(ends) - 1): md.polygon([(x, y), ends[k], ends[k + 1]], fill=255)
+        lm_ = Image.new('L', img.size, 0); ld_ = ImageDraw.Draw(lm_)
+        for k in range(len(ends) - 1):   # the shadow lip: COVER_LIP_LEN px behind furniture, 0.08 -> 0 (drawn at the mean, 0.04)
+            if cut[k] and cut[k + 1]:
+                f1 = (ends[k][0] + math.cos(math.radians(ang + angs[k])) * cone_sim.COVER_LIP_LEN, ends[k][1] - math.sin(math.radians(ang + angs[k])) * cone_sim.COVER_LIP_LEN)
+                f2 = (ends[k + 1][0] + math.cos(math.radians(ang + angs[k + 1])) * cone_sim.COVER_LIP_LEN, ends[k + 1][1] - math.sin(math.radians(ang + angs[k + 1])) * cone_sim.COVER_LIP_LEN)
+                ld_.polygon([ends[k], ends[k + 1], f2, f1], fill=255)
+        e_ = Image.new('L', img.size, 0); ImageDraw.Draw(e_).line([ends[0], (x, y), ends[-1]], fill=255, width=2)
+        d = np.clip(np.hypot(xx_ - x, yy_ - y) / rng, 0, 1)
+        al = (np.asarray(m) / 255.0) * (a0 + (a1 - a0) * d) + (np.asarray(e_) / 255.0) * edge + (np.asarray(lm_) / 255.0) * cone_sim.COVER_LIP_ALPHA * 0.5
+        arr = np.asarray(img).astype(np.float32); arr[..., :3] += al[..., None] * np.array(col, dtype=np.float32)
+        img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), 'RGBA'); dr = ImageDraw.Draw(img)
+        return len(angs), extra
+    n_cones = 0
+    for lab, x, y, ang, rng, half, lip in cone_sim.watchers(G_):
+        if 'angle_b' in lab: continue                       # cameras: one end of the sweep (angle_a)
+        if lab.startswith('camera'):
+            cone_new(x, y, ang, rng, half, (90, 200, 255), 0.08, 0.02, 0.30, False)
+        elif lab.startswith('sleeper'):
+            cone_new(x, y, ang, rng, half, (255, 220, 140), 0.05, 0.01, 0.15, True)   # asleep: dimmer, as if they got up
+        else:
+            cone_new(x, y, ang, rng, half, (255, 220, 140), 0.10, 0.02, 0.30, True)
+        n_cones += 1
+    print(f'--cones: {n_cones} prop-aware cones drawn')
 if VIEW:
     vx = min(max(0, VIEW[0] - 480), max(0, W - 960)); vy = min(max(0, VIEW[1] - 270), max(0, H - 540))
     img = img.crop((vx, vy, vx + 960, vy + 540))

@@ -7,7 +7,10 @@
 /// Right of the eye meter the SLIP pip (gold: this house's HEY! slip is still there, grey: used),
 /// and while the slip window is open a red screen edge and a white / red blinking meter
 /// (slip_step in scr_score).
-/// Uses: gem_light, gem_band, gem_pop, toasts, badge_prev, badge_house, chip_pop (Create).
+/// 1.1: "COVER" (pale blue) under the gem while only furniture hides you from a watcher
+/// (global.in_cover, o_stealth25 End Step; HIDDEN wins), the edge eyes and the exit compass on the
+/// screen's edges (under the panels, scr_juice), and the First Sight callout last (sight_draw, scr_game).
+/// Uses: gem_light, gem_band, gem_pop, gem_cover, toasts, badge_prev, badge_house, chip_pop (Create).
 /// Hidden once the end screen is up. Everything here is in HUD pixels (1920 x 1080).
 if (stealth_paused()) exit;
 
@@ -31,6 +34,11 @@ if (_slip_open) {
     draw_box(0, 40, 40, _gh - 40, STEALTH_RED, _vig * _a);
     draw_box(_gw - 40, 40, _gw, _gh - 40, STEALTH_RED, _vig * _a);
 }
+
+// Edge eyes: chevrons on the screen's edge towards watchers you cannot see, and the exit compass
+// (scr_juice). Under the panels, so the eye meter is never covered.
+edge_eyes_draw();
+exit_compass_draw();
 
 // Is anyone (or any camera) looking right now?
 var _seen = false;
@@ -129,6 +137,10 @@ if (_night && room != hideout) {
         gem_band = _band;
         gem_pop = 1;
     }
+    // Getting into cover (global.in_cover, not in a wardrobe) pops the gem like a band change
+    var _cover = global.in_cover && !_hidden;
+    if (_cover && !gem_cover) gem_pop = 1;
+    gem_cover = _cover;
     gem_pop = max(0, gem_pop - 0.1);
 
     draw_panel(_cx - 266, 24, _cx - 202, 88, 14, HUD_DARK, 0.82 * _a);
@@ -173,8 +185,12 @@ if (_night && room != hideout) {
     var _band_col = make_color_rgb(150, 160, 200);   // DARK and DIM: cool
     if (gem_band == 2) _band_col = HUD_GOLD;
     if (gem_band == 3) _band_col = STEALTH_ORANGE;
+    if (_cover) {
+        _band_name = "COVER";      // a watcher could see here, but furniture hides you
+        _band_col = BREATH_COL;
+    }
     if (_hidden) {
-        _band_name = "HIDDEN";
+        _band_name = "HIDDEN";     // HIDDEN wins over COVER
         _band_col = make_color_rgb(150, 160, 200);
     }
     draw_set_halign(fa_center);
@@ -232,17 +248,19 @@ if (house_active()) {
 draw_set_valign(fa_top);
 
 // --- "ALARM  9.4" under the meter while the alarm rings
-var _below = 96;   // where the next panel under the meter goes
+// (The stack's sizes are the HUD_* macros in scr_stealth: hud_stack_bottom in scr_juice adds them up
+// the same way, so the edge chevrons and First Sight labels keep off it.)
+var _below = HUD_STACK_TOP;   // where the next panel under the meter goes
 if (global.alarm_on) {
     security_draw_alarm_timer(_cx, _below, _a);
-    _below += 72;
+    _below += HUD_ALARM_H;
 }
 
 // --- "SNEAKING" under that while Shift is held
 var _sneak = false;
 with (o_player) _sneak = sneaking;
 if (_sneak) {
-    draw_panel(_cx - 86, _below, _cx + 86, _below + 36, 12, HUD_DARK, 0.75 * _a);
+    draw_panel(_cx - 86, _below, _cx + 86, _below + HUD_SNEAK_H, 12, HUD_DARK, 0.75 * _a);
     draw_set_halign(fa_center);
     draw_set_valign(fa_middle);
     ui_text(_cx, _below + 19, "SNEAKING", 22, c_white, 0.9 * _a);
@@ -527,3 +545,6 @@ if (house_active() && house_is_room(room) && room != hideout) {
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
 }
+
+// The First Sight callout (scr_game): a gold ring round the new thing and its label, on top
+sight_draw();
