@@ -1,5 +1,9 @@
 /// Movement, sneaking, stealing, doors and locks, and reaching the exit.
 if (style25_active()) style25_dust_step();   // the dust puffs of earlier footsteps fade (scr_style25)
+// Stop aiming a coin when one of the exits below stops the step (they skip player_coin_step).
+if (global.escaped || global.busted || results_open() || hideout_menu_is_open() || instance_exists(o_lockpick) || hidden) {
+    coin_aim_reset();   // scr_stealth
+}
 if (global.escaped || global.busted) exit;   // the run is over: stand still
 if (results_open()) exit;   // the house is done: stand still while its results are shown (scr_score)
 if (hideout_menu_is_open()) exit;   // the hideout's planning panel is up (scr_hideout)
@@ -23,7 +27,7 @@ var _moving = (_dx != 0 || _dy != 0);
 
 if (_moving) {
     facing = point_direction(0, 0, _dx, _dy);
-    walk_t += 1;
+    if (!coin_aim) walk_t += 1;
 }
 
 // Same speed on diagonals
@@ -33,6 +37,12 @@ if (_dx != 0 && _dy != 0) _speed *= 0.7071;
 
 var _mx = _dx * _speed;
 var _my = _dy * _speed;
+// Aiming a coin (C held, scr_stealth): the keys only turn the burglar, who stands still
+// (so no footsteps). Time runs on as normal.
+if (coin_aim) {
+    _mx = 0;
+    _my = 0;
+}
 
 // --- Move one axis at a time so the player slides along walls
 if (_mx != 0) {
@@ -99,7 +109,7 @@ if (style25_active()) {
 
 // --- Turn smoothly: towards the way we walk, or towards the loot when standing next to it
 var _look = facing;
-if (!_moving && target != noone) _look = point_direction(_px, _py, _target_x, _target_y);
+if (!_moving && !coin_aim && target != noone) _look = point_direction(_px, _py, _target_x, _target_y);
 draw_angle += angle_difference(_look, draw_angle) * 0.3;
 
 // --- Steal it with E or Space

@@ -2,7 +2,7 @@
 /// night lighting (o_world25, depth -14000), so they are never darkened. The cones are drawn
 /// additively like beams of light (stealth_cone_draw): warm yellow while someone looks around,
 /// orange to red while they can see the burglar (cameras: blue, then red). ART_DIRECTION.md 3.6.
-/// Uses: rings, ring_life, coins, global.detect.
+/// Uses: rings, ring_life, coins, global.detect (and o_player's coin aim, see coin_aim_draw).
 var _detect = 0;
 if (variable_global_exists("detect")) _detect = global.detect;
 
@@ -36,6 +36,9 @@ for (var _i = 0; _i < array_length(rings); _i++) {
 draw_set_circle_precision(24);
 draw_set_alpha(1);
 draw_set_colour(c_white);
+
+// While the burglar aims a coin: its arc, landing cross and earshot ring (scr_stealth)
+coin_aim_draw();
 
 // Thrown coins in the air, and their glint where they landed (scr_stealth)
 coins_draw();

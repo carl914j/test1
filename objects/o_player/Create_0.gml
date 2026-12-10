@@ -14,6 +14,13 @@ dust = [];           // 2.5D rooms: dust puffs of footsteps { x, y, t, snow } (s
 hidden = false;      // 2.5D houses: true while hiding in a wardrobe (see scr_stealth)
 hide_prop = noone;   // the wardrobe (o_prop25) we are hiding in
 hide_target = noone; // the wardrobe in reach that E would climb into
+coin_hold = 0;       // 2.5D houses: frames C has been held (0 = not held; see player_coin_step)
+coin_aim = false;    // true while aiming a coin (C held COIN_TAP_FRAMES or longer)
+coin_aim_t = 0;      // frames spent aiming: swings the distance short-long-short
+coin_cd = 0;         // frames until C works again after a throw
+coin_hear = [];      // while aiming: the o_npc25 that would hear the coin land (coin_aim_update)
+coin_aim_x = 0;      // while aiming: where the coin would land
+coin_aim_y = 0;
 
 // Collision box is always 28x28, whatever size the instance has in the room editor.
 image_xscale = 28 / sprite_get_width(sprite_index);
