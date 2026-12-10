@@ -26,6 +26,18 @@
 #macro PERK_MIN_WAIT    12     // frames before the draft accepts a pick (the key that closed the results is ignored)
 #macro PERK_SKIP_WAIT   30     // frames without an Enter press before Enter can skip the draft (mash-proof)
 
+// Case the Mansion (1.1): INTEL is earned on the way (house_rate in scr_score: +1 for a house
+// robbed at rank A or S, +1 for a filled Fence Order, at most INTEL_MAX held). Clicking the
+// Mansion on the map with intel opens the CASE THE MANSION panel (intel_panel_* below): spend it
+// on cards that add twists to the Mansion. What is left pays INTEL_CASH each when you go in.
+#macro INTEL_MAX          3      // the most intel you can hold
+#macro INTEL_CASH         150    // $ per unspent intel when you go into the Mansion
+#macro INTEL_INSIDER_TIME 3      // Inside man: seconds more on the alarm (security_alarm_time, scr_security)
+#macro INTEL_COST_PLAN    1      // Floor plan (the "key" twist: the master suite is open)
+#macro INTEL_COST_INSIDER 2      // Inside man (the "insider" twist)
+#macro INTEL_COST_FENCE   2      // Fence on standby (the "big" twist: everything 1.5x)
+#macro INTEL_GO_WAIT      24     // frames the panel stays up after Enter, showing the payout, before going in
+
 // Notoriety (0.8): an opt-in ladder of harder runs, N0-N5, chosen on the planning board.
 // Every level keeps the ones below it and pulls a lever that already exists (PLAYTEST.md 15):
 //   N1 more twists, doubles from column 2   (map_twist_chance, map_double_col in scr_map)
@@ -80,12 +92,20 @@ function run_start() {
         // The trophy trail (1.0): one { node, rank } per rated house (house_rate in scr_score);
         // the map shows each robbed stop's rank letter on its label (map_node_rank, scr_map)
         log: [],
+        // Case the Mansion (1.1): intel held now (spent on the CASE THE MANSION panel), intel
+        // earned in the whole run (for the end screen), and the open panel:
+        // { node, t, hover, bought, enter_quiet, going, paid } (intel_panel_open)
+        intel: 0,
+        intel_got: 0,
+        case_panel: undefined,
     };
     global.run.cut = run_start_cut(global.run.notoriety);    // 80% +5% per upgrade, N4: -10%
     global.run.picks = notoriety_picks(global.run.notoriety); // 3 + upgrades, N2: one less
     global.house_mod_next = "";  // the twist of the next house (map_enter), see scr_map
     global.house_mod = "";
     global.house_big_next = false;   // is the next house the Big Fish (map_enter, scr_map)
+    global.house_mod_extra = [];     // twists bought on the CASE THE MANSION panel (map_enter_go adds them)
+    global.end_show = undefined;     // the finale of the end screens (run_end creates it, scr_score)
     getaway_reset();             // no getaway beat left over (R during the beat comes here)
     map_build();                 // a new route (scr_map)
 }
@@ -292,6 +312,9 @@ function run_end(_won) {
     }
     global.save.runs += 1;   // the First Night tips and the cottage-only first route stop after a few runs
     save_write();            // also writes the tips seen (global.save.tips_seen)
+    // The Run Finale (1.1): a snapshot of the run for the ESCAPED / BUSTED end screen's show
+    // (end_show_make in scr_score), so nothing that changes later can alter it.
+    global.end_show = end_show_make(_won);
 }
 
 // ------------------------------------------------------------ notoriety (0.8)
@@ -389,15 +412,38 @@ function map_can_go(_i) {
     return false;
 }
 
-/// Goes to stop _i: remembers the road for the footprints and the stop's twist, Fence Order
-/// and Big Fish flag for the house (house_mod_start and house_order_start in scr_map, and
-/// house_start in scr_score, read them when it starts).
+/// Goes to stop _i. The Mansion (the boss stop) with intel in hand first opens the CASE THE
+/// MANSION panel (intel_panel_open): nothing changes until the player presses Enter there, and
+/// the panel then calls map_enter_go itself.
 function map_enter(_i) {
+    if (global.map[_i].kind == "boss" && intel_count() > 0 && !intel_panel_is_open()) {
+        intel_panel_open(_i);
+        return;
+    }
+    map_enter_go(_i);
+}
+
+/// Really goes to stop _i: remembers the road for the footprints and the stop's twist, Fence
+/// Order and Big Fish flag for the house (house_mod_start and house_order_start in scr_map, and
+/// house_start in scr_score, read them when it starts). Twists bought on the CASE THE MANSION
+/// panel (global.house_mod_extra) are added to the stop's own (no twist twice), then emptied.
+/// The room change is the last thing it does.
+function map_enter_go(_i) {
     array_push(global.run.trail, [global.run.node, _i]);
     global.run.node = _i;
     var _node = global.map[_i];
     _node.done = true;
     global.house_mod_next = _node.modifier;
+    if (variable_global_exists("house_mod_extra") && is_array(global.house_mod_extra)
+        && array_length(global.house_mod_extra) > 0) {
+        var _mods = map_mods_of(_node.modifier);
+        for (var _k = 0; _k < array_length(global.house_mod_extra); _k++) {
+            var _extra = global.house_mod_extra[_k];
+            if (!array_contains(_mods, _extra)) array_push(_mods, _extra);
+        }
+        global.house_mod_next = _mods;
+        global.house_mod_extra = [];
+    }
     global.house_order_next = map_order_of(_node);   // "" when the stop has no order
     global.house_big_next = map_is_big_fish(_node);   // the Big Fish (scr_map)
     switch (_node.kind) {
@@ -826,4 +872,266 @@ function perk_draw_owned(_x, _y) {
     }
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
+}
+
+
+// ------------------------------------------------------------ Case the Mansion (1.1)
+// INTEL is earned on the road (house_rate in scr_score: +1 at rank A or S, +1 for a filled
+// Fence Order, never more than INTEL_MAX held) and shown as 3 pips on the Mansion's map label.
+// Clicking the Mansion with intel opens the CASE THE MANSION panel: 3 cards in the Crew Kit
+// look, bought with 1-3 or a click (each once), and Enter goes in. Each card adds a twist to
+// the Mansion (global.house_mod_extra, added by map_enter_go). Unspent intel pays INTEL_CASH
+// each when you go in. The panel lives in global.run.case_panel; o_map runs and draws it.
+
+/// Intel held right now (0 when there is no run, or an old run without the field).
+function intel_count() {
+    if (!variable_global_exists("run") || !is_struct(global.run)) return 0;
+    if (!variable_struct_exists(global.run, "intel")) return 0;
+    return global.run.intel;
+}
+
+/// Intel earned in the whole run (spent or not), for the end screen. 0 for an old run.
+function intel_got_count() {
+    if (!variable_global_exists("run") || !is_struct(global.run)) return 0;
+    if (!variable_struct_exists(global.run, "intel_got")) return 0;
+    return global.run.intel_got;
+}
+
+/// The 3 cards of the CASE THE MANSION panel, shaped like perk_list() entries (key, tag, name,
+/// text, stealth) so perk_draft_draw_card can draw them, plus cost (intel). key is the twist
+/// the card adds to the Mansion (map_mod_title / map_mod_text in scr_map).
+function intel_cards() {
+    return [
+        { key: "key", tag: "PLAN", name: "Floor Plan", cost: INTEL_COST_PLAN, stealth: false,
+            text: "A spare key to the master suite (2 pins). The vault stays locked." },
+        { key: "insider", tag: "INSIDE", name: "Inside Man", cost: INTEL_COST_INSIDER, stealth: false,
+            text: "Alarm gives " + string(INTEL_INSIDER_TIME) + " s more before the police." },
+        { key: "big", tag: "FENCE", name: "Fence on Standby", cost: INTEL_COST_FENCE, stealth: false,
+            text: "Everything inside is worth 1.5x, Diamonds included." },
+    ];
+}
+
+/// Is the CASE THE MANSION panel up?
+function intel_panel_is_open() {
+    if (!variable_global_exists("run") || !is_struct(global.run)) return false;
+    if (!variable_struct_exists(global.run, "case_panel")) return false;
+    return is_struct(global.run.case_panel);
+}
+
+/// Run by map_enter when the Mansion (stop _node) is clicked with intel in hand: opens the panel.
+///   node        - the map stop to go into when Enter is pressed
+///   t           - frames since it opened (fade in, PERK_MIN_WAIT)
+///   hover       - the card under the mouse (-1 none)
+///   bought      - the twist keys bought so far ("key", "insider", "big")
+///   enter_quiet - frames since the last Enter press (Enter needs PERK_SKIP_WAIT quiet frames)
+///   going       - frames left before going in, once Enter was pressed (0 = not yet)
+///   paid        - the $ the unspent intel paid (shown while going)
+function intel_panel_open(_node) {
+    global.run.case_panel = { node: _node, t: 0, hover: -1, bought: [], enter_quiet: 0, going: 0, paid: 0 };
+}
+
+/// The card under the GUI point (_mx, _my), or -1 (the 3 cards sit where the draft's do).
+function intel_panel_card_at(_mx, _my) {
+    for (var _i = 0; _i < 3; _i++) {
+        var _r = perk_draft_card_rect(_i, 3);
+        if (_mx >= _r[0] && _mx < _r[2] && _my >= _r[1] - 8 && _my < _r[3]) return _i;
+    }
+    return -1;
+}
+
+/// Can card _i be bought now? Not twice, and only with enough intel.
+function intel_panel_can_buy(_i) {
+    var _cards = intel_cards();
+    var _card = _cards[_i];
+    if (array_contains(global.run.case_panel.bought, _card.key)) return false;
+    return intel_count() >= _card.cost;
+}
+
+/// Run by o_map's Step while the panel is up (the map ignores its own clicks then). From
+/// PERK_MIN_WAIT frames 1-3 or a click buys a card (if it can be bought); Enter, after
+/// PERK_SKIP_WAIT frames without an Enter press (like the draft), pays the unspent intel and
+/// goes in INTEL_GO_WAIT frames later (intel_panel_go). R and Esc are left to o_game.
+function intel_panel_step() {
+    if (!intel_panel_is_open()) return;
+    var _c = global.run.case_panel;
+    _c.t += 1;
+    if (_c.going > 0) {
+        _c.going -= 1;
+        if (_c.going <= 0) intel_panel_go();
+        return;
+    }
+    _c.hover = intel_panel_card_at(device_mouse_x_to_gui(0), device_mouse_y_to_gui(0));
+    _c.enter_quiet += 1;
+    var _go = false;
+    if (keyboard_check_pressed(vk_enter)) {
+        if (_c.enter_quiet >= PERK_SKIP_WAIT) _go = true;
+        else _c.enter_quiet = 0;   // pressed too soon: wait again (mash-proof, like the draft)
+    }
+    if (_c.t < PERK_MIN_WAIT) return;
+
+    var _pick = -1;
+    for (var _i = 0; _i < 3; _i++) {
+        if (keyboard_check_pressed(ord(string(_i + 1)))) _pick = _i;
+    }
+    if (_pick < 0 && _c.hover >= 0 && mouse_check_button_pressed(mb_left)) _pick = _c.hover;
+    if (_pick >= 0) {
+        if (intel_panel_can_buy(_pick)) {
+            var _cards = intel_cards();
+            var _card = _cards[_pick];
+            global.run.intel -= _card.cost;
+            array_push(_c.bought, _card.key);
+            sfx(snd_lock_open);
+        } else {
+            sfx(snd_stamp_bad, undefined, undefined, 0.4);   // bought already, or not enough intel
+        }
+        return;
+    }
+    if (_go) {
+        // The unspent intel pays now; the panel shows "+$300 for unspent intel" for a moment
+        _c.paid = global.run.intel * INTEL_CASH;
+        global.run.cash += _c.paid;
+        global.run.intel = 0;
+        _c.going = INTEL_GO_WAIT;
+        if (_c.paid > 0) sfx(snd_tally_tick, undefined, undefined, 0.6, RESULTS_TICK_HIGH);
+    }
+}
+
+/// Closes the panel and goes into the Mansion with the bought twists (map_enter_go adds
+/// global.house_mod_extra to the stop's own twists, e.g. the N5 Hair trigger).
+function intel_panel_go() {
+    var _c = global.run.case_panel;
+    global.house_mod_extra = [];
+    for (var _k = 0; _k < array_length(_c.bought); _k++) array_push(global.house_mod_extra, _c.bought[_k]);
+    global.run.case_panel = undefined;
+    map_enter_go(_c.node);
+}
+
+/// A text as lines no wider than _max_w at _px pixels (split on spaces).
+function intel_text_lines(_text, _px, _max_w) {
+    var _lines = [];
+    var _line = "";
+    var _word = "";
+    var _len = string_length(_text);
+    for (var _i = 1; _i <= _len + 1; _i++) {
+        var _ch = (_i <= _len) ? string_char_at(_text, _i) : " ";
+        if (_ch != " ") {
+            _word += _ch;
+            continue;
+        }
+        if (_word == "") continue;
+        var _try = (_line == "") ? _word : _line + " " + _word;
+        if (_line != "" && ui_text_width(_try, _px) > _max_w) {
+            array_push(_lines, _line);
+            _line = _word;
+        } else {
+            _line = _try;
+        }
+        _word = "";
+    }
+    if (_line != "") array_push(_lines, _line);
+    return _lines;
+}
+
+/// A row of _max small pips centred on (_cx, _cy): the first _have gold, the rest dim.
+/// _size px squares, 4 px apart (the map label uses 8 px).
+function intel_draw_pips(_cx, _cy, _have, _max, _size, _a) {
+    var _w = _max * _size + (_max - 1) * 4;
+    var _x = round(_cx - _w * 0.5);
+    var _y = round(_cy - _size * 0.5);
+    for (var _k = 0; _k < _max; _k++) {
+        if (_k < _have) draw_box(_x, _y, _x + _size, _y + _size, HUD_GOLD, _a);
+        else draw_box(_x, _y, _x + _size, _y + _size, UI_TEXT_DIM, 0.4 * _a);
+        _x += _size + 4;
+    }
+}
+
+/// Run by o_map at the end of its Draw GUI: the CASE THE MANSION panel over the map, in the
+/// Crew Kit draft's look: a dark overlay, the title, "INTEL n" with its pips, the 3 cards
+/// (perk_draft_draw_card, with the card's text, cost and state drawn here), and how to go on.
+/// A card you cannot afford is greyed with "need n"; a bought one is stamped BOUGHT.
+function intel_panel_draw() {
+    if (!intel_panel_is_open()) return;
+    var _c = global.run.case_panel;
+    var _a = min(1, _c.t / 8);   // fades in over 8 frames
+    var _gw = display_get_gui_width();
+    var _gh = display_get_gui_height();
+    draw_box(0, 0, _gw, _gh, c_black, 0.6 * _a);
+
+    var _px1 = _gw * 0.5 - 620;
+    var _py1 = _gh * 0.5 - 310;
+    var _px2 = _gw * 0.5 + 620;
+    var _py2 = _gh * 0.5 + 310;
+    draw_panel(_px1, _py1, _px2, _py2, 28, HUD_DARK, 0.96 * _a);
+
+    draw_set_valign(fa_middle);
+    draw_set_halign(fa_center);
+    ui_text_shadow(_gw * 0.5, _py1 + 60, "CASE THE MANSION", 56, HUD_GOLD, _a);
+    var _intel_text = "INTEL " + string(intel_count());
+    var _iw = ui_text_width(_intel_text, 26);
+    var _pips_w = INTEL_MAX * 12 + (INTEL_MAX - 1) * 4;
+    var _ix = _gw * 0.5 - (_iw + 14 + _pips_w) * 0.5;
+    draw_set_halign(fa_left);
+    ui_text(_ix, _py1 + 108, _intel_text, 26, c_white, 0.85 * _a);
+    intel_draw_pips(_ix + _iw + 14 + _pips_w * 0.5, _py1 + 108, intel_count(), INTEL_MAX, 12, _a);
+
+    var _cards = intel_cards();
+    for (var _i = 0; _i < 3; _i++) {
+        var _card = _cards[_i];
+        var _bought = array_contains(_c.bought, _card.key);
+        var _afford = intel_count() >= _card.cost;
+        var _hover = (_i == _c.hover) && !_bought && _afford && _c.going <= 0;
+        // The card itself in the draft's look; its text is drawn below (it can need 3 lines)
+        var _look = { key: _card.key, tag: _card.tag, name: _card.name, text: "", stealth: false };
+        perk_draft_draw_card(_i, 3, _look, _hover, _a);
+        var _r = perk_draft_card_rect(_i, 3);
+        var _lift = _hover ? 8 : 0;
+        var _cx = (_r[0] + _r[2]) * 0.5;
+        var _y1 = _r[1] - _lift;
+        var _y2 = _r[3] - _lift;
+        draw_set_halign(fa_center);
+        var _lines = intel_text_lines(_card.text, 22, 320);
+        for (var _k = 0; _k < array_length(_lines); _k++) {
+            ui_text(_cx, _y1 + 240 + _k * 28, _lines[_k], 22, c_white, 0.75 * _a);
+        }
+        // The cost: "COST" and one gold pip per intel ("need n" in red instead when you cannot afford it)
+        var _cw = ui_text_width("COST", 18);
+        var _cost_w = _card.cost * 12 + (_card.cost - 1) * 4;
+        var _cost_x = _cx - (_cw + 10 + _cost_w) * 0.5;
+        if (_bought || _afford) {
+            draw_set_halign(fa_left);
+            ui_text(_cost_x, _y2 - 36, "COST", 18, c_white, 0.6 * _a);
+            intel_draw_pips(_cost_x + _cw + 10 + _cost_w * 0.5, _y2 - 36, _card.cost, _card.cost, 12, _a);
+            draw_set_halign(fa_center);
+        }
+        if (_bought) {
+            draw_box(_r[0], _y1, _r[2], _y2, c_black, 0.35 * _a);
+            ui_text_shadow(_cx, (_y1 + _y2) * 0.5 - 30, "BOUGHT", 52, HUD_GREEN, _a);
+        } else if (!_afford) {
+            draw_box(_r[0], _y1, _r[2], _y2, c_black, 0.55 * _a);   // greyed
+            ui_text(_cx, _y2 - 36, "need " + string(_card.cost), 24, SCORE_RED, _a);
+        }
+    }
+
+    // How to go on; once Enter was pressed, what the unspent intel paid
+    draw_set_halign(fa_center);
+    if (_c.going > 0) {
+        var _paid_text = "Going in...";
+        if (_c.paid > 0) _paid_text = "+" + money_string(_c.paid) + " for unspent intel";
+        ui_text_shadow(_gw * 0.5, _py2 - 40, _paid_text, 28, HUD_GOLD, _a);
+    } else {
+        var _pulse = (0.6 + 0.3 * sin(current_time / 350)) * _a;
+        var _buy = "1-3 or click: buy      ";
+        var _go = "Enter: go in   (unspent intel pays " + money_string(INTEL_CASH) + " each)";
+        var _w1 = ui_text_width(_buy, 24);
+        var _w2 = ui_text_width(_go, 24);
+        var _lx = _gw * 0.5 - (_w1 + _w2) * 0.5;
+        draw_set_halign(fa_left);
+        ui_text(_lx, _py2 - 40, _buy, 24, c_white, _pulse);
+        ui_text(_lx + _w1, _py2 - 40, _go, 24, c_white, (_c.enter_quiet >= PERK_SKIP_WAIT) ? _pulse : 0.35 * _a);
+    }
+
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+    draw_set_colour(c_white);
+    draw_set_alpha(1);
 }

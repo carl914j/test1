@@ -51,7 +51,7 @@ bungalow (BUILD_RATE_BEFORE): it must not drop by more than 2 percentage points.
 
 Keep it in step with scr_map.gml when you change the map there.
 """
-import sys, os, math, json, random, argparse
+import sys, os, re, math, json, random, argparse
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
 P = os.path.dirname(TOOLS)
@@ -1024,6 +1024,9 @@ def node_name(n):
     return {'start': 'Hideout', 'shop': 'Shop', 'den': 'Dice Den', 'event': '???'}[k]
 
 
+MAP_PIPS_W = 42                 # scr_map: GUI px the Mansion's intel pips add to its label
+
+
 def label_layout(nodes, i, here, scouted, measure, old=False):
     """map_draw_labels: what the label of stop i shows and where its panel is. measure(text) is
     the width of 26 px text. The Big Fish shows its 2 diamonds and then the fish; a robbed stop
@@ -1046,11 +1049,16 @@ def label_layout(nodes, i, here, scouted, measure, old=False):
         text = text[4:]
     w = measure(text)
     extra = 18 * len(mods) + (16 if fish else 0) + (24 if order else 0) + (30 if rank else 0)
+    # the Mansion, not robbed yet (1.1): 3 intel pips after the name (MAP_PIPS_W, map_draw_labels);
+    # old=True leaves them out, so a pip strip that makes a new overlap fails --test
+    pips = n['kind'] == 'boss' and not rank and not old
+    if pips:
+        extra += MAP_PIPS_W
     # a Big Fish label (2 diamonds + fish, maybe a crate) moves a quarter of its glyphs to the
     # left, so it reaches less far into the next column's label (half would hit the column
     # before it; --test checks both); other labels keep the name centred on the stop
     sx = -round(extra / 4) if fish else 0
-    return dict(text=text, w=w, mods=mods, fish=fish, order=order, rank=rank, sx=sx,
+    return dict(text=text, w=w, mods=mods, fish=fish, order=order, rank=rank, sx=sx, pips=pips,
                 x1=n['x'] + sx - w / 2 - 14, y1=n['y'] + 52, x2=n['x'] + sx + w / 2 + 14 + extra, y2=n['y'] + 88)
 
 
@@ -1176,6 +1184,12 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
             ay = round((ty + 14) / 4) - 2
             d.rectangle([ax * 4, ay * 4, (ax + 5) * 4 - 1, (ay + 4) * 4 - 1], fill=gold)
             d.rectangle([ax * 4, (ay + 1) * 4, (ax + 5) * 4 - 1, (ay + 2) * 4 - 1], fill=lid)
+            gx += 24
+        if lab['pips']:                  # intel_draw_pips: 3 pips of 8 px, 4 px apart, 10 px after the glyphs
+            have = n.get('intel', 0)
+            for k in range(3):
+                px0, py0 = round(gx + 10 + k * 12), round(ty + 14 - 4)
+                d.rectangle([px0, py0, px0 + 7, py0 + 7], fill=GOLD if k < have else UI_DIM + (102,))
     # labels must not run into each other (a long Big Fish label with its rank letter)
     for p in range(len(label_boxes)):
         for q in range(p + 1, len(label_boxes)):
@@ -1354,6 +1368,9 @@ def main():
         tw = dict(houses=0, twisted=0, singles=0, single_banes=0, late=0, late_doubles=0, bane_houses=0,
                   col2=0, col2_doubles=0)
         check_order_tables()             # Fence Orders: the tables match scr_map.gml and the generators
+        # the Mansion's intel pips (1.1): the label width matches scr_map's MAP_PIPS_W
+        _mp = re.search(r'#macro\s+MAP_PIPS_W\s+(\d+)', open(f'{P}/scripts/scr_map/scr_map.gml').read())
+        assert _mp and int(_mp.group(1)) == MAP_PIPS_W, 'MAP_PIPS_W differs from scr_map.gml'
         od = dict(houses=0, ordered=0, items={}, bounty=0, rooms={})
         # map_build's tries and map_try_build's kind rolls (map_roll_kinds until map_kinds_ok), per column count
         retry = {5: [0, 0, 0], 6: [0, 0, 0]}   # maps, build tries, kind rolls
@@ -1407,6 +1424,9 @@ def main():
                         mm[i]['rank'] = walk.choice('SABCD')
                 lab['views'] += 1
                 bad = label_overlaps(mm, here, False, measure)
+                # the Mansion's label with its intel pips (1.1) stays on the screen
+                lb = label_layout(mm, len(mm) - 1, here, False, measure)
+                assert lb['x2'] <= 1920 - 8, 'seed %d: the Mansion label ends at x %.0f (off the screen)' % (s, lb['x2'])
                 was = label_overlaps(mm, here, False, measure, old=True)
                 for (i, j) in bad:
                     assert (i, j) in was, 'seed %d at %d: labels %d and %d overlap (not in 0.8)' % (s, here, i, j)

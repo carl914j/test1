@@ -1,5 +1,14 @@
 /// The stop under the mouse (hover: only ones you can go to; inspect: any), a left click goes
 /// there (map_enter), and the snow falls. Uses: hover, inspect, flakes.
+/// While the CASE THE MANSION panel is up (intel_panel_step in scr_run) the panel has the keys
+/// and the mouse: the map only lets the snow fall. R and Esc stay with o_game.
+if (intel_panel_is_open()) {
+    hover = -1;
+    inspect = -1;
+    map_snow_step(flakes);
+    intel_panel_step();
+    exit;
+}
 var _mx = device_mouse_x_to_gui(0);
 var _my = device_mouse_y_to_gui(0);
 /// @type {Array<Struct>}

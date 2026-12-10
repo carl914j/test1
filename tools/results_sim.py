@@ -18,6 +18,12 @@ It checks (exit code 1 if any fails):
     "Big fish bonus +$9,999  +6 REP" in its place - Fence Order 636),
     the close-calls line (648) and the getaway's "Spare 0.8 s  +$40 by a hair" line (680, 0.9)
     in the left column and the "Press E" prompt (py2 - 50 = py1 + 710) never overlap, at their real sizes (24-36 px) with the longest texts, and stay in the panel,
+  * the Run Finale (1.1, end_show_* in scr_score): the ESCAPED / BUSTED show's sound events are
+    in frame order and each plays once, the steps come in order (rows, trail, TOTAL, notoriety tag
+    and BANKED, the ching, NEW BEST), 4 houses at N3 with NEW BEST take at most 150 real frames,
+    a skip on any frame lands on the end with the final numbers and plays only the final sound,
+  * Run Finale layout: the taller ESCAPED panel (trail +70, BANKED +44) at 1-40 loot rows and the
+    BUSTED panel (+60) stay 24 px inside 1080 and their lines never overlap (worst-case texts),
   * juice: for each impact event the trauma is 0 within 45 frames, every camera offset is a
     whole number of art pixels (S25), the distance gain at 0 / 120 / 410 / 700 px matches
     AUDIO_NEAR / AUDIO_FAR / AUDIO_FAR_GAIN, a far hit (gain < JUICE_FREEZE_MIN_GAIN) never
@@ -256,6 +262,13 @@ def text_box(x, y, s, px, anchor):
     return (x1, y - px / 2, x1 + w, y + px / 2)
 
 
+def intel_box(x, y):
+    """results_draw_intel: '+2 INTEL  (3/3)' (24 px) and a 32 px pip strip, centred on x."""
+    a = text_box(0, y, '+2 INTEL  (3/3)', 24, 'l')
+    w = a[2] - a[0] + 12 + (3 * 8 + 2 * 4)
+    return (x - w / 2, a[1], x + w / 2, a[3])
+
+
 def layout_checks():
     print('== results lines layout (worst-case texts)')
     gw, gh = 1920, 1080
@@ -272,6 +285,8 @@ def layout_checks():
         ('order missed', text_box(rx, py1 + 636, 'Order missed: Gold coins', 24, 'c')),
         ('nerve', text_box(lx, py1 + 648, 'Nerve x4 +$100', 24, 'l')),
         ('spare', text_box(lx, py1 + 680, 'Spare 1.4 s  +$40 by a hair', 22, 'l')),
+        # Case the Mansion (1.1): results_draw_intel, right column under the order: text + 12 px + 32 px pips
+        ('intel', intel_box(rx, py1 + 676)),
         ('badge 4 mark', (lx + 24 - 22 * 1.6, py1 + 586 - 22 * 1.6, lx + 24 + 22 * 1.6, py1 + 586 + 22 * 1.6)),
         ('badge 4 why', text_box(lx + 66, py1 + 310 + 3 * 92 + 20, 'Out in 1:58, par 2:00, half the loot', 22, 'l')),
         ('press', text_box(cx, py2 - 50, 'Press E, Space or Enter to continue', 26, 'c')),
@@ -481,12 +496,444 @@ def mock_pngs(folder):
         print('   wrote', path)
 
 
+# ============================================================== the Run Finale (1.1): end_show_* in scr_score
+
+import math
+
+
+class EndShow:
+    """end_show_make + end_show_plan + end_show_step / end_show_skip. kind 'escaped' / 'busted'."""
+
+    def __init__(self, kind, rows, ranks, fish=(), won=True, level=0, best=False, cash=4000, loot=5000):
+        self.kind, self.rows, self.won, self.level, self.best = kind, rows, won, level, best
+        self.cash, self.loot = cash, loot
+        self.pay = (1 + 0.15 * level) if won else 0.25      # notoriety_pay (NOTORIETY_PAY 0.15)
+        self.trail = [dict(rank=r, fish=(i in fish)) for i, r in enumerate(ranks)]
+        self.bank = won and level > 0
+        self.t, self.hold, self.ev, self.ev_i, self.final_played = 0, 0, [], 0, False
+        self.frame, self.fired, self.confetti, self.skipped = 0, [], False, False
+        self.plan()
+
+    def row_start(self, j):
+        every = M['END_ROW_EVERY']
+        if self.rows > 1:
+            every = min(M['END_ROW_EVERY'], M['END_ROW_SPAN'] / (self.rows - 1))
+        return 1 + math.floor(j * every)
+
+    def trail_start(self, j):
+        return self.trail_t0 + j * self.trail_every
+
+    def s_count(self):
+        return sum(1 for e in self.trail if e['rank'] == 'S')
+
+    def plan(self):
+        busted = self.kind == 'busted'
+        m = len(self.trail)
+        self.trail_t0 = M['END_TRAIL_BUST'] if busted else M['END_TRAIL_FIRST']
+        self.trail_every = M['END_TRAIL_EVERY']
+        if m > 1:
+            self.trail_every = min(M['END_TRAIL_EVERY'], M['END_TRAIL_SPAN'] // (m - 1))
+        self.trail_end = self.trail_t0
+        if m > 0:
+            self.trail_end = self.trail_start(m - 1) + M['RESULTS_STAMP_TIME']
+        add = lambda t, kind, pitch=1: self.ev.append((t, kind, pitch))
+        if not busted:
+            last = -1
+            for j in range(self.rows):
+                st = self.row_start(j)
+                if st == last:
+                    continue
+                last = st
+                add(st, 'tick', 0.9 + 0.4 * (j / (self.rows - 1) if self.rows > 1 else 0))
+        for j, e in enumerate(self.trail):
+            add(self.trail_start(j) + M['RESULTS_STAMP_TIME'],
+                'stamp_s' if e['rank'] == 'S' else 'stamp_d' if e['rank'] == 'D' else 'stamp')
+        if busted:
+            self.keep_t0 = self.trail_end + M['END_GAP']
+            self.keep_end = self.keep_t0 + M['END_KEEP_TIME']
+            ticks = (M['END_KEEP_TIME'] - 1) // M['RESULTS_TICK_EVERY']
+            for k in range(1, M['END_KEEP_TIME'], M['RESULTS_TICK_EVERY']):
+                idx = (k - 1) // M['RESULTS_TICK_EVERY']
+                add(self.keep_t0 + k, 'tick', M['END_KEEP_HIGH'] + (M['END_KEEP_LOW'] - M['END_KEEP_HIGH']) * idx / max(1, ticks))
+            self.strike_end = self.keep_end + M['END_STRIKE_TIME']
+            add(self.strike_end, 'final')
+            self.done = self.strike_end + M['END_FADE_TIME']
+            return
+        self.total_t0 = self.trail_end + M['END_GAP']
+        self.total_end = self.total_t0 + M['END_TOTAL_TIME']
+        for k in range(1, M['END_TOTAL_TIME'], M['RESULTS_TICK_EVERY']):
+            add(self.total_t0 + k, 'tick', tick_pitch(k))
+        end = self.total_end
+        if self.bank:
+            self.tag_t0 = self.total_end + M['END_GAP']
+            self.tag_land = self.tag_t0 + M['RESULTS_STAMP_TIME']
+            self.bank_end = self.tag_land + M['END_BANK_TIME']
+            add(self.tag_land, 'tag')
+            end = self.bank_end
+        add(end, 'final')
+        self.final_t = end
+        self.done = end + M['END_GAP']
+        if self.best:
+            self.best_t0 = end + M['END_GAP']
+            self.best_land = self.best_t0 + M['RESULTS_SLAM_TIME']
+            add(self.best_land, 'best')
+            self.done = self.best_land + M['END_GAP']
+
+    def fire(self, e):
+        t, kind, pitch = e
+        if kind == 'final':
+            if self.final_played:
+                return
+            self.final_played = True
+        if kind == 'best':
+            self.hold = M['RESULTS_SLAM_HOLD']
+            if self.s_count() >= 2:
+                self.confetti = True
+        self.fired.append((self.frame, kind, self.t, pitch))
+
+    def step(self, pressed=False):
+        self.frame += 1
+        if self.hold > 0:
+            self.hold -= 1
+        else:
+            self.t += 1
+            while self.ev_i < len(self.ev) and self.ev[self.ev_i][0] <= self.t:
+                self.fire(self.ev[self.ev_i])
+                self.ev_i += 1
+        if self.t < M['END_SHOW_MIN_WAIT'] or self.t >= self.done or not pressed:
+            return
+        # end_show_skip
+        self.t, self.ev_i, self.hold, self.skipped = self.done, len(self.ev), 0, True
+        if not self.final_played:
+            self.final_played = True
+            self.fired.append((self.frame, 'final(skip)', self.t, 1))
+        if self.best and self.s_count() >= 2:
+            self.confetti = True
+
+    def shown(self):
+        """What the numbers read at the clock t (end_show_draw_*)."""
+        k = lambda t0, n: ease_out(min(1, max(0, (self.t - t0) / n)))
+        if self.kind == 'busted':
+            return dict(keep=round(self.cash + (round(self.cash * 0.25) - self.cash) * k(self.keep_t0, M['END_KEEP_TIME'])))
+        out = dict(total=round(self.loot * k(self.total_t0, M['END_TOTAL_TIME'])) if self.t >= self.total_t0 else None)
+        if self.bank:
+            b = k(self.tag_land, M['END_BANK_TIME'])
+            out['banked'] = round(self.cash + (round(self.cash * self.pay) - self.cash) * b) if self.t >= self.tag_land else None
+        return out
+
+    def run(self):
+        while self.t < self.done:
+            self.step()
+        while self.hold > 0:
+            self.step()
+        return self.frame
+
+
+def end_show_checks():
+    print('== Run Finale (end_show: frames of the show clock, real frames with the NEW BEST hold)')
+    cases = [
+        ('escaped N3 4 houses NEW BEST, 8 rows', EndShow('escaped', 8, 'SASB', fish=(2,), level=3, best=True)),
+        ('escaped N3 4 houses NEW BEST, 20 rows', EndShow('escaped', 20, 'SSAS', level=3, best=True)),
+        ('escaped N3 5 houses NEW BEST, 12 rows', EndShow('escaped', 12, 'SABCS', level=3, best=True)),
+        ('escaped N5 6 houses NEW BEST, 20 rows', EndShow('escaped', 20, 'SABCDS', level=5, best=True)),
+        ('escaped N0 3 houses', EndShow('escaped', 5, 'ABS')),
+        ('NO BIG SCORE N3 4 houses', EndShow('escaped', 6, 'BACD', won=False, level=3)),
+        ('busted 3 houses', EndShow('busted', 4, 'SAD', cash=3000)),
+        ('busted in the first house', EndShow('busted', 0, '', cash=0)),
+    ]
+    print(f'   {"case":42s} {"trail":>9s} {"total":>9s} {"tag/bank":>11s} {"best":>9s} {"done":>5s} {"real":>5s}')
+    for name, sh in cases:
+        real = EndShow.run(sh)
+        b = lambda *v: '-'.join(str(x) for x in v)
+        if sh.kind == 'busted':
+            row = (b(sh.trail_t0, sh.trail_end), 'keep ' + b(sh.keep_t0, sh.keep_end), 'strike ' + str(sh.strike_end), '-')
+        else:
+            row = (b(sh.trail_t0, sh.trail_end), b(sh.total_t0, sh.total_end),
+                   b(sh.tag_land, sh.bank_end) if sh.bank else '-', b(sh.best_t0, sh.best_land) if sh.best else '-')
+        print(f'   {name:42s} {row[0]:>9s} {row[1]:>9s} {row[2]:>11s} {row[3]:>9s} {sh.done:5d} {real:5d}')
+        # the events in order (end_show_events walks the list once)
+        ts = [e[0] for e in sh.ev]
+        check(ts == sorted(ts), f'{name}: sound events not in frame order')
+        check(all(1 <= t <= sh.done for t in ts), f'{name}: an event outside 1..done')
+        kinds = [k for _, k, _, _ in sh.fired]
+        check(kinds.count('final') == 1, f'{name}: final sound played {kinds.count("final")} times')
+        check(len(sh.fired) == len(sh.ev), f'{name}: {len(sh.fired)} of {len(sh.ev)} events played')
+        if sh.kind == 'escaped':
+            if sh.rows:
+                check(sh.row_start(sh.rows - 1) <= 1 + M['END_ROW_SPAN'], f'{name}: the last row starts late')
+                check(sh.row_start(sh.rows - 1) + M['END_ROW_SLIDE'] <= sh.trail_t0 + M['RESULTS_STAMP_TIME'],
+                      f'{name}: the rows still slide when the first letter lands')
+            check(sh.trail_end < sh.total_t0 < sh.total_end, f'{name}: trail / total out of order')
+            if sh.bank:
+                check(sh.total_end < sh.tag_t0 < sh.tag_land < sh.bank_end, f'{name}: tag / bank out of order')
+            check(sh.final_t == (sh.bank_end if sh.bank else sh.total_end), f'{name}: the ching is not at the end of the count')
+            if sh.best:
+                check(sh.final_t < sh.best_t0 < sh.best_land < sh.done, f'{name}: NEW BEST not last')
+                check(sh.confetti == (sh.s_count() >= 2), f'{name}: confetti {sh.confetti} with {sh.s_count()} S')
+            v = sh.shown()
+            check(v['total'] == sh.loot, f'{name}: TOTAL ends on {v["total"]}, not {sh.loot}')
+            if sh.bank:
+                check(v['banked'] == round(sh.cash * sh.pay), f'{name}: BANKED ends on {v["banked"]}')
+            check(not sh.bank or sh.won, f'{name}: a notoriety step on a run that was not won')
+        else:
+            check(sh.trail_end < sh.keep_t0 < sh.keep_end < sh.strike_end < sh.done, f'{name}: busted steps out of order')
+            check(sh.shown()['keep'] == round(sh.cash * 0.25), f'{name}: the money kept ends on {sh.shown()["keep"]}')
+            pit = [p for _, k, _, p in sh.fired if k == 'tick']
+            check(pit == sorted(pit, reverse=True) and abs(pit[0] - 1.2) < 1e-9 and abs(pit[-1] - 0.7) < 1e-9,
+                  f'{name}: count-down ticks do not fall 1.2 -> 0.7')
+        if name.startswith('escaped N3 4 houses'):
+            check(real <= 150, f'{name}: the show takes {real} real frames (> 150)')
+    print('   (frames of the clock; "real" adds the RESULTS_SLAM_HOLD hold when NEW BEST lands)')
+
+    # Skips: a press on every real frame, for every case
+    bad = 0
+    for name, base in cases:
+        args = dict(kind=base.kind, rows=base.rows, ranks=''.join(e['rank'] for e in base.trail),
+                    won=base.won, level=base.level, best=base.best, cash=base.cash, loot=base.loot)
+        total = EndShow(**args).run()
+        for press in range(1, total + 2):
+            q = EndShow(**args)
+            while q.frame < press - 1:
+                q.step()
+            before = len(q.fired)
+            q.step(pressed=True)
+            if not q.skipped:
+                if q.t >= M['END_SHOW_MIN_WAIT'] and q.t < q.done:
+                    bad += 1
+                    check(False, f'{name}: a press at real frame {press} (t {q.t}) did not skip')
+                continue
+            check(q.t == q.done, f'{name}: skip landed on t {q.t}, not {q.done}')
+            after = len(q.fired)
+            for _ in range(80):
+                q.step()
+            later = q.fired[after:]
+            finals = [f for f in q.fired if f[1].startswith('final')]
+            if later or len(finals) != 1:
+                bad += 1
+                check(False, f'{name}: skip at {press}: later sounds {later}, finals {len(finals)}')
+            # the numbers land on their final values
+            v = q.shown()
+            if q.kind == 'escaped':
+                check(v['total'] == q.loot and (not q.bank or v['banked'] == round(q.cash * q.pay)),
+                      f'{name}: skip at {press} did not land on the final numbers {v}')
+            else:
+                check(v['keep'] == round(q.cash * 0.25), f'{name}: skip at {press}: keep {v}')
+            if q.best and q.s_count() >= 2:
+                check(q.confetti, f'{name}: skip at {press}: no confetti')
+    print(f'   skips tried on every frame of every case: {"OK" if bad == 0 else str(bad) + " bad"}; '
+          f'a press before t {M["END_SHOW_MIN_WAIT"]} is ignored (the key that closed the Mansion results)')
+
+
+def escaped_layout(count, bank, gh=1080):
+    """end_show_layout_escaped."""
+    rows = max(1, count)
+    row_h = min(56, 460 / rows)
+    bank_h = 44 if bank else 0
+    panel_h = 150 + rows * row_h + 300 + 70 + bank_h
+    py1 = (gh - panel_h) / 2
+    rows_end = py1 + 150 + rows * row_h
+    sum_y = rows_end + 90
+    return dict(row_h=row_h, panel_h=panel_h, py1=py1, rows_y=py1 + 150 + row_h / 2, rows_end=rows_end,
+                trail_y=rows_end + 34, sum_y=sum_y, bank_y=sum_y + 92, stats_y=sum_y + 100 + bank_h,
+                prompt_y=sum_y + 234 + bank_h)
+
+
+def overlap_check(where, lines, box):
+    for i in range(len(lines)):
+        for j in range(i + 1, len(lines)):
+            (na, a), (nb, b) = lines[i], lines[j]
+            hit = a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+            check(not hit, f'{where}: "{na}" and "{nb}" overlap')
+    for n, b in lines:
+        check(box[0] + 28 <= b[0] and b[2] <= box[2] - 28 and box[1] + 20 <= b[1] and b[3] <= box[3] - 20,
+              f'{where}: "{n}" leaves the panel: {tuple(round(v) for v in b)}')
+
+
+def end_layout_checks():
+    print('== Run Finale layout (worst-case texts)')
+    gw, gh = 1920, 1080
+    cx = gw / 2
+    for count in (1, 8, 9, 20, 40):
+        for bank in (False, True):
+            L = escaped_layout(count, bank)
+            px1, px2 = cx - 430, cx + 430
+            py1, py2 = L['py1'], L['py1'] + L['panel_h']
+            check(py1 >= 24 and py2 <= gh - 24, f'ESCAPED {count} rows{" BANKED" if bank else ""}: panel {py1:.0f}-{py2:.0f} '
+                  f'is not 24 px inside the screen')
+            rows_h = max(1, count) * L['row_h']
+            m = 7          # the most letters on a trail (6 houses + the Mansion)
+            tx = cx - (m - 1) * 52 / 2
+            lines = [
+                ('title', text_box(cx, py1 + 78, 'YOU ESCAPED!', 84, 'c')),
+                ('rows', (px1 + 60, L['rows_y'] - L['row_h'] / 2 + 3, px2 - 60, L['rows_y'] + rows_h - L['row_h'] / 2 - 3)),
+                ('trail label', text_box(px1 + 60, L['trail_y'], 'TROPHY TRAIL', 20, 'l')),
+                ('trail letters', (tx - 20, L['trail_y'] - 20, tx + (m - 1) * 52 + 20, L['trail_y'] + 20)),
+                ('fish', (tx - 8, L['trail_y'] + 23, tx + 8, L['trail_y'] + 33)),
+                ('intel', (lambda b: (px2 - 60 - (b[2] - b[0]), b[1], px2 - 60, b[3]))(text_box(0, L['trail_y'], 'INTEL x9', 20, 'l'))),
+                ('TOTAL', text_box(px1 + 60, L['sum_y'] + 46, 'TOTAL', 34, 'l')),
+                ('total figure', (lambda b: (px2 - 60 - (b[2] - b[0]), b[1], px2 - 60, b[3]))(text_box(0, L['sum_y'] + 46, '$99,999', 46, 'l'))),
+                ('stats time', text_box(cx, L['stats_y'], 'Time  12:34.56      Best  12:34.56', 28, 'c')),
+                ('stats rep', text_box(cx, L['stats_y'] + 40, 'Reputation  +99      Houses robbed  9', 26, 'c')),
+                ('NEW BEST', text_box(cx - 200, L['stats_y'] + 76, 'NEW BEST!', 36, 'c')),
+                ('unlock', text_box(cx, L['stats_y'] + 106, 'Notoriety 5 unlocked! Pick it on the planning board', 22, 'c')),
+                ('prompt', text_box(cx, L['prompt_y'], 'Press R to play again   -   Esc to quit', 24, 'c')),
+            ]
+            if bank:
+                lines.append(('tag', text_box(cx, L['sum_y'] + 46, 'x1.75 NOTORIETY', 30, 'c')))
+                lines.append(('BANKED', text_box(px1 + 60, L['bank_y'], 'BANKED', 28, 'l')))
+                lines.append(('banked figure', (lambda b: (px2 - 60 - (b[2] - b[0]), b[1], px2 - 60, b[3]))(
+                    text_box(0, L['bank_y'], '$174,998', 38, 'l'))))
+            overlap_check(f'ESCAPED {count} rows{" BANKED" if bank else ""}', lines, (px1, py1, px2, py2))
+            if count in (20, 40) and bank:
+                print(f'   ESCAPED max rows + BANKED: panel {py1:.0f}-{py2:.0f} (margin {min(py1, gh - py2):.0f} px)')
+    # BUSTED: the panel grew by 60 (bpy1 = gh/2 - 375)
+    bpx1, bpx2, bpy1, bpy2 = cx - 500, cx + 500, gh / 2 - 375, gh / 2 + 375
+    check(bpy1 >= 24 and bpy2 <= gh - 24, 'BUSTED panel is not 24 px inside the screen')
+    m = 6
+    tx = cx - (m - 1) * 52 / 2
+    old = text_box(0, bpy1 + 458, '$99,999', 30, 'l')
+    big = text_box(0, bpy1 + 456, '$99,999', 46, 'l')
+    gx2 = bpx2 - 60 - (big[2] - big[0]) - 30
+    lines = [
+        ('title', text_box(cx, bpy1 + 84, 'BUSTED!', 96, 'c')),
+        ('reason', text_box(cx, bpy1 + 160, 'A guard saw you in the light', 32, 'c')),
+        ('trail letters', (tx - 20, bpy1 + 222 - 20, tx + (m - 1) * 52 + 20, bpy1 + 222 + 20)),
+        ('fish', (tx - 8, bpy1 + 222 + 23, tx + 8, bpy1 + 222 + 33)),
+        ('trail label', text_box(bpx1 + 60, bpy1 + 222, 'TROPHY TRAIL', 20, 'l')),
+        ('debrief 1', text_box(cx, bpy1 + 274, 'They heard you breathing in the wardrobe.', 26, 'c')),
+        ('debrief 2', text_box(cx, bpy1 + 312, 'Hide only when no cone is on you.', 24, 'c')),
+        ('loot gone', text_box(cx, bpy1 + 376, 'The loot in your bag is gone.', 26, 'c')),
+        ('keep label', text_box(bpx1 + 60, bpy1 + 456, 'YOU KEEP 25%', 30, 'l')),
+        ('old number', (gx2 - (old[2] - old[0]) - 4, old[1], gx2 + 4, old[3])),
+        ('keep figure', (bpx2 - 60 - (big[2] - big[0]), big[1], bpx2 - 60, big[3])),
+        ('stats time', text_box(cx, bpy1 + 510, 'Time  12:34.56      Best  12:34.56', 28, 'c')),
+        ('stats rep', text_box(cx, bpy1 + 550, 'Reputation  +99      Houses robbed  9', 26, 'c')),
+        ('stats stamp', text_box(cx, bpy1 + 586, 'NOTORIETY 5', 26, 'c')),
+        ('unlock text', text_box(cx, bpy1 + 620, 'Next: Better fence cut  1,200 / 2,000', 22, 'c')),
+        ('unlock bar', (cx - 202, bpy1 + 639, cx + 202, bpy1 + 653)),
+        ('prompt', text_box(cx, bpy1 + 700, 'R: plan the next heist   -   Esc to quit', 24, 'c')),
+    ]
+    overlap_check('BUSTED', lines, (bpx1, bpy1, bpx2, bpy2))
+    print(f'   ESCAPED: 1-40 rows with and without BANKED fit; BUSTED panel {bpy1:.0f}-{bpy2:.0f}: '
+          f'{"OK" if not any("BUSTED" in p or "ESCAPED" in p for p in PROBLEMS) else "PROBLEMS"}')
+
+
+def end_show_pngs(folder):
+    """Mock pictures of the ESCAPED and BUSTED shows at a few frames (rough fonts)."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        print('   (no PIL: no pictures)')
+        return
+    os.makedirs(folder, exist_ok=True)
+    fpath = os.path.join(P, 'datafiles', 'LilitaOne-Regular.ttf')
+    font = lambda px: ImageFont.truetype(fpath, max(6, int(px)))
+    rank_col = {'S': (255, 214, 74), 'A': (46, 204, 113), 'B': (90, 200, 255), 'C': (230, 230, 230), 'D': (150, 150, 160)}
+    GOLD, RED, WHITE, GREEN = (255, 214, 74), (235, 64, 52), (232, 232, 234), (46, 204, 113)
+    items = [('Watch', 300), ('Necklace', 450), ('Laptop', 600), ('Gold coins', 800), ('Tablet', 250), ('Diamonds', 2600)]
+    sh = EndShow('escaped', len(items), 'SASB', fish=(2,), level=3, best=True, cash=4200, loot=5000)
+    snaps = sorted(set([20, sh.trail_end, sh.total_end, sh.bank_end, sh.done]))
+    real = EndShow('escaped', len(items), 'SASB', fish=(2,), level=3, best=True, cash=4200, loot=5000)
+    for t in snaps:
+        im = Image.new('RGB', (1920, 1080), (30, 28, 36))
+        d = ImageDraw.Draw(im, 'RGBA')
+        L = escaped_layout(len(items), True)
+        px1, px2, py1 = 960 - 430, 960 + 430, L['py1']
+        d.rounded_rectangle((px1, py1, px2, py1 + L['panel_h']), 6, fill=(7, 9, 10, 245), outline=(41, 43, 47), width=2)
+        tx = lambda x, y, s, px, col, a='mm', al=255: d.text((x, y), s, font=font(px), fill=col + (al,), anchor=a)
+        tx(960, py1 + 78, 'YOU ESCAPED!', 84, GREEN)
+        y = L['rows_y']
+        for j, (nm, v) in enumerate(items):
+            st = sh.row_start(j)
+            if t >= st:
+                k = min(1, (t - st) / M['END_ROW_SLIDE'])
+                dx = round(M['END_ROW_PX'] * (1 - ease_out(k)))
+                tx(px1 + 124 + dx, y, nm, 30, WHITE, 'lm', int(255 * min(1, 2 * k)))
+                tx(px2 - 60 + dx, y, '$%s' % format(v, ','), 30, GOLD, 'rm', int(255 * min(1, 2 * k)))
+            y += L['row_h']
+        tx(px1 + 60, L['trail_y'], 'TROPHY TRAIL', 20, WHITE, 'lm', 150)
+        m = len(sh.trail)
+        x = 960 - (m - 1) * 26
+        for j, e in enumerate(sh.trail):
+            st = sh.trail_start(j)
+            if t >= st:
+                kk = min(1, (t - st) / M['RESULTS_STAMP_TIME'])
+                tx(x, L['trail_y'], e['rank'], 40 * (1.6 - 0.6 * kk * kk if kk < 1 else 1), rank_col[e['rank']])
+                if e['fish'] and e['rank'] != 'D' and kk >= 1:
+                    d.rectangle((x - 8, L['trail_y'] + 23, x + 8, L['trail_y'] + 33), fill=(255, 196, 64))
+            x += 52
+        d.line((px1 + 50, L['sum_y'], px2 - 50, L['sum_y']), fill=(80, 80, 90), width=2)
+        tx(px1 + 60, L['sum_y'] + 46, 'TOTAL', 34, WHITE, 'lm', 180)
+        sh.t = t
+        v = sh.shown()
+        if v['total'] is not None:
+            tx(px2 - 60, L['sum_y'] + 46, '$%s' % format(v['total'], ','), 46, GOLD, 'rm')
+        if t >= sh.tag_t0:
+            kk = min(1, (t - sh.tag_t0) / M['RESULTS_STAMP_TIME'])
+            tx(960, L['sum_y'] + 46, 'x%.2f NOTORIETY' % sh.pay, 30 * (1.6 - 0.6 * kk * kk if kk < 1 else 1), RED)
+        tx(px1 + 60, L['bank_y'], 'BANKED', 28, WHITE, 'lm', 180)
+        if v.get('banked') is not None:
+            tx(px2 - 60, L['bank_y'], '$%s' % format(v['banked'], ','), 38, GREEN, 'rm')
+        tx(960, L['stats_y'], 'Time  9:41.20      Best  9:41.20', 28, WHITE)
+        tx(960, L['stats_y'] + 40, 'Reputation  +17      Houses robbed  4', 26, WHITE, 'mm', 190)
+        if t >= sh.best_t0:
+            kk = min(1, (t - sh.best_t0) / M['RESULTS_SLAM_TIME'])
+            tx(860, L['stats_y'] + 76, 'NEW BEST!', 32 * (3 - 2 * kk * kk), GOLD)
+        tx(1090, L['stats_y'] + 76, 'NOTORIETY 3  x1.45 payout', 26, RED)
+        if t >= sh.done:
+            tx(960, L['prompt_y'], 'Press R to play again   -   Esc to quit', 24, WHITE, 'mm', 200)
+        path = os.path.join(folder, f'finale_escaped_t{t:03d}.png')
+        im.resize((960, 540)).save(path)
+        print('   wrote', path)
+    del real
+    bs = EndShow('busted', 0, 'SAD', fish=(1,), cash=3000)
+    for t in sorted(set([bs.trail_end, bs.keep_end, bs.strike_end, bs.done])):
+        im = Image.new('RGB', (1920, 1080), (30, 28, 36))
+        d = ImageDraw.Draw(im, 'RGBA')
+        tx = lambda x, y, s, px, col, a='mm', al=255: d.text((x, y), s, font=font(px), fill=col + (al,), anchor=a)
+        bpx1, bpx2, bpy1 = 460, 1460, 540 - 375
+        d.rounded_rectangle((bpx1, bpy1, bpx2, bpy1 + 750), 6, fill=(7, 9, 10, 245), outline=(41, 43, 47), width=2)
+        tx(960, bpy1 + 84, 'BUSTED!', 96, RED)
+        tx(960, bpy1 + 160, 'A guard saw you in the light', 32, WHITE)
+        tx(bpx1 + 60, bpy1 + 222, 'TROPHY TRAIL', 20, WHITE, 'lm', 150)
+        x = 960 - (len(bs.trail) - 1) * 26
+        for j, e in enumerate(bs.trail):
+            if t >= bs.trail_start(j):
+                tx(x, bpy1 + 222, e['rank'], 40, rank_col[e['rank']])
+            x += 52
+        fade = min(1, max(0, (t - bs.strike_end) / M['END_FADE_TIME']))
+        if fade > 0:
+            tx(960, bpy1 + 274, 'Awake people catch you on touch.', 26, WHITE, 'mm', int(230 * fade))
+            tx(960, bpy1 + 312, 'Sleepers only wake up.', 24, GOLD, 'mm', int(230 * fade))
+        tx(960, bpy1 + 376, 'The loot in your bag is gone.', 26, WHITE, 'mm', 180)
+        tx(bpx1 + 60, bpy1 + 456, 'YOU KEEP 25%', 30, WHITE, 'lm', 180)
+        bs.t = t
+        tx(bpx2 - 60, bpy1 + 456, '$%s' % format(bs.shown()['keep'], ','), 46, GOLD, 'rm')
+        big = d.textlength('$3,000', font=font(46))
+        gx2 = bpx2 - 60 - big - 30
+        tx(gx2, bpy1 + 458, '$3,000', 30, WHITE, 'rm', 128)
+        if t >= bs.keep_end:
+            gw_ = d.textlength('$3,000', font=font(30))
+            sk = min(1, (t - bs.keep_end) / M['END_STRIKE_TIME'])
+            d.rectangle((gx2 - gw_ - 4, bpy1 + 456, gx2 - gw_ - 4 + (gw_ + 8) * sk, bpy1 + 460), fill=RED)
+        tx(960, bpy1 + 510, 'Time  4:12.08      Best  9:41.20', 28, WHITE)
+        tx(960, bpy1 + 554, 'Reputation  +6      Houses robbed  3', 26, WHITE, 'mm', 190)
+        if t >= bs.done:
+            tx(960, bpy1 + 700, 'R: plan the next heist   -   Esc to quit', 24, WHITE, 'mm', 200)
+        path = os.path.join(folder, f'finale_busted_t{t:03d}.png')
+        im.resize((960, 540)).save(path)
+        print('   wrote', path)
+
+
 if __name__ == '__main__':
     args = sys.argv[1:]
     results_checks()
     layout_checks()
     juice_checks()
+    end_show_checks()
+    end_layout_checks()
     if '--png' in args:
         mock_pngs(args[args.index('--png') + 1])
+        end_show_pngs(args[args.index('--png') + 1])
     print('OK' if not PROBLEMS else f'PROBLEMS: {len(PROBLEMS)}')
     sys.exit(0 if not PROBLEMS else 1)

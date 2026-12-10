@@ -12,6 +12,9 @@ What it mirrors (keep it in step with the GML; the numbers are read from the #ma
   * run_end: a win pays the cash x (1 + NOTORIETY_PAY x N) and +N REP; a win at the top level
     unlocks the next one (notoriety_unlock).
   * map_twist_chance / map_double_col (scr_map): N1+ 0.75 and column 2; N5 mansion: ['trigger'].
+  * Case the Mansion (1.1): the Inside man twist adds INTEL_INSIDER_TIME after the floor (15 s at
+    every level, stacking with the N5 Hair trigger) and no house but the mansion can get it; and an
+    intel pacing table (house_rate's +1 at rank A/S, +1 per filled order, cap INTEL_MAX).
 
 THE ESCAPE CHECK. The mansion is the only house with a twist forced on it (N5: Hair trigger), and
 N3 shortens every alarm. On reach.RoomData's walk grid (the burglar's 22 x 12 feet box against
@@ -58,6 +61,9 @@ TWIST_TRIGGER_ALARM = gml_macro('scr_map', 'TWIST_TRIGGER_ALARM')
 TWIST_CHANCE = gml_macro('scr_map', 'TWIST_CHANCE')
 TWIST_DOUBLE_COL = gml_macro('scr_map', 'TWIST_DOUBLE_COL')
 COIN_START = gml_macro('scr_stealth', 'COIN_START')
+INTEL = {n: gml_macro('scr_run', n) for n in (
+    'INTEL_MAX', 'INTEL_CASH', 'INTEL_INSIDER_TIME', 'INTEL_COST_PLAN', 'INTEL_COST_INSIDER', 'INTEL_COST_FENCE')}
+ORDER_CHANCE = gml_macro('scr_map', 'ORDER_CHANCE')
 
 
 # ------------------------------------------------------------------ ports of the GML
@@ -90,12 +96,14 @@ def house_coins(n, deep_pockets=False, bought=0):
     return coins
 
 
-def security_alarm_time(n, trigger, room=''):
+def security_alarm_time(n, trigger, room='', insider=False):
     t = TWIST_TRIGGER_ALARM if trigger else ALARM_TIME
     if n >= 3:
         t -= M['NOTORIETY_TRIGGER_CUT'] if trigger else M['NOTORIETY_ALARM_CUT']
     if room == 'h_mansion':                  # the floor holds at every level (N0 included)
         t = max(t, M['NOTORIETY_ALARM_FLOOR'])
+    if insider:                              # Inside man (1.1): on top of the floor
+        t += INTEL['INTEL_INSIDER_TIME']
     return t
 
 
@@ -283,6 +291,86 @@ def table_escape(step):
         print('     %-12s safe %-14s %5.2f s = %3.0f%% of 8 s, %3.0f%% of 5 s' % (name, pr.get('item_name', '?'), t, 100 * t / 8, 100 * t / 5))
 
 
+# ------------------------------------------------------------------ Case the Mansion (1.1)
+
+def table_insider():
+    """The Inside man twist (bought on the CASE THE MANSION panel): +INTEL_INSIDER_TIME on the
+    mansion's alarm, after the floor, stacking with the N5 Hair trigger; and only the mansion
+    can ever have it (the map never rolls it; the panel only opens for the boss stop)."""
+    print('== Inside man (security_alarm_time + INTEL_INSIDER_TIME)')
+    want = M['NOTORIETY_ALARM_FLOOR'] + INTEL['INTEL_INSIDER_TIME']
+    for n in range(M['NOTORIETY_MAX'] + 1):
+        trig = n >= 5                        # N5: the mansion has ['trigger'] and the bought 'insider' stacks
+        plain = security_alarm_time(n, trig, 'h_mansion')
+        ins = security_alarm_time(n, trig, 'h_mansion', insider=True)
+        print('   N%d mansion%s: %2d s, with Inside man %2d s' % (n, ' (Hair trigger)' if trig else '', plain, ins))
+        check(ins == want, 'N%d: the mansion with Inside man gives %d s, not %d' % (n, ins, want))
+        check(ins == plain + INTEL['INTEL_INSIDER_TIME'], 'N%d: Inside man does not add %d s' % (n, INTEL['INTEL_INSIDER_TIME']))
+    # only the mansion can get it: the GML never rolls it ...
+    gml_map = open(os.path.join(P, 'scripts', 'scr_map', 'scr_map.gml')).read()
+    gml_run = open(os.path.join(P, 'scripts', 'scr_run', 'scr_run.gml')).read()
+    pools = re.findall(r'_bane \? (\[[^\]]*\]) : (\[[^\]]*\])', gml_map)
+    check(len(pools) == 1, 'map_roll_twist: the twist pools were not found in scr_map.gml')
+    check(all('insider' not in p for pair in pools for p in pair), 'map_roll_twist can roll "insider"')
+    roll = gml_map[gml_map.index('function map_roll_mods'):gml_map.index('function map_roll_big_fish')]
+    check('insider' not in roll, 'map_roll_mods mentions "insider"')
+    valid = gml_map[gml_map.index('function map_mod_valid'):gml_map.index('function map_mod_is_bane')]
+    check('insider' not in valid, 'map_mod_valid accepts "insider"')
+    # the house-start banner at N5 (Hair trigger + Inside man): the trigger line already shows the
+    # 15 s, so the insider line must say the 3 s are inside it (no "15 s" + "3 s more" = 18 s read)
+    text = gml_map[gml_map.index('function map_mod_text'):]
+    ins_case = text[text.index('case "insider":'):text.index('return "";')]
+    check('house_mod_is("trigger")' in ins_case and 's above' in ins_case,
+          'map_mod_text("insider") must not read as extra seconds on top of the Hair trigger line')
+    enter = gml_run[gml_run.index('function map_enter('):gml_run.index('function map_enter_go(')]
+    check('kind == "boss"' in enter and 'intel_panel_open' in enter, 'map_enter must open the panel only for the boss stop')
+    # ... and neither does the Python copy of the map (render_map.py), over many maps
+    import render_map
+    rules = render_map.Rules(runs=3, notoriety=5)
+    houses = 0
+    for seed in range(300):
+        m, _ = render_map.build(seed, rules)
+        for nd in m or []:
+            mods = render_map.mods_of(nd['mod'])
+            check('insider' not in mods, 'seed %d: %s rolled "insider"' % (seed, nd['room']))
+            houses += 1 if nd['kind'] == 'house' else 0
+    print('   "insider" in map_roll_twist / map_roll_mods / map_mod_valid: no; in 300 N5 maps (%d houses): none' % houses)
+
+
+def table_intel(runs=20000, seed=7):
+    """Intel pacing: what you hold at the mansion after 3 or 4 houses (house_rate: +1 at rank A/S,
+    +1 for a filled order, held at most INTEL_MAX). Assumed mixes (no rank model here): a house
+    carries an order with ORDER_CHANCE; rank A/S and order fill rates per player type."""
+    import random
+    print('== Intel pacing at the mansion (Monte Carlo, %d runs each; orders on %.0f%% of houses)' % (runs, ORDER_CHANCE * 100))
+    print('   player             A/S   fill |  3 houses: avg  0/1/2/3 share      |  4 houses: avg  0/1/2/3 share')
+    rnd = random.Random(seed)
+    avgs = {}
+    for name, a_s, fill in (('assumed (spec)', 0.35, 0.5), ('new player', 0.15, 0.3), ('pro', 0.6, 0.75)):
+        cells = []
+        for h in (3, 4):
+            dist = [0] * (INTEL['INTEL_MAX'] + 1)
+            total = 0
+            for _ in range(runs):
+                intel = 0
+                for _ in range(h):
+                    gain = (1 if rnd.random() < a_s else 0) + (1 if rnd.random() < ORDER_CHANCE and rnd.random() < fill else 0)
+                    intel += max(0, min(gain, INTEL['INTEL_MAX'] - intel))
+                dist[intel] += 1
+                total += intel
+            avg = total / runs
+            avgs[(name, h)] = avg
+            cells.append('%.2f  %s' % (avg, ' '.join('%3.0f%%' % (100 * d / runs) for d in dist)))
+        print('   %-16s  %3.0f%%  %3.0f%% |  %s |  %s' % (name, a_s * 100, fill * 100, cells[0], cells[1]))
+    lo, hi = avgs[('assumed (spec)', 3)], avgs[('assumed (spec)', 4)]
+    print('   assumed mix: %.2f intel after 3 houses, %.2f after 4 (aim 1.5-2.5); unspent pays $%d each' % (
+        lo, hi, INTEL['INTEL_CASH']))
+    check(1.5 <= lo <= 2.5 and 1.5 <= hi <= 2.5, 'intel pacing %.2f / %.2f outside 1.5-2.5' % (lo, hi))
+    print('   cards: Floor plan %d, Inside man %d, Fence on standby %d: with 2 intel one big card or the plan '
+          '+ $%d; 3 buys a big card and the plan' % (INTEL['INTEL_COST_PLAN'], INTEL['INTEL_COST_INSIDER'],
+                                                    INTEL['INTEL_COST_FENCE'], INTEL['INTEL_CASH']))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--step', type=int, default=4)
@@ -290,6 +378,8 @@ def main():
     table_ladder()
     table_unlock()
     table_escape(a.step)
+    table_insider()
+    table_intel()
     if FAILS:
         print('FAILED: %d check(s)' % len(FAILS))
         sys.exit(1)
