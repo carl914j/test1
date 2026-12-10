@@ -1,7 +1,7 @@
 """Cover Shadows check (1.1): do the drawn vision cones tell the truth about the sight rule?
 
     python3 tools/cone_sim.py [<room> ...] [--grid 8] [--quiet]
-    (default rooms: h_cottage h_townhouse h_apartment h_mansion)
+    (default rooms: h_cottage h_bungalow h_townhouse h_apartment h_mansion)
 
 The sight rule (stealth_sees_player / camera_sees_player in the GML): the burglar's box centre is
 seen when it is within range, inside the cone (half width), and stealth_line_blocked(eye, point)
@@ -285,7 +285,7 @@ def main():
         grid = int(args[args.index('--grid') + 1])
         del args[args.index('--grid'):args.index('--grid') + 2]
     quiet = '--quiet' in args
-    rooms = [a for a in args if not a.startswith('--')] or ['h_cottage', 'h_townhouse', 'h_apartment', 'h_mansion']
+    rooms = [a for a in args if not a.startswith('--')] or ['h_cottage', 'h_bungalow', 'h_townhouse', 'h_apartment', 'h_mansion']
     fails = 0
     over = 0
     all_new = []

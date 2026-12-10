@@ -109,15 +109,30 @@ function score_timer_running() {
     return true;
 }
 
+// The timer panels in the top right corner (GUI px; X offsets from the right edge). Shared
+// with edge_hud_rects so the edge chevrons and labels keep clear of them.
+#macro TIMER_PANEL_X1OFF 330
+#macro TIMER_PANEL_X2OFF 24
+#macro TIMER_PANEL_Y1    28
+#macro TIMER_PANEL_Y2    84
+#macro TIMER_BEST_Y1     92
+#macro TIMER_BEST_Y2     130
+
+/// Is score_draw_timer drawing this frame?
+function score_timer_shown() {
+    if (room == hideout) return false;
+    if (global.escaped || global.busted) return false;   // the end screens show the time themselves
+    return true;
+}
+
 /// Run by o_game in Draw GUI End: the timer in the top right corner, and the best time
 /// under it. Drawn last, so it stays on top on every screen (also on the route map).
 function score_draw_timer() {
-    if (room == hideout) return;
-    if (global.escaped || global.busted) return;   // the end screens show the time themselves
+    if (!score_timer_shown()) return;
     var _gw = display_get_gui_width();
 
     draw_set_valign(fa_middle);
-    draw_panel(_gw - 330, 28, _gw - 24, 84, 18, HUD_DARK, 0.82);
+    draw_panel(_gw - TIMER_PANEL_X1OFF, TIMER_PANEL_Y1, _gw - TIMER_PANEL_X2OFF, TIMER_PANEL_Y2, 18, HUD_DARK, 0.82);
     draw_set_halign(fa_left);
     ui_text(_gw - 306, 57, "TIME", 22, c_white, 0.6);
     draw_set_halign(fa_right);
@@ -127,7 +142,7 @@ function score_draw_timer() {
 
     // Best full run so far (only once there is one)
     if (global.save.best_time > 0) {
-        draw_panel(_gw - 330, 92, _gw - 24, 130, 14, HUD_DARK, 0.7);
+        draw_panel(_gw - TIMER_PANEL_X1OFF, TIMER_BEST_Y1, _gw - TIMER_PANEL_X2OFF, TIMER_BEST_Y2, 14, HUD_DARK, 0.7);
         draw_set_halign(fa_left);
         ui_text(_gw - 306, 112, "BEST", 18, c_white, 0.6);
         draw_set_halign(fa_right);
@@ -1469,8 +1484,8 @@ function end_screen_stats(_x, _y, _t = 1000) {
 //              END_TRAIL_EVERY frames (S: a good stamp and a shake, D: a bad stamp), with the
 //              fish under a landed Big Fish
 //   then       TOTAL counts up over END_TOTAL_TIME frames (ticks every 3 frames)
-//   N1+ won    the red "x1.45 NOTORIETY" tag slams onto the total and BANKED counts from the
-//              cash to cash x pay over END_BANK_TIME frames
+//   N1+ won    the red "$cash x1.45 NOTORIETY" tag slams onto the BANKED row and BANKED
+//              counts from the cash to cash x pay over END_BANK_TIME frames
 //   the end    snd_results (the "ching"); then NEW BEST! falls 3x -> 1x (the clock holds
 //              RESULTS_SLAM_HOLD frames, a white flash, confetti with 2+ S ranks)
 //   done       "Press R ..." fades in
@@ -1974,13 +1989,15 @@ function end_show_draw_escaped(_s, _ox, _oy) {
         ui_text(_px2 - 60, _sum_y + 46, money_string(round(_s.loot * _tk)), 46, HUD_GOLD, 1);
     }
     if (_s.bank) {
-        if (_t >= _s.tag_t0) {
-            var _tag = "x" + string_format(_s.pay, 1, 2) + " NOTORIETY";
-            draw_set_halign(fa_center);
-            ui_text_shadow(_cx, _sum_y + 46, _tag, 30 * results_pop_scale(_t, _s.tag_t0), SCORE_RED, 1);
-        }
+        // The tag sits on the BANKED row with the cash it multiplies (the total is the bag
+        // value; the fence cut, spending and bonuses lie between the two)
         draw_set_halign(fa_left);
         ui_text(_px1 + 60, _l.bank_y + _dy, "BANKED", 28, c_white, 0.7);
+        if (_t >= _s.tag_t0) {
+            var _tag = money_string(_s.cash) + "  x" + string_format(_s.pay, 1, 2) + " NOTORIETY";
+            draw_set_halign(fa_center);
+            ui_text_shadow(_cx, _l.bank_y + _dy, _tag, 26 * results_pop_scale(_t, _s.tag_t0), SCORE_RED, 1);
+        }
         if (_t >= _s.tag_land) {
             var _bk = results_ease_out(clamp((_t - _s.tag_land) / END_BANK_TIME, 0, 1));
             var _banked = lerp(_s.cash, round(_s.cash * _s.pay), _bk);

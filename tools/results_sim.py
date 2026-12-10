@@ -779,7 +779,7 @@ def end_layout_checks():
                 ('prompt', text_box(cx, L['prompt_y'], 'Press R to play again   -   Esc to quit', 24, 'c')),
             ]
             if bank:
-                lines.append(('tag', text_box(cx, L['sum_y'] + 46, 'x1.75 NOTORIETY', 30, 'c')))
+                lines.append(('tag', text_box(cx, L['bank_y'], '$99,999  x1.75 NOTORIETY', 26, 'c')))   # on the BANKED row
                 lines.append(('BANKED', text_box(px1 + 60, L['bank_y'], 'BANKED', 28, 'l')))
                 lines.append(('banked figure', (lambda b: (px2 - 60 - (b[2] - b[0]), b[1], px2 - 60, b[3]))(
                     text_box(0, L['bank_y'], '$174,998', 38, 'l'))))
@@ -870,7 +870,7 @@ def end_show_pngs(folder):
             tx(px2 - 60, L['sum_y'] + 46, '$%s' % format(v['total'], ','), 46, GOLD, 'rm')
         if t >= sh.tag_t0:
             kk = min(1, (t - sh.tag_t0) / M['RESULTS_STAMP_TIME'])
-            tx(960, L['sum_y'] + 46, 'x%.2f NOTORIETY' % sh.pay, 30 * (1.6 - 0.6 * kk * kk if kk < 1 else 1), RED)
+            tx(960, L['bank_y'], '$%s  x%.2f NOTORIETY' % (format(sh.cash, ','), sh.pay), 26 * (1.6 - 0.6 * kk * kk if kk < 1 else 1), RED)
         tx(px1 + 60, L['bank_y'], 'BANKED', 28, WHITE, 'lm', 180)
         if v.get('banked') is not None:
             tx(px2 - 60, L['bank_y'], '$%s' % format(v['banked'], ','), 38, GREEN, 'rm')

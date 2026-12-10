@@ -328,10 +328,12 @@ function sight_try(_id, _inst, _text) {
 /// queue: it counts up and is marked seen after SIGHT_TIME frames. If its thing is gone (a safe
 /// was opened, a new room), off screen or out of SIGHT_NEAR (it waited in the queue while you
 /// walked on), or the alarm rings, it is dropped unseen: o_stealth25 queues it again the next
-/// time one of its kind is in view, so it is never "seen" without being shown.
-/// Uses: global.tips, global.alarm_on, o_player.
+/// time one of its kind is in view, so it is never "seen" without being shown. While a lock is
+/// being picked (o_lockpick) it is held: it neither counts nor drops, and shows in full after.
+/// Uses: global.tips, global.alarm_on, o_player, o_lockpick.
 function sight_step() {
     var _tip = global.tips[0];
+    if (instance_exists(o_lockpick)) return;   // held while the lockpick panel is up
     if (!instance_exists(_tip.inst)) {
         array_delete(global.tips, 0, 1);
         return;
@@ -395,8 +397,9 @@ function sight_in_view(_x, _y, _px, _py) {
 /// Where the First Sight label (_w x _h HUD px) goes for a ring at (_gx, _gy) with _gap HUD px
 /// from its middle to the label: above the ring, else below it, else right of it, else left of
 /// it - the first spot that is on screen (12 px margin) and clear of the HUD panels
-/// (edge_hud_rects in scr_juice: the eye meter, gem, coin and lockpick panels, the ALARM /
-/// SNEAKING stack, the live badges, the key bar). If none is clear: above it, kept on screen.
+/// (edge_hud_rects in scr_juice: the top band with the eye meter, gem and coin panels, the
+/// ALARM / SNEAKING stack, the live badges, the TIME / BEST panels, the key bar; the lockpick
+/// panel needs no rect, as callouts are held while it is up). If none is clear: above it, kept on screen.
 /// Returns [x1, y1], the label's top left corner.
 function sight_label_spot(_gx, _gy, _gap, _w, _h) {
     var _gw = display_get_gui_width();
@@ -430,6 +433,7 @@ function sight_draw() {
     if (!variable_global_exists("tips")) return;
     if (array_length(global.tips) == 0) return;
     if (!style25_active() || stealth_paused()) return;
+    if (instance_exists(o_lockpick)) return;   // held (sight_step) while a lock is being picked
     var _tip = global.tips[0];
     if (!variable_struct_exists(_tip, "sight") || !_tip.sight) return;
     if (!instance_exists(_tip.inst)) return;

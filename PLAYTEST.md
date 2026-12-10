@@ -2122,7 +2122,7 @@ the show's own clock (it stands still for 6 frames when NEW BEST lands):
 | loot rows slide in from the right, one every 4 frames (squeezed into 24 for long bags), rising ticks 0.9 -> 1.3 | 1-35 |
 | TROPHY TRAIL: one rank letter per rated house stamps down (1.6x -> 1x) every 10 frames (squeezed into 30 for 5+); S: good stamp + shake, D: bad stamp, A-C: soft stamp; a landed Big Fish gets the fish under its letter | 34-70 |
 | TOTAL counts 0 -> loot, ticks every 3 frames | 72-96 |
-| won at N1+: red `x1.45 NOTORIETY` slams onto the total (shake), BANKED counts cash -> cash x pay, ends on snd_results | 98-124 |
+| won at N1+: red `$cash x1.45 NOTORIETY` slams onto the BANKED row (shake), BANKED counts cash -> cash x pay, ends on snd_results | 98-124 |
 | without notoriety (N0, or NO BIG SCORE): snd_results right after TOTAL | - |
 | NEW BEST! falls 3x -> 1x, flash 0.35, confetti if the trail has 2+ S | 126-134 (+6 hold) |
 | "Press R ..." fades in | 136 (142 real frames, 2.4 s) |

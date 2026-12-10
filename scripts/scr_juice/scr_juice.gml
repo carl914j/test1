@@ -573,6 +573,7 @@ function hud_stack_bottom() {
 ///     final seconds, the slamming digit under it (scr_security),
 ///   - in a house: the live-badge block on the left (loot bar, chips, OR chip, stamp) and the
 ///     "badge lost" message (o_stealth25's toasts),
+///   - o_game's TIME / BEST panels in the top right corner (score_draw_timer),
 ///   - o_game's key bar at the bottom, and a First Night tip above it while one is up.
 function edge_hud_rects() {
     var _gw = display_get_gui_width();
@@ -593,6 +594,11 @@ function edge_hud_rects() {
             if (array_length(toasts) > 0) _toast_w = ui_text_width(toasts[0].text, 20) + 28;
         }
         if (_toast_w > 0) array_push(_rects, [24, 214, 24 + _toast_w, 248]);
+    }
+    // o_game's TIME (and BEST) panels in the top right, drawn over us in Draw GUI End
+    if (score_timer_shown()) {
+        var _ty2 = (global.save.best_time > 0) ? TIMER_BEST_Y2 : TIMER_PANEL_Y2;
+        array_push(_rects, [_gw - TIMER_PANEL_X1OFF, TIMER_PANEL_Y1, _gw - TIMER_PANEL_X2OFF, _ty2]);
     }
     array_push(_rects, [0, _gh - 70, _gw, _gh]);   // o_game's key bar
     // A First Night tip (not a First Sight callout) above the key bar: tip_draw's panel
