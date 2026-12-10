@@ -1071,7 +1071,9 @@ function nerve_step() {
         if (_hidden) {
             // a searcher who saw you climb in (search_wardrobe is your wardrobe) will find you:
             // that is a bust coming, never a close call
-            _close = (search == "look" || search == "check") && search_wardrobe != _hide_prop
+            // ("listen": stopped at your wardrobe to listen, nerves in scr_stealth. A look that
+            // becomes a listen stays one brush; a gasp turns it into a "check" of your wardrobe.)
+            _close = (search == "look" || search == "check" || search == "listen") && search_wardrobe != _hide_prop
                 && _d < NERVE_HIDE_DIST;
         } else {
             _close = stealth_npc_awake() && !seeing && _d < NERVE_BRUSH_DIST

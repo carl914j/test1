@@ -15,6 +15,21 @@ It checks (exit code 1 if any fails):
     the route point where they left it),
 and prints how many spots were reached vs given up on (walls in the way are fine: they give up).
 
+    python3 tools/search_sim.py <room> [<room> ...] --jumpy L      (L = 0..3, 1.0 nerves)
+
+runs every search at nerve level L (jumpy_look_time / jumpy_view_extra / jumpy_glance_step in
+scr_stealth): the longer look-around, and from JUMPY_GLANCE_LEVEL the glance back over the shoulder
+half way home (JUMPY_GLANCE_TIME frames standing; the sim checks the feet never move during it).
+The same 60 s limit and wall checks apply. The tables are copies; a static check compares them with
+the GML, and checks every bark table (bark_line) has JUMPY_MAX + 1 lines of <= BARK_MAX_CHARS.
+
+    python3 tools/search_sim.py <room> [<room> ...] --breath
+
+pure timing checks of holding your breath (npc_listen_step / breath_step in scr_stealth), then per
+wardrobe of each room: how many simulated search spots end (look-around over) within LISTEN_DIST of
+a burglar hidden in it (the listen must stay rare), and whether a noise right at the wardrobe would
+bring each person close enough to listen.
+
     python3 tools/search_sim.py <room> [<room> ...] --timeline
 
 also prints the guard TELLS of each room (0.7, scr_juice): per talker the arrow window
@@ -35,6 +50,14 @@ SEARCH_SPEED, SEARCH_BACK_SPEED = 1.6, 1.2
 SEARCH_REACT, SEARCH_LOOK_TIME, SEARCH_STUCK_TIME, SEARCH_GO_MAX = 0.5, 3, 1, 10
 SEARCH_ARRIVE, SEARCH_TRAIL_STEP = 6, 12
 NPC_W, NPC_H = 22, 12
+
+# 1.0 nerves (end of scr_stealth.gml): copies of the GML tables, checked by nerves_static_check
+JUMPY_LOOK = [3, 3.75, 4.5, 5]        # jumpy_look_time: seconds of looking around per level
+JUMPY_VIEW = [10, 13, 16, 20]         # jumpy_view_extra: degrees wider cone (each side) per level
+JUMPY_MAX, JUMPY_GLANCE_LEVEL, JUMPY_GLANCE_TIME = 3, 2, 30
+BARK_MAX_CHARS = 28
+BREATH_HOLD, BREATH_REFILL, BREATH_LEAK = 2.2, 1.5, 0.012
+LISTEN_TIME, LISTEN_JUMPY, LISTEN_DIST = 1.6, 0.2, 56
 
 
 class World:
@@ -125,11 +148,18 @@ class Npc:
         return dist
 
 
-def search(world, cx, cy, tx, ty):
-    """One whole search from (cx, cy) to (tx, ty) and back. Returns (result, frames, problem)."""
+def search(world, cx, cy, tx, ty, jumpy=0, arrive=SEARCH_ARRIVE, info=None):
+    """One whole search from (cx, cy) to (tx, ty) and back at nerve level jumpy.
+    Returns (result, frames, problem). info (a dict) gets 'look_end': where the feet centre was
+    when the look-around ended (None if it never looked), and 'glances': frames spent glancing.
+    arrive: SEARCH_ARRIVE, or SEARCH_ARRIVE + 20 when the spot is the hidden burglar's box."""
     n = Npc(world, cx, cy)
     trail = [(n.cx, n.cy)]
     phase, t, go_t, result = 'turn', int(SEARCH_REACT * FPS), 0, None
+    look_time = JUMPY_LOOK[jumpy]
+    glance_state, glance_t, trail_start_len, glance_frames = 0, 0, 0, 0
+    if info is not None:
+        info['look_end'] = None
     for frame in range(60 * FPS):
         bad = world.ids_at(n.x, n.y) - n.ignore
         if bad:
@@ -145,23 +175,41 @@ def search(world, cx, cy, tx, ty):
             lx, ly = trail[-1]
             if math.hypot(lx - n.cx, ly - n.cy) >= SEARCH_TRAIL_STEP:
                 trail.append((n.cx, n.cy))
-            if left <= SEARCH_ARRIVE:
+            if left <= arrive:
                 phase, t, result = 'look', 0, 'reached'
             elif n.stuck > SEARCH_STUCK_TIME * FPS or go_t > SEARCH_GO_MAX * FPS:
                 if left < 48:
                     phase, t, result = 'look', 0, 'near'
                 else:
                     phase, n.stuck, result = 'back', 0, 'gave up'
+                    trail_start_len = len(trail)
         elif phase == 'look':
             t += 1
-            if t >= SEARCH_LOOK_TIME * FPS:
+            if t >= look_time * FPS:
                 phase, n.stuck = 'back', 0
+                trail_start_len = len(trail)      # stealth_search_back
+                if info is not None:
+                    info['look_end'] = (n.cx, n.cy)
         elif phase == 'back':
             if not trail:
                 d = math.hypot(n.cx - cx, n.cy - cy)
+                if info is not None:
+                    info['glances'] = glance_frames
                 if d >= SEARCH_ARRIVE:
                     return result, frame, f'ended {d:.1f} px from home'
                 return result, frame, None
+            # jumpy_glance_step: half way home, a look over the shoulder; the feet stay put
+            if glance_state == 0 and jumpy >= JUMPY_GLANCE_LEVEL and len(trail) * 2 <= trail_start_len:
+                glance_state, glance_t = 1, JUMPY_GLANCE_TIME
+            if glance_state == 1:
+                fx, fy = n.x, n.y
+                glance_t -= 1
+                glance_frames += 1
+                if glance_t <= 0:
+                    glance_state = 2
+                if (n.x, n.y) != (fx, fy):
+                    return result, frame, 'the feet moved during the glance back'
+                continue
             bx, by = trail[-1]
             away = n.walk(bx, by, SEARCH_BACK_SPEED)
             if away <= SEARCH_BACK_SPEED or n.stuck > SEARCH_STUCK_TIME * FPS:
@@ -183,9 +231,10 @@ def people(R):
     return out
 
 
-def run(P, name, n_targets, rng):
+def run(P, name, n_targets, rng, jumpy=0):
     world = World(P, name)
     probs, stats = [], {'reached': 0, 'near': 0, 'gave up': 0}
+    longest, glanced = 0, 0
     for kind, cx, cy in people(world.R):
         # Spots around them where a free feet box fits (where the burglar or a coin could be).
         tries, targets = 0, []
@@ -198,13 +247,19 @@ def run(P, name, n_targets, rng):
         for tx, ty in targets:
             for d in world.doors.values():
                 d['open'] = False   # every search starts with the doors shut
-            result, frames, prob = search(world, cx, cy, tx, ty)
+            info = {}
+            result, frames, prob = search(world, cx, cy, tx, ty, jumpy, info=info)
+            longest = max(longest, frames)
+            if info.get('glances'):
+                glanced += 1
             if result:
                 stats[result] += 1
             if prob:
                 probs.append(f'{kind} at ({cx:.0f},{cy:.0f}) -> ({tx:.0f},{ty:.0f}): {prob}')
     print(f'== {name}: {len(people(world.R))} people, searches reached {stats["reached"]}, '
-          f'near {stats["near"]}, gave up {stats["gave up"]}')
+          f'near {stats["near"]}, gave up {stats["gave up"]}'
+          + (f'; jumpy {jumpy}: look {JUMPY_LOOK[jumpy]:g} s, cone +{JUMPY_VIEW[jumpy]} deg, '
+             f'{glanced} glanced back, longest search {longest / FPS:.1f} s (limit 60)' if jumpy else ''))
     for p in probs:
         print('   PROBLEM', p)
     return not probs
@@ -402,6 +457,218 @@ def timeline(P, name, M):
     return probs
 
 
+# ============================================================== 1.0 nerves: static checks, --breath
+
+def nerves_static_check(P):
+    """The copied tables match the GML, and every bark table has JUMPY_MAX + 1 lines of at most
+    BARK_MAX_CHARS characters. Returns a list of problems."""
+    probs = []
+    stealth = open(f'{P}/scripts/scr_stealth/scr_stealth.gml', encoding='utf-8').read()
+    M = gml_macros(f'{P}/scripts/scr_stealth/scr_stealth.gml')
+    for name, want in (('JUMPY_MAX', JUMPY_MAX), ('JUMPY_GLANCE_LEVEL', JUMPY_GLANCE_LEVEL),
+                       ('JUMPY_GLANCE_TIME', JUMPY_GLANCE_TIME), ('BARK_MAX_CHARS', BARK_MAX_CHARS),
+                       ('BREATH_HOLD', BREATH_HOLD), ('BREATH_REFILL', BREATH_REFILL),
+                       ('BREATH_LEAK', BREATH_LEAK), ('LISTEN_TIME', LISTEN_TIME),
+                       ('LISTEN_JUMPY', LISTEN_JUMPY), ('LISTEN_DIST', LISTEN_DIST),
+                       ('SEARCH_LOOK_TIME', JUMPY_LOOK[0]), ('SEARCH_VIEW_EXTRA', JUMPY_VIEW[0])):
+        if M.get(name) != want:
+            probs.append(f'{name} is {M.get(name)} in scr_stealth, the sim copies {want}')
+    for fn, table in (('jumpy_look_time', JUMPY_LOOK), ('jumpy_view_extra', JUMPY_VIEW)):
+        body = gml_function(stealth, fn)
+        arr = re.search(r'\[([^\]]*)\]', body).group(1)
+        vals = [M[v.strip()] if v.strip() in M else float(v) for v in arr.split(',')]
+        if vals != [float(v) for v in table]:
+            probs.append(f'{fn} is {vals} in scr_stealth, the sim copies {table}')
+    body = re.sub(r'//.*', '', gml_function(stealth, 'bark_line'))
+    tables = [t for t in re.findall(r'_lines\s*=\s*\[(.*?)\];', body) if t.strip()]   # not the empty start value
+    if len(tables) < 5:
+        probs.append(f'bark_line: {len(tables)} tables found, want 5 (start, end, sleeper end, lamp, listen)')
+    n_lines = 0
+    for tb in tables:
+        lines = re.findall(r'"([^"]*)"', tb)
+        n_lines += len(lines)
+        if len(lines) != JUMPY_MAX + 1:
+            probs.append(f'bark table {lines} has {len(lines)} levels, want {JUMPY_MAX + 1}')
+        for ln in lines:
+            if len(ln) > BARK_MAX_CHARS:
+                probs.append(f'bark line "{ln}" has {len(ln)} characters (> {BARK_MAX_CHARS})')
+    print(f'== nerves static check: tables match the GML, {len(tables)} bark tables, {n_lines} lines '
+          f'(longest {max((len(x) for t in tables for x in re.findall(chr(34) + "([^" + chr(34) + "]*)" + chr(34), t)), default=0)}'
+          f' <= {BARK_MAX_CHARS}):', 'OK' if not probs else 'see problems')
+    return probs
+
+
+def listen_frames(lvl):
+    """npc_listen_step: frames until they give up (search_t >= (LISTEN_TIME + LISTEN_JUMPY * jumpy) * fps)."""
+    return math.ceil(round((LISTEN_TIME + LISTEN_JUMPY * lvl) * FPS, 6))
+
+
+def breath_listen(lvl, hold_from=None, hold_until=None, hold_s=BREATH_HOLD, trail=0):
+    """One listen, frame by frame: the burglar holds Shift on frames [hold_from, hold_until)
+    of the listen (None: never). Copies breath_step / breath_gasp / npc_listen_step.
+    Holding only counts (drains, can gasp) while someone listens (breath_step: breath_hold =
+    Shift && a listener). With trail > 0, after a shrug Shift stays held for trail more frames
+    with nobody listening; a gasp then is 'gasp_after' (it would bring them straight back).
+    Both orders of the player's and the person's Step are tried; returns the worse outcome:
+    'shrug' (they walk away), 'check' (they open it), 'gasp_after'."""
+    outcomes = []
+    for player_first in (True, False):
+        breath, heard, t, out = 1.0, 0.0, 0, None
+        limit = listen_frames(lvl)
+        gasp_after = False
+        trail_left = trail
+        for f in range(1, 10 * FPS):
+            hold = hold_from is not None and hold_from <= f - 1 < (hold_until if hold_until is not None else 10 ** 9)
+            if out == 'shrug':
+                hold = True      # still holding Shift after they walked away
+
+            def player():
+                nonlocal breath, heard, gasp_after
+                listening = out is None   # breath_step: holding needs a listener
+                if hold and listening:
+                    if breath <= 0:
+                        breath = 0.35
+                        heard = 1               # the gasp
+                        if out == 'shrug':
+                            gasp_after = True   # a gasp after they gave up: they hear it and come back
+                    else:
+                        breath = max(0, breath - 1 / (hold_s * FPS))
+                else:
+                    breath = min(1, breath + 1 / (BREATH_REFILL * FPS))
+                    if listening:
+                        heard += BREATH_LEAK
+
+            def npc():
+                nonlocal t, out
+                if out is not None:
+                    return
+                t += 1
+                if heard >= 1:
+                    out = 'check'
+                elif t >= limit:
+                    out = 'shrug'
+            if player_first:
+                player()
+                npc()
+            else:
+                npc()
+                if out is None or out == 'shrug':
+                    player()
+            if out == 'check':
+                break
+            if out == 'shrug':
+                if trail_left <= 0:
+                    break
+                trail_left -= 1
+        outcomes.append('gasp_after' if gasp_after else out)
+    for bad in ('check', 'gasp_after'):
+        if bad in outcomes:
+            return bad
+    return outcomes[0]
+
+
+def hide_spots(world):
+    """(label, (cx, cy)) for every wardrobe / cabinet: the hidden burglar's feet-box centre,
+    assumed right in front of (below) the middle of its foot box."""
+    from reach import HIDE_KINDS
+    out = []
+    for i, pr in world.R.of('o_prop25'):
+        key = pr.get('kind', 'sofa').strip().lower().replace(' ', '_')
+        if key not in HIDE_KINDS or pr.get('no_hide', 'False') == 'True':
+            continue
+        x1, y1, x2, y2 = prop_foot(i, pr, world.R.cat)
+        out.append((f'{key} at ({(x1 + x2) / 2:.0f},{y2:.0f})', ((x1 + x2) / 2, y2 + 1 + NPC_H / 2)))
+    return out
+
+
+def breath_checks(P, rooms, n_targets, rng):
+    probs = []
+    print('== breath timing (npc_listen_step / breath_step)')
+    hold_frames = round(BREATH_HOLD * FPS)
+    for lvl in range(JUMPY_MAX + 1):
+        lf = listen_frames(lvl)
+        ok = lf <= hold_frames
+        print(f'   jumpy {lvl}: listens {lf} frames ({lf / FPS:.2f} s) <= a full breath {hold_frames} frames:', 'ok' if ok else 'PROBLEM')
+        if not ok:
+            probs.append(f'jumpy {lvl}: the listen ({lf}) outlasts a full breath ({hold_frames})')
+        r = breath_listen(lvl, hold_from=0)
+        print(f'            holding from the first frame: {r}')
+        if r != 'shrug':
+            probs.append(f'jumpy {lvl}: holding from the first frame still gets the wardrobe opened')
+        r = breath_listen(lvl, hold_from=0, trail=30)
+        print(f'            holding from the first frame and 30 frames past the shrug: {r}')
+        if r != 'shrug':
+            probs.append(f'jumpy {lvl}: holding Shift on after the listener gave up gasps ({r})')
+    need = math.ceil(1 / BREATH_LEAK)
+    r = breath_listen(0)
+    print(f'   never holding: {BREATH_LEAK} x {listen_frames(0)} = {BREATH_LEAK * listen_frames(0):.2f} heard'
+          f' (full after {need} frames): {r}')
+    if r != 'check' or BREATH_LEAK * listen_frames(0) < 1:
+        probs.append('not holding at all over the shortest listen does not get the wardrobe opened')
+    for late in (5, 10, 15):
+        r = breath_listen(0, hold_from=late)
+        print(f'   jumpy 0, holding from frame {late}: {r}')
+        if r != 'shrug':
+            probs.append(f'starting to hold {late} frames late at jumpy 0 gets the wardrobe opened')
+    r = breath_listen(3, hold_from=0, hold_s=BREATH_HOLD - 2 / FPS)
+    print(f'   a gasp (breath 2 frames short of the level-3 listen): {r}')
+    if r != 'check':
+        probs.append('a gasp does not lead to the check')
+    r = breath_listen(1, hold_from=20, hold_until=40)
+    print(f'   jumpy 1, holding frames 20-40 then breathing again: {r}')
+
+    print(f'== listen share: search spots ending (look-around over) within {LISTEN_DIST} px of a hidden burglar')
+    total_ends, total_close = 0, 0
+    for name in rooms:
+        world = World(P, name)
+        spots = hide_spots(world)
+        ppl = people(world.R)
+        ends = []
+        for kind, cx, cy in ppl:
+            tries, targets = 0, []
+            while len(targets) < n_targets and tries < 2000:
+                tries += 1
+                a, r = rng.uniform(0, 2 * math.pi), rng.uniform(40, 300)
+                tx, ty = cx + r * math.cos(a), cy + r * math.sin(a)
+                if not world.ids_at(tx - NPC_W / 2, ty - NPC_H / 2):
+                    targets.append((tx, ty))
+            for tx, ty in targets:
+                for d in world.doors.values():
+                    d['open'] = False
+                info = {}
+                search(world, cx, cy, tx, ty, info=info)
+                if info.get('look_end'):
+                    ends.append(info['look_end'])
+        print(f'   {name}: {len(ppl)} people, {len(ends)} looks ended')
+        for label, (hx, hy) in spots:
+            close = sum(1 for ex, ey in ends if math.hypot(ex - hx, ey - hy) < LISTEN_DIST)
+            total_ends += len(ends)
+            total_close += close
+            # a noise right where the burglar hides (a footstep just before climbing in)
+            near_noise, in_range = 0, 0
+            for kind, cx, cy in ppl:
+                if math.hypot(hx - cx, hy - cy) > 300:
+                    continue   # the same 300 px as the random spots
+                in_range += 1
+                for d in world.doors.values():
+                    d['open'] = False
+                info = {}
+                search(world, cx, cy, hx, hy, arrive=SEARCH_ARRIVE + 20, info=info)
+                le = info.get('look_end')
+                if le and math.hypot(le[0] - hx, le[1] - hy) < LISTEN_DIST:
+                    near_noise += 1
+            share = 100 * close / max(1, len(ends))
+            print(f'      {label}: {close}/{len(ends)} random spots ({share:.1f} %) end close enough to listen;'
+                  f' a noise right there brings {near_noise} of the {in_range} person(s) within 300 px to listen')
+    if total_ends == 0:
+        probs.append('the listen share report is empty: no (search, wardrobe) pairs were simulated')
+    share = 100 * total_close / max(1, total_ends)
+    print(f'   overall: {share:.1f} % of (search, wardrobe) pairs end close enough to listen')
+    if share > 10:
+        probs.append(f'the listen is not rare: {share:.1f} % of searches end next to a wardrobe')
+    return probs
+
+
 if __name__ == '__main__':
     args = sys.argv[1:]
     n = 12
@@ -413,9 +680,28 @@ if __name__ == '__main__':
         k = args.index('--targets')
         n = int(args[k + 1])
         del args[k:k + 2]
+    jumpy = 0
+    if '--jumpy' in args:
+        k = args.index('--jumpy')
+        jumpy = int(args[k + 1])
+        del args[k:k + 2]
+        if not 0 <= jumpy <= JUMPY_MAX:
+            sys.exit(f'--jumpy must be 0..{JUMPY_MAX}')
+    do_breath = False
+    if '--breath' in args:
+        do_breath = True
+        args.remove('--breath')
     P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     rng = np.random.default_rng(7)
-    ok = all([run(P, r, n, rng) for r in args])
+    ok = all([run(P, r, n, rng, jumpy) for r in args])
+    nprobs = nerves_static_check(P)
+    if do_breath:
+        # No rooms named: still report every wardrobe of the 4 houses + test25 (never an empty pass)
+        breath_rooms = args or ['h_cottage', 'h_townhouse', 'h_apartment', 'h_mansion', 'test25']
+        nprobs += breath_checks(P, breath_rooms, n, np.random.default_rng(11))
+    for p in nprobs:
+        print('   PROBLEM', p)
+    ok = ok and not nprobs
     if show_timeline:
         M = gml_macros(f'{P}/scripts/scr_juice/scr_juice.gml')
         probs = tell_code_is_read_only(P)

@@ -1625,3 +1625,102 @@ from the IDE) is never a Big Fish.
   panel and overlaps nothing.
 - `python3 tools/twist_sim.py`: the Big Fish payout table (bane pay + 2 REP at B+, 3 cards at C+);
   its twist share now leaves the Big Fish out (its double is not map_roll_mods').
+
+## 20. Nervy guards: jumpy levels, barks and holding your breath (1.0)
+
+Guards remember now. Every person has a **jumpy** level (0-3) for this house, shown as 1-3 orange
+pips under the head marks while you are within 300 px (not while they lie asleep). Code: the
+"nerves" section at the end of `scr_stealth.gml`; the brush rule in `nerve_step` (scr_score).
+
+**What raises it (+1, `jumpy_raise`):**
+- a **fruitless search**: the search ends back home and they never saw you during it (no alarm,
+  not a lamp errand). Coin lures, knocks and footsteps all count. A search that starts because
+  they just lost sight of you ("!" then the orange ghost) is never fruitless: no raise, no
+  "start" or "end" bark - also when a noise (your fleeing footsteps) redirects that chase;
+- **relighting a lamp** you switched off (instead of the fruitless-search raise for lamp errands).
+
+**What lowers it (-1):** 25 s of calm (`JUMPY_CALM_TIME`: no "?" at all and not searching); then
+the timer starts again, so 3 -> 0 takes 75 quiet seconds. On **gentle first nights**
+(`map_gentle_run`) it never goes above 1 (`JUMPY_GENTLE_MAX`).
+
+| level | look-around | cone while searching (each side) | glance back | patrol speed | listen at a wardrobe |
+|---|---|---|---|---|---|
+| 0 | 3 s | +10 deg | - | 1.2 | 1.6 s |
+| 1 | 3.75 s | +13 deg | - | 1.2 | 1.8 s |
+| 2 | 4.5 s | +16 deg | yes | 1.2 | 2.0 s |
+| 3 | 5 s | +20 deg | yes | **1.4** | 2.2 s (= a full breath) |
+
+The **glance back** (level 2+): once per search, when half the breadcrumbs home are walked, they
+stop for 0.5 s (30 frames) and look over the shoulder at the spot they searched. The feet never
+move during it.
+
+**Barks.** Short speech bubbles (white, like the talker "..."), 1.6 s, fading in over 6 frames and
+out over 12. One bark on screen at a time: a new bark replaces it unless the one showing belongs to
+someone nearer to you. Each person barks at most once per 4 s, never further than 520 px from you,
+never during the alarm. A talker's "..." hides while they bark. The bubble sits above every mark,
+so it never covers a "?" or "!". The start line goes by the current level; the end and lamp lines
+by the level just BEFORE their raise, so they count the times (the brief said "after the raise",
+but then level 0's "Just the house settling." / "Who turned this off?" could never show):
+
+| event | 0 | 1 | 2 | 3 |
+|---|---|---|---|---|
+| search starts (news, the "Hmm?") | Hm? Who's there? | Again? | I heard that. | THAT'S IT. |
+| fruitless search ends | Just the house settling. | Second time tonight... | Somebody's here. I know it. | Next time I'm ready. |
+| ... a sleeper | Stupid cat. | That cat again... | ...that's no cat. | ...that's no cat. |
+| lamp relit | Who turned this off? | Off AGAIN? | Off AGAIN? | Off AGAIN? |
+| starts listening | ...hello? | ...hello? | ...hello? | ...hello? |
+
+**Hold your breath.** A searcher whose look-around ends with your box centre under 56 px from
+theirs (`LISTEN_DIST` = `NERVE_HIDE_DIST`), while you hide in a wardrobe they did NOT see you climb
+into, stops to **LISTEN** instead of walking home: their "?" is drawn at 2x, they face the wardrobe
+and say "...hello?". Once per search. While someone listens, the wardrobe prompt always reads
+"Hold Shift: hold your breath" (the "breath" tip only shows on the first runs).
+- Hold **Shift** to hold your breath: your eyes squeeze to a slit and a breath bar (12 x 1 art px,
+  pale blue, blinking red under 30%) drains over 2.2 s (3.0 s on gentle nights). Holding only
+  counts while someone listens at your wardrobe: with nobody listening the bar refills even with
+  Shift down, so sneaking in, or keeping Shift down after the listener gives up, never makes you gasp.
+- Not holding: the bar refills over 1.5 s, but every listener hears 0.012 per frame. Not holding at
+  all gets you found after 84 frames (1.4 s), inside even the shortest listen (1.6 s).
+- Out of breath: a **GASP** (exhale at pitch 1.3, a noise of radius 60) - the listener opens the
+  wardrobe at once ("Found you hiding in the wardrobe"). Breath restarts at 35%.
+- Hold until they give up (1.6 s + 0.2 s per jumpy level) and they shrug and walk home.
+- A full breath (2.2 s) always outlasts the listen, even at level 3 (2.2 s, the gasp check comes
+  before the drain, so it lands on frame 133 at the earliest). You can start holding about a
+  quarter second late at level 0 and still be fine.
+- The heartbeat: `global.breath_heart` is 1 while someone listens at your wardrobe (read by the
+  heartbeat in scr_audio, track r5c).
+
+**How it pays.** A listener counts as a hidden brush (`nerve_step`: look / check / **listen**, not
+hunting your own wardrobe, within NERVE_HIDE_DIST). A look that turns into a listen stays one
+brush: ONE close call when they walk away. A gasp or breathing turns it into a "check" of your
+wardrobe (search_wardrobe = yours): no pay, and the shake-off stays held. The breath code never
+calls nerve_close_call itself.
+
+**Try this:**
+- Lure the same guard 3 times with coins (C) and watch: a pip appears after each fruitless lure
+  (the raise comes when they are back home). The 2nd lure looks around for 3.75 s; the 3rd looks
+  for 4.5 s with a wider cone and glances back half way home; after the 3rd a patrol walks at 1.4.
+  Then stay quiet for 25 s and see a pip go.
+- Switch off a lamp a talker can see; let them relight it ("Who turned this off?", then "Off AGAIN?").
+- Hide in a wardrobe right next to a search spot (make a footstep or two in front of it, then E
+  while nobody watches) and hold Shift when the "...hello?" comes. Then try breathing, and try
+  holding too long (the gasp gets you found); keep Shift down after they shrug: no gasp.
+- Check that a talker's barks do not clash with its "...", that two guards barking at once show
+  only the nearer one, and that the bubble never covers a "?" or "!".
+
+**Sims.**
+- `python3 tools/search_sim.py h_cottage h_townhouse h_apartment h_mansion test25 --jumpy 3` (and
+  0-2): every search at that level's look time and glance still ends home inside 60 s (longest
+  14.6 s at level 3), the feet never move during a glance. Also a static check that the copied
+  tables match the GML and every bark table has 4 levels of <= 28 characters.
+- `... --breath`: listen 96/108/120/132 frames <= a full breath of 132; holding from the first
+  frame survives every level (both Step orders), also with Shift kept down 30 frames past the
+  shrug (no gasp after they gave up); never holding is found; holding 5-15 frames late
+  at level 0 survives; a gasp always leads to the check. Per wardrobe: how many simulated search
+  spots end close enough to listen (0.3% overall - the listen stays rare; you mostly cause it
+  yourself by making noise right before you hide). With no rooms named it reports the 4 houses
+  + test25; an empty report fails.
+- `python3 tools/nerve_sim.py`: look -> listen -> back pays exactly 1; look -> listen -> gasp ->
+  check pays 0; breathing -> check pays 0; two searchers listening twice each inside the cooldown
+  pay one each; static checks that nerve_step counts "listen" and the nerves code never calls
+  nerve_close_call.

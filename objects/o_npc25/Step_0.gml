@@ -2,12 +2,13 @@
 /// Uses: kind, state, heard, heard_x, heard_y, alert_t, look_x, look_y, view_dir, view_target,
 /// seeing, see_rate, see_close, was_seeing, seen_pop, search, q_pop, alert_sfx_t (see scr_stealth),
 /// ghost_x, ghost_y, ghost_a, ghost_frame, ghost_flip, search_kind (the ghost, drawing only: scr_juice),
-/// step_ring_t (footfall rings, scr_juice).
+/// step_ring_t (footfall rings, scr_juice), jumpy, calm_t, bark_gap (nerves: jumpy_step in scr_stealth).
 if (stealth_paused()) exit;
 if (juice_frozen()) exit;   // a hitstop: everyone stands still for a few frames (scr_juice)
 var _fps = game_get_speed(gamespeed_fps);
 q_pop = max(0, q_pop - 0.05);
 alert_sfx_t = max(0, alert_sfx_t - 1);
+jumpy_step();   // nerves: calming down, a jumpy patrol's speed, barks counting down (scr_stealth)
 
 // --- Frozen by the HEY! slip window (slip_holds in scr_score): the watcher who filled the eye
 //     meter stands still and stares at the burglar for up to 0.6 s - no routine, no search, no
@@ -114,7 +115,7 @@ was_seeing = seeing;
 
 // --- The ghost stays while they search where they saw the burglar, and fades out after
 //     (over GHOST_FADE frames). Gone at once when they see the burglar again.
-var _ghost_keep = (search_kind == "sight" && (search == "turn" || search == "go" || search == "look" || search == "check"));
+var _ghost_keep = (search_kind == "sight" && (search == "turn" || search == "go" || search == "look" || search == "check" || search == "listen"));
 if (seeing) {
     ghost_a = 0;
 } else if (!_ghost_keep) {
