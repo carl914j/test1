@@ -27,6 +27,8 @@
   },
   "name":"test1",
   "resources":[
+    {"id":{"name":"snd_exhale","path":"sounds/snd_exhale/snd_exhale.yy",},},
+    {"id":{"name":"snd_knock","path":"sounds/snd_knock/snd_knock.yy",},},
     {"id":{"name":"snd_rank_d","path":"sounds/snd_rank_d/snd_rank_d.yy",},},
     {"id":{"name":"snd_rank_s","path":"sounds/snd_rank_s/snd_rank_s.yy",},},
     {"id":{"name":"snd_rank_slam","path":"sounds/snd_rank_slam/snd_rank_slam.yy",},},

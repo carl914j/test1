@@ -1,6 +1,12 @@
 """Checks that the coin aim's earshot ring (coin_aim_draw in scr_stealth) tells the truth.
 
-    python3 tools/coin_sim.py <room> [<room> ...] [--landings 200] [--range 160] [--radius 180]
+    python3 tools/coin_sim.py <room> [<room> ...] [--landings 200] [--range 160] [--radius 180] [--knock]
+
+--radius 110 checks the knuckle knock's ring (KNOCK_RADIUS, knock_aim_draw): the same ring code
+(stealth_earshot_ring_draw) and the same rule. The knock is awake-only, which does not change the
+ring (it only drops sleepers from the listeners). --knock also counts, for every walkable point
+next to a wall face (feet box within 8 px), how many AWAKE people a knock there would call, and
+checks that sleepers lying down are never counted.
 
 --range / --radius replace COIN_RANGE / COIN_NOISE_RADIUS (the Rubber Coins perk of the Crew Kit,
 scripts/scr_run: --range 200 --radius 240). The radius is what the ring and the rule use; the
@@ -153,6 +159,104 @@ def run(P, name, n_land, rng):
     return ok
 
 
+KNOCK_RADIUS = 110           # scr_stealth
+KNOCK_NEAR = 8               # --knock: feet boxes this close to a wall face count as "at a wall"
+
+
+def near_wall_points(lines, pts):
+    """The walkable points whose feet box (NPC_W x NPC_H, the burglar's is the same 22 x 12) is
+    within KNOCK_NEAR px of a wall or shut door rectangle: where the burglar can stand and knock."""
+    hx, hy = NPC_W / 2, NPC_H / 2
+    px, py = pts[:, 0][:, None], pts[:, 1][:, None]
+    gx = np.maximum(0, np.maximum(lines.x1[None] - (px + hx), (px - hx) - lines.x2[None]))
+    gy = np.maximum(0, np.maximum(lines.y1[None] - (py + hy), (py - hy) - lines.y2[None]))
+    near = np.any((gx <= KNOCK_NEAR) & (gy <= KNOCK_NEAR), axis=1)
+    return pts[near]
+
+
+def knock_hears(lines, kx, ky, folks, light=False):
+    """stealth_npc_would_hear(kx, ky, KNOCK_RADIUS, false, noone, true) for every person, in the
+    GML order: half the reach through a wall or shut door, then 0 for a sleeper lying down
+    (awake_only), then x1.5 for a sleeper on a "light" house. At the start of a house every sleeper
+    lies down. Returns (hear, would_hear_raw, awake): would_hear_raw is the same rule without the
+    awake-only zero, so the caller can show how many sleepers that zero removed."""
+    fx = np.array([f[1] for f in folks], float)
+    fy = np.array([f[2] for f in folks], float)
+    awake = np.array([f[0] != 'sleeper' for f in folks])
+    sleeper = ~awake
+    d = np.hypot(fx - kx, fy - ky)
+    wall = lines.blocked(np.full(len(fx), kx), np.full(len(fx), ky), fx, fy)
+    light_mul = np.where(sleeper & light, 1.5, 1.0)
+    raw_reach = np.where(wall, KNOCK_RADIUS / 2, KNOCK_RADIUS)
+    would_hear_raw = d < raw_reach * light_mul
+    reach = np.where(awake, raw_reach, 0.0)   # _awake_only: a sleeper lying down gets 0 ...
+    reach = reach * light_mul                  # ... before the light-sleeper x1.5, so it stays 0
+    return d < reach, would_hear_raw, awake
+
+
+def awake_positions(R):
+    """Where the awake people can be: a talker where it stands, a patrol anywhere on its route
+    (sampled every 8 px along the straight lines between its points). One array per person."""
+    out = []
+    for i, pr in R.of('o_npc25'):
+        kind = pr.get('kind', 'sleeper').strip().lower()
+        if kind == 'sleeper':
+            continue
+        x1, y1, x2, y2 = rect(i)
+        spots = [((x1 + x2) / 2, y2 - 6)]
+        if kind == 'patrol' and pr.get('route'):
+            pts = [tuple(float(v) for v in p.split(',')[:2]) for p in pr['route'].split(';') if p.strip()]
+            spots = []
+            for a, b in zip(pts, pts[1:] + pts[:1]):
+                n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) // 8))
+                spots += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n)]
+        out.append(np.array(spots, float))
+    return out
+
+
+def knock_check(P, name):
+    """--knock: for every walkable point next to a wall face, how many awake people a knock
+    there calls over (the knock rule). Sleepers lying down must never be counted."""
+    world = World(P, name)
+    lines = Lines(world.R)
+    pts = near_wall_points(lines, walkable_points(world))
+    folks = people(world.R)
+    if not folks or len(pts) == 0:
+        print(f'== {name}: knock - no people or no wall spots')
+        return True
+    counts, sleeper_hits, sleeper_removed, any_hit = [], 0, 0, 0
+    for kx, ky in pts:
+        # Count with the light-sleeper twist on too, the case where the x1.5 could undo the zero.
+        for light in (False, True):
+            h, raw, awake = knock_hears(lines, kx, ky, folks, light)
+            sleeper_hits += int(np.sum(h & ~awake))
+            if light:
+                sleeper_removed += int(np.sum(raw & ~awake))
+        h, raw, awake = knock_hears(lines, kx, ky, folks)
+        counts.append(int(np.sum(h)))
+        any_hit += int(np.sum(h) > 0)
+    # Patrols walk: from how many wall spots would a knock reach someone at SOME point of their round?
+    roam = awake_positions(world.R)
+    some = 0
+    for kx, ky in pts:
+        hit = False
+        for sp in roam:
+            d = np.hypot(sp[:, 0] - kx, sp[:, 1] - ky)
+            wall = lines.blocked(np.full(len(sp), kx), np.full(len(sp), ky), sp[:, 0], sp[:, 1])
+            if np.any(d < np.where(wall, KNOCK_RADIUS / 2, KNOCK_RADIUS)):
+                hit = True
+                break
+        some += int(hit)
+    ok = sleeper_hits == 0
+    n_awake = sum(1 for f in folks if f[0] != 'sleeper')
+    print(f'== {name}: knock at {len(pts)} wall spots calls {np.mean(counts):.2f} awake people on average '
+          f'(max {max(counts)}, {n_awake} awake of {len(folks)}); reaches someone from {any_hit * 100 / len(pts):.0f}% '
+          f'of the spots ({some * 100 / len(pts):.0f}% at some point of the patrols\' rounds); '
+          f'sleepers counted {sleeper_hits} {"ok" if ok else "WRONG"} '
+          f'({sleeper_removed} sleeper hearings at a light house removed by the awake-only rule)')
+    return ok
+
+
 def tension_check():
     """A copy of audio_tension's smoothing: global.tension += (target - tension) * TENSION_SMOOTH."""
     detect = 0.7
@@ -182,10 +286,16 @@ if __name__ == '__main__':
             else:
                 COIN_NOISE_RADIUS = int(args[k + 1])
             del args[k:k + 2]
+    knock = '--knock' in args
+    if knock:
+        args.remove('--knock')
     print(f'== COIN_RANGE {COIN_RANGE}, COIN_NOISE_RADIUS {COIN_NOISE_RADIUS}')
     P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     rng = np.random.default_rng(11)
     ok = all([run(P, r, n, rng) for r in args])
     ok = tension_check() and ok
+    if knock:
+        print(f'== knuckle knock: KNOCK_RADIUS {KNOCK_RADIUS} (half through a wall), awake people only')
+        ok = all([knock_check(P, r) for r in args]) and ok
     print('OK' if ok else 'PROBLEMS')
     sys.exit(0 if ok else 1)

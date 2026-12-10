@@ -21,6 +21,14 @@ coin_cd = 0;         // frames until C works again after a throw
 coin_hear = [];      // while aiming: the o_npc25 that would hear the coin land (coin_aim_update)
 coin_aim_x = 0;      // while aiming: where the coin would land
 coin_aim_y = 0;
+knock_hold = 0;      // 2.5D houses: frames Q has been held for a knock (0 = not held; see player_knock_step)
+knock_aim = false;   // true while the knock preview shows (Q held KNOCK_TAP_FRAMES or longer)
+knock_cd = 0;        // frames until Q knocks again (KNOCK_COOLDOWN after a knock)
+knock_block = 0;     // frames Q is ignored after a lockpick or the hideout menu was open
+knock_hear = [];     // while the preview shows: the o_npc25 that would come (awake ones only)
+knock_can = false;   // this Step: a wall or shut door is right in front to knock on
+knock_buffer = false;   // a Q tap made during a hitstop, kept for the first Step after it (like coin_buffer)
+knock_pressed = false;  // this Step's Q press, with any kept from a hitstop (used by player_knock_step)
 // Presses made during a hitstop (juice_frozen skips the Step): kept and used in the first Step
 // after it, so a quick tap of C or E is not lost (o_player Step_0).
 coin_buffer = false; // C was pressed during the freeze

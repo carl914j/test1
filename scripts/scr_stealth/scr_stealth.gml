@@ -24,6 +24,10 @@
 ///     in comes over, looks around and opens it: BUSTED. Everyone else walks past.
 ///   - COINS: C throws a coin COIN_RANGE pixels the way you face (it stops at the first wall).
 ///     Where it lands it makes a noise: people nearby go to look there. COIN_START per house.
+///   - KNUCKLE KNOCK: Q next to a wall or shut door knocks on it. Everyone AWAKE within
+///     KNOCK_RADIUS (half that through a wall) comes to look where you stood. Sleepers never
+///     hear it. Free and unlimited, KNOCK_COOLDOWN frames between knocks, not during the alarm.
+///     Hold Q to see the earshot ring and who would come before you let go.
 ///
 /// Angles in GameMaker: 0 = right, 90 = up, 180 = left, 270 = down.
 
@@ -55,6 +59,12 @@
 #macro COIN_AIM_MIN        48     // shortest aimed throw (room pixels)
 #macro COIN_AIM_TIME       0.6    // seconds the aimed distance takes to swing from shortest to longest
 #macro COIN_COOLDOWN       10     // frames after a throw before C does anything again
+#macro KNOCK_RADIUS        110    // how far a knuckle knock (Q) is heard (room pixels); half that through a wall
+#macro KNOCK_LOUD          1      // full "?" at once: whoever is awake and hears it comes to look
+#macro KNOCK_COOLDOWN      180    // frames after a knock before Q knocks again (3 s)
+#macro KNOCK_REACH         18     // room pixels past the edge of the feet box (the way you face) a wall must be
+#macro KNOCK_TAP_FRAMES    COIN_TAP_FRAMES   // Q held shorter than this is a tap; longer shows the preview
+#macro KNOCK_LOCK_BLOCK    10     // frames Q does nothing after a lockpick (or the hideout menu) was open
 #macro STEALTH_RED         make_color_rgb(235, 64, 52)
 #macro STEALTH_ORANGE      make_color_rgb(255, 146, 44)
 #macro STEALTH_YELLOW      make_color_rgb(255, 222, 96)
@@ -698,13 +708,14 @@ function stealth_npc_draw_marks() {
         ui_text(_cx + 8, _head, "z", 9, make_color_rgb(200, 200, 215), 0.8);   // yawning, about to lie down again
     }
 
-    // Coin aim preview (coin_aim_update): this person would hear a coin landing on the aim
-    // point. An extra mark above the normal one: a pulsing "?" if they are up, an
-    // orange "z!" if they are asleep (the coin would wake them up: no GHOST badge).
+    // Coin aim / knock preview (coin_aim_update, player_knock_step): this person would hear a
+    // coin landing on the aim point, or the knock. An extra mark above the normal one: a pulsing
+    // "?" if they are up, an orange "z!" if they are asleep (the coin would wake them up: no GHOST
+    // badge). The knock is never heard by sleepers, so it only ever shows the "?".
     // Its bottom sits 8 art px above the mark slot, or 2 art px above the top of the glyph
     // actually drawn there (a glyph is 11 art px tall at 1x, 22 at 2x, plus any bounce),
     // so it never overlaps the normal mark.
-    if (coin_aim_hears(id)) {
+    if (stealth_preview_hears(id)) {
         var _extra_y = _mark_y - max(8, ceil(_norm_h) + 2) * S25;
         var _pulse = 0.6 + 0.4 * sin(current_time / 120);
         if (_lying) {
@@ -735,7 +746,10 @@ function stealth_npc_draw_marks() {
 /// Run by an o_npc25: start (or redirect) a search towards (_x, _y).
 /// A new search drops the first breadcrumb where they stand now; a redirected one keeps the
 /// old breadcrumbs, so the way back still leads all the way home.
-function stealth_search_start(_x, _y) {
+/// _kind: "noise" (they heard something: a yellow "?" pin marks the spot, npc_ghost_draw) or
+/// "sight" (they lost sight of the burglar: an orange ghost marks the spot). Drawing only.
+function stealth_search_start(_x, _y, _kind = "noise") {
+    search_kind = _kind;
     var _fps = game_get_speed(gamespeed_fps);
     var _was = search;
     if (search == "") {
@@ -1282,12 +1296,20 @@ function coin_aim_update() {
 }
 
 /// Is the o_npc25 _who on the aiming burglar's coin_hear list (would it hear the coin)?
-/// Used by stealth_npc_draw_marks for the extra "?" / "z!" mark.
+/// Kept for older code: stealth_preview_hears covers the coin and the knock.
 function coin_aim_hears(_who) {
-    if (stealth_paused()) return false;   // busted / results: the aim is over (o_player resets it next step)
+    return stealth_preview_hears(_who);
+}
+
+/// Would the o_npc25 _who hear what the burglar is previewing right now: the coin being aimed
+/// (coin_hear) or the knock being held (knock_hear)? Used by stealth_npc_draw_marks for the extra
+/// "?" / "z!" mark. Both lists are made with stealth_npc_would_hear, so the marks never lie.
+function stealth_preview_hears(_who) {
+    if (stealth_paused()) return false;   // busted / results: the preview is over (o_player resets it next step)
     var _in = false;
     with (o_player) {
         if (variable_instance_exists(id, "coin_hear") && coin_aim && array_contains(coin_hear, _who)) _in = true;
+        if (variable_instance_exists(id, "knock_hear") && knock_aim && array_contains(knock_hear, _who)) _in = true;
     }
     return _in;
 }
@@ -1332,11 +1354,20 @@ function coin_aim_draw() {
     draw_box(_cx, _cy + _e, _cx + _e, _cy + 6 * _e, c_white, 0.9);
 
     // The earshot ring
-    var _r_full = perk_coin_radius();   // COIN_NOISE_RADIUS, more with Rubber Coins (scr_run)
+    stealth_earshot_ring_draw(_lx, _ly, perk_coin_radius());   // COIN_NOISE_RADIUS, more with Rubber Coins (scr_run)
+}
+
+/// The earshot ring of a sound made at (_cx, _cy) that carries _r_full room pixels (the coin aim
+/// and the knock preview). Exact for the hearing rule (stealth_npc_would_hear): someone closer
+/// than half _r_full always hears it; further out only with no wall or shut door in between.
+/// So along each of 48 directions the ring sits at max(R / 2, how far a ray gets before a wall).
+/// Solid where it reaches the full radius, dashed where a wall cuts it short. Additive, faint.
+function stealth_earshot_ring_draw(_cx, _cy, _r_full) {
+    var _e = S25;
     var _segs = 48;
     var _rs = [];
     for (var _i = 0; _i <= _segs; _i++) {
-        var _r = max(_r_full / 2, stealth_ray_length(_lx, _ly, 360 * _i / _segs, _r_full));
+        var _r = max(_r_full / 2, stealth_ray_length(_cx, _cy, 360 * _i / _segs, _r_full));
         _rs[_i] = round(_r / _e) * _e;
     }
     gpu_set_blendmode(bm_add);
@@ -1346,9 +1377,157 @@ function coin_aim_draw() {
         var _full = (_rs[_i] >= _r_full && _rs[_i + 1] >= _r_full);
         if (!_full && _i mod 2 == 1) continue;   // dashed where a wall cuts it short
         draw_set_alpha(_full ? 0.25 : 0.18);
-        draw_line_width_colour(_lx + lengthdir_x(_rs[_i], _a1), _ly + lengthdir_y(_rs[_i], _a1),
-            _lx + lengthdir_x(_rs[_i + 1], _a2), _ly + lengthdir_y(_rs[_i + 1], _a2), 2, STEALTH_RING, STEALTH_RING);
+        draw_line_width_colour(_cx + lengthdir_x(_rs[_i], _a1), _cy + lengthdir_y(_rs[_i], _a1),
+            _cx + lengthdir_x(_rs[_i + 1], _a2), _cy + lengthdir_y(_rs[_i + 1], _a2), 2, STEALTH_RING, STEALTH_RING);
     }
     draw_set_alpha(1);
     gpu_set_blendmode(bm_normal);
+}
+
+
+// ============================================================== the knuckle knock (o_player, o_stealth25)
+//
+// Q next to a wall or a shut door: knock on it. The opposite of a coin: it calls people TO you.
+// Everyone awake within KNOCK_RADIUS (half that through a wall or shut door) gets a full "?" and
+// comes to look where you stood (stealth_noise -> stealth_npc_hear -> the o_npc25 Step starts the
+// search). Sleepers lying down never hear it, so it never costs the GHOST badge. Free and
+// unlimited, KNOCK_COOLDOWN frames between knocks, not during the alarm.
+// Tap Q: knock at once (on letting go). Hold Q (KNOCK_TAP_FRAMES or longer): the earshot ring and
+// a "?" over everyone who would come; let go to knock, move to call it off.
+
+/// Run by o_player: stop a knock being held, without knocking.
+function knock_reset() {
+    knock_hold = 0;
+    knock_aim = false;
+    knock_hear = [];
+}
+
+/// Run by o_player: is there a wall or a shut door right in front of the burglar to knock on?
+/// A line from the middle of the feet box the way they face, as long as half the feet box in that
+/// direction plus KNOCK_REACH. Walls (o_wall25) and shut doors (o_door25: an open door has no
+/// collision box) only - never furniture (o_prop25).
+function player_knock_wall() {
+    var _x = box_cx();
+    var _y = box_cy();
+    var _half_w = abs(sprite_width) / 2;    // the feet box: 22 x 12 room px in a 2.5D house
+    var _half_h = abs(sprite_height) / 2;
+    var _half = abs(lengthdir_x(_half_w, facing)) + abs(lengthdir_y(_half_h, facing));
+    var _len = _half + KNOCK_REACH;
+    var _ex = _x + lengthdir_x(_len, facing);
+    var _ey = _y + lengthdir_y(_len, facing);
+    if (collision_line(_x, _y, _ex, _ey, o_wall25, false, true) != noone) return true;
+    if (collision_line(_x, _y, _ex, _ey, o_door25, false, true) != noone) return true;
+    return false;
+}
+
+/// Run by o_player every Step in a 2.5D room (o_player Step_0, right after player_coin_step).
+/// Q pressed next to a wall starts a knock; held for KNOCK_TAP_FRAMES it shows who would come
+/// (knock_hear, drawn by knock_aim_draw and stealth_npc_draw_marks); letting go knocks.
+/// Moving while the preview shows, or walking away from the wall, calls the knock off.
+/// Uses: knock_hold, knock_aim, knock_cd, knock_block, knock_hear, knock_can, facing,
+/// coin_hold, coin_aim, hidden.
+function player_knock_step() {
+    // knock_cd counts down at the top of o_player Step_0 (so it runs on while hidden or picking).
+    knock_can = false;
+    if (room == hideout || !house_active() || global.alarm) {
+        knock_reset();
+        return;
+    }
+    // Busy with a coin, hiding, or Q just closed a lockpick / the hideout menu: no knock.
+    if (coin_hold > 0 || coin_aim || hidden || knock_block > 0) {
+        knock_reset();
+        return;
+    }
+    knock_can = player_knock_wall();
+    if (knock_can) player_knock_tip();
+
+    var _key = ord("Q");
+    if (knock_pressed && knock_hold <= 0 && knock_can && knock_cd <= 0) {   // Q, or a Q kept from a hitstop
+        knock_hold = 1;
+    } else if (knock_hold > 0 && keyboard_check(_key)) {
+        knock_hold += 1;
+    }
+    if (knock_hold <= 0) return;
+
+    // Any movement key while Q is held (tap or preview), or no wall in front any more: called off, no knock.
+    if (!knock_can || player_move_input()) {
+        knock_reset();
+        return;
+    }
+
+    if (keyboard_check(_key)) {
+        // Still held: a long hold shows the preview.
+        if (knock_hold >= KNOCK_TAP_FRAMES) {
+            knock_aim = true;
+            var _x = box_cx();
+            var _y = box_cy();
+            var _hear = [];
+            with (o_npc25) {
+                if (stealth_npc_would_hear(_x, _y, KNOCK_RADIUS, false, noone, true)) array_push(_hear, id);
+            }
+            knock_hear = _hear;
+        }
+        return;
+    }
+
+    // Let go of Q: knock. Only people who are awake hear it (sleepers never wake, no GHOST cost).
+    stealth_noise(box_cx(), box_cy(), KNOCK_RADIUS, KNOCK_LOUD, false, noone, true);
+    sfx(snd_knock, box_cx(), box_cy());
+    knock_cd = KNOCK_COOLDOWN;
+    knock_reset();
+}
+
+/// True while any WASD or arrow key is held. The knock is called off by it, and the "Q Knock"
+/// prompt hides while it is true (pushing into a wall keeps facing on the wall, but Q would do nothing).
+function player_move_input() {
+    return keyboard_check(vk_left) || keyboard_check(vk_right) || keyboard_check(vk_up) || keyboard_check(vk_down)
+        || keyboard_check(ord("A")) || keyboard_check(ord("D")) || keyboard_check(ord("W")) || keyboard_check(ord("S"));
+}
+
+/// Run by o_player while it could knock: the First Night tip, the first time someone awake who
+/// does not see the burglar is close enough (1.5 x KNOCK_RADIUS) for a knock to matter.
+function player_knock_tip() {
+    if (!variable_global_exists("save") || global.save.runs >= TIP_RUNS) return;   // tip_try would return anyway: skip the search
+    var _x = box_cx();
+    var _y = box_cy();
+    var _near = false;
+    with (o_npc25) {
+        if (stealth_npc_awake() && !seeing && point_distance(_x, _y, box_cx(), box_cy()) < 1.5 * KNOCK_RADIUS) _near = true;
+    }
+    if (_near) tip_try("knock", "Stand still by a wall and press Q: knock to call someone over. Then slip away or hide.");   // First Night (scr_game)
+}
+
+/// Run by o_player in Draw End (2.5D rooms): a small "Q Knock" prompt over the burglar while a
+/// knock is possible and nothing else is in reach. Only in the first TIP_RUNS runs (a reminder
+/// for new players, like the tips).
+function player_draw_knock_prompt() {
+    if (!knock_can || knock_cd > 0 || knock_aim) return;
+    if (instance_exists(target) || instance_exists(use_target) || instance_exists(hide_target)) return;
+    if (coin_aim || coin_hold > 0 || hidden) return;
+    if (player_move_input()) return;   // Q only knocks standing still: show the prompt only then
+    if (global.busted || global.escaped) return;
+    if (!variable_global_exists("save") || global.save.runs >= TIP_RUNS) return;
+    // Above the burglar's head (the burglar is 23 art px = 46 room px tall, standing on box_y2)
+    prompt_draw(box_cx(), box_y2() - 46 - 16, ["Q"], ["Knock"], [c_white]);
+}
+
+/// Run by o_stealth25 in its Draw event (right after coin_aim_draw), only while the burglar holds
+/// Q long enough: the knock's earshot ring round the burglar and a small white dot where they knock.
+function knock_aim_draw() {
+    var _aiming = false;
+    var _x = 0;
+    var _y = 0;
+    with (o_player) {
+        if (variable_instance_exists(id, "knock_aim") && knock_aim) {
+            _aiming = true;
+            _x = box_cx();
+            _y = box_cy();
+        }
+    }
+    if (!_aiming || stealth_paused()) return;
+    var _e = S25;
+    var _dx = round(_x / _e) * _e;
+    var _dy = round(_y / _e) * _e;
+    draw_box(_dx - _e, _dy - _e, _dx + _e, _dy + _e, c_white, 0.9);   // 2 x 2 art px
+    stealth_earshot_ring_draw(_x, _y, KNOCK_RADIUS);
 }

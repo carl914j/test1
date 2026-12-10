@@ -1,6 +1,7 @@
 /// Hearing, the routine (sleep / chat / patrol), searching, spotting the burglar, and grabbing them.
 /// Uses: kind, state, heard, heard_x, heard_y, alert_t, look_x, look_y, view_dir, view_target,
 /// seeing, see_rate, see_close, was_seeing, seen_pop, search, q_pop, alert_sfx_t (see scr_stealth),
+/// ghost_x, ghost_y, ghost_a, ghost_frame, ghost_flip, search_kind (the ghost, drawing only: scr_juice),
 /// step_ring_t (footfall rings, scr_juice).
 if (stealth_paused()) exit;
 if (juice_frozen()) exit;   // a hitstop: everyone stands still for a few frames (scr_juice)
@@ -69,9 +70,39 @@ if (seeing && !was_seeing) {
         alert_sfx_t = 2 * _fps;
     }
 }
-// --- Lost sight of the burglar: go and look where they were last seen
-if (was_seeing && !seeing && stealth_npc_awake()) stealth_search_start(look_x, look_y);
+// --- Lost sight of the burglar: go and look where they were last seen. The ghost (drawing
+//     only, npc_ghost_draw in scr_juice) shows that spot and how the burglar stood there.
+if (was_seeing && !seeing && stealth_npc_awake()) {
+    stealth_search_start(look_x, look_y, "sight");
+    ghost_x = look_x;
+    ghost_y = look_y;
+    ghost_a = 1;
+    var _g_frame = 0;
+    var _g_flip = 1;
+    with (o_player) {
+        // The standing frame the way style25_draw_player picks it
+        var _gdx = lengthdir_x(1, facing);
+        var _gdy = lengthdir_y(1, facing);
+        if (abs(_gdx) > abs(_gdy) + 0.01) {
+            _g_frame = 6;
+            if (_gdx < 0) _g_flip = -1;
+        } else if (_gdy < 0) {
+            _g_frame = 3;
+        }
+    }
+    ghost_frame = _g_frame;
+    ghost_flip = _g_flip;
+}
 was_seeing = seeing;
+
+// --- The ghost stays while they search where they saw the burglar, and fades out after
+//     (over GHOST_FADE frames). Gone at once when they see the burglar again.
+var _ghost_keep = (search_kind == "sight" && (search == "turn" || search == "go" || search == "look" || search == "check"));
+if (seeing) {
+    ghost_a = 0;
+} else if (!_ghost_keep) {
+    ghost_a = max(0, ghost_a - 1 / GHOST_FADE);
+}
 seen_pop = max(0, seen_pop - 0.1);
 
 // --- Walking into someone: grabbed if they are awake, woken up if they are asleep.

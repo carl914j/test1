@@ -3,7 +3,10 @@
 /// additively like beams of light (stealth_cone_draw): warm yellow while someone looks around,
 /// orange to red while they can see the burglar (cameras: blue, then red). ART_DIRECTION.md 3.6.
 /// Footfall rings of people (npc: true, see npc_footfall_step in scr_juice) are thin and blue.
-/// Uses: rings, ring_life, coins, global.detect (and o_player's coin aim, see coin_aim_draw).
+/// Then the guard thoughts (scr_juice, drawing only): last-known-position ghosts, noise pins and
+/// intent lines, and the coin aim / knock previews.
+/// Uses: rings, ring_life, coins, global.detect (and o_player's coin aim and knock, see
+/// coin_aim_draw and knock_aim_draw).
 var _detect = 0;
 if (variable_global_exists("detect")) _detect = global.detect;
 
@@ -46,8 +49,16 @@ draw_set_circle_precision(24);
 draw_set_alpha(1);
 draw_set_colour(c_white);
 
+// Guard thoughts (scr_juice): where a searcher last saw the burglar (orange ghost), the spot of
+// a sound they go to check (yellow pin), and marching dots towards where they are heading.
+npc_ghost_draw();
+npc_noise_pin_draw();
+npc_intent_draw();
+
 // While the burglar aims a coin: its arc, landing cross and earshot ring (scr_stealth)
 coin_aim_draw();
+// While the burglar holds Q: the knock's earshot ring (scr_stealth)
+knock_aim_draw();
 
 // Thrown coins in the air, and their glint where they landed (scr_stealth)
 coins_draw();

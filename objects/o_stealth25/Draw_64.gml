@@ -159,6 +159,22 @@ if (house_active()) {
     draw_set_alpha(1);
     draw_box(_kx + 33, 48, _kx + 37, 52, c_white, 0.7 * _a);   // shine
     ui_text(_kx + 66, 57, string(_coins), 30, (_coins > 0) ? c_white : STEALTH_RED, _a);
+    // The knock's cooldown pip under the panel (Q knocks, see player_knock_step): a 40 x 4 bar
+    // that fills with gold over KNOCK_COOLDOWN after a knock, full and dim white when Q is ready.
+    // Hidden during the alarm (no knocking then).
+    if (!global.alarm) {
+        var _knock_cd = 0;
+        with (o_player) _knock_cd = knock_cd;
+        var _px1 = _kx + 39;
+        var _py1 = 92;
+        if (_knock_cd > 0) {
+            var _part = 1 - _knock_cd / KNOCK_COOLDOWN;
+            draw_box(_px1, _py1, _px1 + 40, _py1 + 4, HUD_DARK, 0.82 * _a);
+            draw_box(_px1, _py1, _px1 + 40 * _part, _py1 + 4, HUD_GOLD, _a);
+        } else {
+            draw_box(_px1, _py1, _px1 + 40, _py1 + 4, c_white, 0.35 * _a);
+        }
+    }
 }
 draw_set_valign(fa_top);
 

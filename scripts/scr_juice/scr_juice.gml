@@ -27,6 +27,16 @@
 ///     last PATROL_TELL_TIME seconds of its wait. A camera about to turn blinks the edges of its
 ///     cone in the last CAMERA_TELL_TIME seconds of its wait (camera_turn_soon, scr_security).
 ///
+/// GUARD THOUGHTS (0.8): drawing only as well (o_stealth25 Draw, after the sound rings).
+///   - GHOST: when someone loses sight of the burglar, an orange burglar silhouette stays where
+///     they last saw them (ghost_* in o_npc25, set in its Step) while they search there; it
+///     fades over GHOST_FADE frames when that search ends, and goes at once if they see you again.
+///   - NOISE PIN: a small yellow diamond with a "?" on the spot someone is going to check because
+///     they HEARD something (search_kind "noise"), while they turn, walk there and look around.
+///   - INTENT LINE: marching yellow dots from a searcher who is turning or walking ("turn", "go")
+///     to the spot, for searchers within NPC_RING_NEAR of the burglar; fainter through a wall.
+///   None of these is drawn during the alarm (everyone hunts you then: it would only clutter).
+
 /// global.juice = { trauma, freeze, fresh, flash_col, flash_a, flash_t, ox, oy } is reset by
 /// o_world25 in its Create event (every 2.5D room).
 
@@ -44,6 +54,13 @@
 #macro PATROL_TELL_TIME       0.5    // seconds a patrol's arrow shows before they walk on
 #macro CAMERA_TELL_TIME       0.4    // seconds a camera's cone edges blink before it turns
 #macro NPC_RING_COLOUR        make_color_rgb(170, 190, 230)   // footfall rings: a cool, faint blue
+#macro GHOST_FADE             20     // frames the last-known-position ghost takes to fade out
+#macro GHOST_SAME             8      // ghosts closer than this (room px) are drawn once
+#macro INTENT_DOT_GAP         14     // room px between two dots of a searcher's intent line
+#macro INTENT_SPEED           0.5    // room px per frame the dots march towards the spot
+#macro INTENT_ALPHA           0.45   // the intent dots, nothing in between
+#macro INTENT_ALPHA_WALL      0.2    // the intent dots with a wall between the burglar and the searcher
+#macro PIN_ALPHA              0.6    // the yellow diamond where a sound is being searched for
 
 
 // ============================================================== impact juice
@@ -262,4 +279,99 @@ function npc_tell_glyph(_dir) {
         case 2: return "<";
     }
     return "v";
+}
+
+
+// ============================================================== guard thoughts (0.8)
+
+/// Run by o_stealth25 in its Draw event: the last-known-position ghosts. For each o_npc25 that
+/// holds one (ghost_a > 0), a flat orange burglar silhouette where it last saw the burglar,
+/// pulsing between about 0.25 and 0.45 alpha (times ghost_a). Ghosts closer than GHOST_SAME to
+/// one already listed are drawn once (the strongest). Only reads the people: it changes nothing.
+function npc_ghost_draw() {
+    if (global.alarm) return;
+    if (!variable_global_exists("s25_burglar") || global.s25_burglar == -1) return;   // made by style25_assets
+    // Collect them, one per spot
+    var _list = [];
+    with (o_npc25) {
+        if (ghost_a > 0) {
+            var _same = -1;
+            for (var _i = 0; _i < array_length(_list); _i++) {
+                if (point_distance(_list[_i].x, _list[_i].y, ghost_x, ghost_y) < GHOST_SAME) _same = _i;
+            }
+            var _g = { x: ghost_x, y: ghost_y, a: ghost_a, frame: ghost_frame, flip: ghost_flip };
+            if (_same == -1) {
+                array_push(_list, _g);
+            } else if (ghost_a > _list[_same].a) {
+                _list[_same] = _g;
+            }
+        }
+    }
+    if (array_length(_list) == 0) return;
+    var _pulse = 0.35 + 0.10 * sin(current_time / 250);
+    gpu_set_fog(true, STEALTH_ORANGE, 0, 0);   // every pixel of the sprite becomes flat orange
+    for (var _i = 0; _i < array_length(_list); _i++) {
+        var _g = _list[_i];
+        var _gx = round(_g.x / S25) * S25;
+        var _feet = round((_g.y + 6) / S25) * S25;   // the feet box is 12 px tall: its bottom edge
+        draw_sprite_ext(global.s25_burglar, _g.frame, _gx, _feet, _g.flip * S25, S25, 0, c_white, _g.a * _pulse);
+    }
+    gpu_set_fog(false, c_white, 0, 0);
+}
+
+/// Run by o_stealth25 in its Draw event: the noise pins. For each o_npc25 searching because it
+/// heard something (search_kind "noise") and turning, walking or looking ("turn", "go", "look"):
+/// a 5 x 5 art px yellow diamond on the spot (search_x, search_y) with a small "?" above it.
+/// Only reads the people: it changes nothing.
+function npc_noise_pin_draw() {
+    if (global.alarm) return;
+    var _e = S25;
+    with (o_npc25) {
+        if (search_kind == "noise" && (search == "turn" || search == "go" || search == "look")) {
+            var _cx = round(search_x / _e) * _e;
+            var _cy = round(search_y / _e) * _e;
+            // Rows 1, 3, 5, 3, 1 art px wide, the middle row on the spot
+            for (var _r = -2; _r <= 2; _r++) {
+                var _half = 2 - abs(_r);
+                draw_box(_cx - _half * _e, _cy + _r * _e, _cx + (_half + 1) * _e, _cy + (_r + 1) * _e, STEALTH_YELLOW, PIN_ALPHA);
+            }
+            stealth_draw_glyph("?", _cx, _cy - 3 * _e, 1, STEALTH_YELLOW, PIN_ALPHA);
+        }
+    }
+}
+
+/// Run by o_stealth25 in its Draw event: the intent lines. For each o_npc25 searching in "turn"
+/// or "go" within NPC_RING_NEAR of the burglar: 2 x 2 art px dots every INTENT_DOT_GAP room px
+/// from its feet to the spot it is going to, marching towards the spot at INTENT_SPEED px per
+/// frame (worked out from current_time, so it needs no variable). Fainter (INTENT_ALPHA_WALL)
+/// with a wall or shut door between the burglar and the searcher. Only reads: it changes nothing.
+function npc_intent_draw() {
+    if (global.alarm) return;
+    if (!instance_exists(o_player)) return;
+    var _bx = 0;
+    var _by = 0;
+    with (o_player) {
+        _bx = box_cx();
+        _by = box_cy();
+    }
+    var _e = S25;
+    var _frames = current_time * game_get_speed(gamespeed_fps) / 1000;
+    var _phase = (_frames * INTENT_SPEED) mod INTENT_DOT_GAP;   // 0 .. INTENT_DOT_GAP: how far the dots have marched
+    with (o_npc25) {
+        if ((search == "turn" || search == "go") && point_distance(_bx, _by, box_cx(), box_cy()) <= NPC_RING_NEAR) {
+            var _x1 = box_cx();
+            var _y1 = box_y2();
+            var _len = point_distance(_x1, _y1, search_x, search_y);
+            var _dir = point_direction(_x1, _y1, search_x, search_y);
+            var _alpha = INTENT_ALPHA;
+            if (stealth_wall_on_line(_bx, _by, box_cx(), box_cy())) _alpha = INTENT_ALPHA_WALL;
+            var _d = _phase;
+            while (_d < _len) {
+                var _dx = round((_x1 + lengthdir_x(_d, _dir)) / _e) * _e;
+                var _dy = round((_y1 + lengthdir_y(_d, _dir)) / _e) * _e;
+                draw_box(_dx - _e, _dy - _e, _dx + _e, _dy + _e, STEALTH_YELLOW, _alpha);
+                _d += INTENT_DOT_GAP;
+            }
+        }
+    }
 }

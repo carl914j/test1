@@ -174,6 +174,7 @@ play, and tell us whatever breaks.
 | E (hold 2 s) | cut the power at a fuse box (the prompt says "Hold") |
 | E next to a wardrobe / tall cabinet | hide inside it (2.5D houses); E again climbs out |
 | C | C tap: throw a coin the way you face; hold C: aim (WASD turns, distance swings long-short), release to throw - the ring shows who will hear it |
+| Q (next to a wall or shut door, in a house) | knock: tap to knock, hold to see who would come (ring + yellow ?); awake people come to where you stood; 3 s cooldown; not during the alarm |
 | F | kick a locked door in (loud!) |
 | Lockpick game | E or Space when the moving needle is in the green zone; Q gives up |
 | E / Space / Enter | close the results panel after a house |
@@ -869,5 +870,106 @@ Macros (`scr_juice`): `NPC_STEP_RING_EVERY` 26, `NPC_STEP_RING_R` 70, `NPC_RING_
   the eye meter and the alarm countdown never move; `screen_shake: 0` in save.json stops the shake.
 - Tells: footfall rings through a wall are fainter; the talker arrow appears about 0.6 s before the
   glance; a camera's edges blink just before it turns; a patrol's arrow shows before it walks on.
+
+## 13. Knuckle knock and guard thoughts (0.8)
+
+**The knuckle knock (Q).** The "pull" half of the coin: a coin sends people AWAY to where it lands,
+a knock calls them TO you. Stand next to a wall or a shut door in a house, face it, and press Q:
+everyone awake within `KNOCK_RADIUS` (110 px, half of that = 55 px through a wall or shut door)
+gets a full "?" at once (`KNOCK_LOUD` 1) and comes to look at the spot where you stood (the normal
+search: turn, walk there, look round, walk back). Then slip away into the dark, round a corner or
+into a wardrobe and let them walk past. It is free and unlimited, but after a knock Q rests for
+`KNOCK_COOLDOWN` (180 frames, 3 s). Sleepers lying down never hear it (`stealth_noise(...,
+_awake_only = true)`), so a knock never wakes anyone and never costs the GHOST badge. A sleeper
+who is already up does hear it.
+- "Next to a wall": a line from the middle of the burglar's feet box the way they face, as long as
+  half the feet box in that direction plus `KNOCK_REACH` (18 px), touches a wall (`o_wall25`) or a
+  shut door (`o_door25`; open doors have no collision box). Furniture (`o_prop25`) never counts.
+- Tap Q (shorter than `KNOCK_TAP_FRAMES` = `COIN_TAP_FRAMES`, 15 frames): the knock happens when
+  you let go. Any movement key while Q is held calls the knock off (no knock, no cooldown), so let
+  go of the movement keys before you press Q. A Q tapped during a hitstop is kept for the first
+  Step after it (`knock_buffer`, like C and E).
+- Hold Q (15 frames or more): the preview. The burglar's earshot ring (the same code as the coin's,
+  `stealth_earshot_ring_draw`: solid at the full 110 px, dashed where a wall cuts it to 55 px), a
+  small white dot where you knock, and a pulsing yellow "?" over everyone who would come
+  (`stealth_preview_hears`, the same list the coin uses; never an orange "z!", sleepers cannot hear
+  it). Let go to knock. Any movement key while the preview shows calls the knock off (no knock,
+  no cooldown) instead of moving.
+- No knock: in the hideout, outside a house, during the alarm, while aiming or holding a coin,
+  while hiding, and for `KNOCK_LOCK_BLOCK` (10) frames after a lockpick or the hideout menu was
+  open - so the Q that gives up the lockpick (or closes the menu) never knocks on the same frame.
+- HUD: under the coins panel a 40 x 4 px pip: dim white when Q is ready, gold filling up over the
+  3 s cooldown. Hidden during the alarm. The cooldown counts down at the top of o_player's Step,
+  before every exit, so it runs on while you hide in a wardrobe, pick a lock or sit in a hitstop.
+- First runs (`runs < TIP_RUNS`): a small "Q Knock" prompt over the burglar while a knock is
+  possible, the burglar stands still (no movement key held: a movement key calls the knock off,
+  so pushing into a wall shows no prompt) and nothing else (loot, door, wardrobe) is in reach, and
+  the First Night tip knock: "Stand still by a wall and press Q: knock to call someone over. Then
+  slip away or hide." the first time you
+  stand at a wall with someone awake who does not see you within 165 px (1.5 x `KNOCK_RADIUS`).
+- Sound: `snd_knock` (two dull wood taps 0.11 s apart, 0.25 s), made by `tools/make_sounds.py`,
+  which also makes `snd_exhale` (0.45 s breath out) for another 0.8 feature.
+
+| Macro (`scr_stealth`) | Value | What it does |
+| --- | --- | --- |
+| `KNOCK_RADIUS` | 110 | how far a knock is heard (room px); half through a wall or shut door |
+| `KNOCK_LOUD` | 1 | how much a knock fills an awake listener's "?" (1 = full: they come at once) |
+| `KNOCK_COOLDOWN` | 180 | frames between two knocks (3 s) |
+| `KNOCK_REACH` | 18 | room px past the edge of the feet box (the way you face) the wall may be |
+| `KNOCK_TAP_FRAMES` | `COIN_TAP_FRAMES` (15) | a shorter Q press is a tap; longer shows the preview |
+| `KNOCK_LOCK_BLOCK` | 10 | frames Q is ignored after a lockpick or the hideout menu was open |
+
+**Guard thoughts (drawing only: nothing people see, hear or do changes).** All three are drawn
+by `o_stealth25` (Draw, after the sound rings), and none during the alarm.
+- **Last-known ghost:** when someone loses sight of you, a flat orange burglar silhouette (your
+  standing frame, facing the way you faced) stays where they last saw you, pulsing between about
+  0.25 and 0.45 alpha. It stays while their search of that spot is on ("turn", "go", "look",
+  "check"), fades over `GHOST_FADE` (20) frames once it ends or a sound sends them elsewhere, and
+  is gone at once when they see you again. Ghosts of several people less than `GHOST_SAME` (8 px)
+  apart are drawn once. (`ghost_*` in `o_npc25`, set in its Step; `npc_ghost_draw` in `scr_juice`.)
+- **Noise pin:** a 5 x 5 art px yellow diamond (alpha `PIN_ALPHA` 0.6) with a small "?" above it
+  on the spot someone heard a sound and is going to check (`search_kind` "noise", while they turn,
+  walk there and look round). Searches by sight show the ghost instead. (`npc_noise_pin_draw`.)
+- **Intent line:** marching yellow dots (2 x 2 art px, every `INTENT_DOT_GAP` 14 px, moving
+  towards the spot at `INTENT_SPEED` 0.5 px per frame) from the feet of a searcher who is turning
+  or walking ("turn", "go") to where they are heading. Only for searchers within `NPC_RING_NEAR`
+  (420 px) of you. Alpha `INTENT_ALPHA` 0.45, or `INTENT_ALPHA_WALL` 0.2 with a wall or shut door
+  between you and them. (`npc_intent_draw`.)
+
+| Macro (`scr_juice`) | Value |
+| --- | --- |
+| `GHOST_FADE` | 20 frames |
+| `GHOST_SAME` | 8 px |
+| `INTENT_DOT_GAP` | 14 px |
+| `INTENT_SPEED` | 0.5 px per frame |
+| `INTENT_ALPHA` / `INTENT_ALPHA_WALL` | 0.45 / 0.2 |
+| `PIN_ALPHA` | 0.6 |
+
+**Sim results (0.8).**
+- `python3 tools/coin_sim.py h_cottage h_townhouse h_apartment h_mansion test25 --radius 180`: the
+  ring agrees with the hearing rule on 100.00% of the points in all five rooms. With `--radius 110`
+  (the knock's ring, same code): 100.00% in all five as well.
+- `--knock` (every walkable point whose feet box is within 8 px of a wall face; listeners at their
+  start spots / anywhere on a patrol's round): average awake people called per knock: cottage 0.00
+  (0% of the wall spots reach someone; 4% at some point of the patrol's round), townhouse 0.03 (3%; 9%),
+  apartment 0.01 (1%; 9%), mansion 0.00 (0%; 8%), test25 0.01 (1%; 5%). Sleepers counted: 0 everywhere, also with the light-sleeper x1.5 on. The
+  check works the GML order (half through a wall, then the awake-only 0, then x1.5) and reports
+  what the awake-only rule removed at a light house: cottage 51, townhouse 53, apartment 49,
+  mansion 160, test25 7 sleeper hearings, so the rule is doing real work.
+  So the knock is a short-range tool: you have to be near someone (one room, about 110 px) to call
+  them, which keeps it from pulling the whole house.
+- `python3 tools/search_sim.py h_cottage h_townhouse h_apartment h_mansion --timeline`: OK. Its
+  read-only check now also covers `npc_ghost_draw`, `npc_noise_pin_draw` and `npc_intent_draw`
+  (no writes except locals, no `view_target`), and checks that the ghost lines in `o_npc25` Step
+  assign only `ghost_*` names and locals.
+
+**Check on the first real run.**
+- The knock is heard through a wall only up to 55 px (half of 110).
+- A sleeper never wakes from a knock (the GHOST badge stays).
+- The ghost appears where you broke line of sight and disappears the moment they see you again.
+- The intent dots are not cluttered in the mansion (several searchers at once).
+- Closing the lockpick with Q never knocks, even standing at the locked door.
+- No knock (and no pip) during the alarm.
+- The orange ghost really is a flat silhouette (`gpu_set_fog`) and not a tinted burglar.
 
 Have fun, and good luck staying unseen!

@@ -244,6 +244,9 @@ def tell_code_is_read_only(P):
     security = open(f'{P}/scripts/scr_security/scr_security.gml', encoding='utf-8').read()
     stealth = open(f'{P}/scripts/scr_stealth/scr_stealth.gml', encoding='utf-8').read()
     bodies = {name: gml_function(juice, name) for name in ('npc_tell_dir', 'npc_tell_glyph')}
+    # 0.8 guard thoughts: the ghost, the noise pin and the intent line only draw
+    for name in ('npc_ghost_draw', 'npc_noise_pin_draw', 'npc_intent_draw'):
+        bodies[name] = gml_function(juice, name)
     bodies['camera_turn_soon'] = gml_function(security, 'camera_turn_soon')
     marks = gml_function(stealth, 'stealth_npc_draw_marks')
     a = marks.index('_tell_dir != -1')
@@ -256,6 +259,33 @@ def tell_code_is_read_only(P):
             target = m.group(1)
             if not target.startswith('_'):
                 probs.append(f'{name} writes {target}')
+    probs += ghost_lines_write_only_ghost(P)
+    return probs
+
+
+def ghost_lines_write_only_ghost(P):
+    """Static check (0.8): the ghost lines in o_npc25 Step_0 (the "Lost sight" block and the
+    ghost fade block) assign only ghost_* variables and locals (names starting with _).
+    The search itself is started by the stealth_search_start call, which is not an assignment."""
+    probs = []
+    step = open(f'{P}/objects/o_npc25/Step_0.gml', encoding='utf-8').read()
+    regions = []
+    a = step.find('if (was_seeing && !seeing && stealth_npc_awake()) {')
+    b = step.find('was_seeing = seeing;', a)
+    if a < 0 or b < 0:
+        return ['o_npc25 Step_0: the "Lost sight" ghost block was not found']
+    regions.append(step[a:b])
+    c = step.find('// --- The ghost stays')
+    d = step.find('seen_pop = max(', c)
+    if c < 0 or d < 0:
+        return ['o_npc25 Step_0: the ghost fade block was not found']
+    regions.append(step[c:d])
+    for code in regions:
+        code = re.sub(r'//.*', '', code)
+        for m in re.finditer(r'(?<![=!<>])\b([A-Za-z_][\w.\[\]]*)\s*(\+=|-=|\*=|/=|=)(?!=)', code):
+            target = m.group(1)
+            if not (target.startswith('_') or target.startswith('ghost_')):
+                probs.append(f'o_npc25 Step_0 ghost lines write {target}')
     return probs
 
 
@@ -391,7 +421,7 @@ if __name__ == '__main__':
         probs = tell_code_is_read_only(P)
         for r in args:
             probs += timeline(P, r, M)
-        print('== tell code is read-only (no view_target, no writes):', 'OK' if not probs else 'see problems')
+        print('== tell + guard-thought code is read-only (no view_target, no writes; ghost lines write only ghost_*):', 'OK' if not probs else 'see problems')
         for p in probs:
             print('   PROBLEM', p)
         ok = ok and not probs

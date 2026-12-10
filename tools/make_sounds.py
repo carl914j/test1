@@ -466,6 +466,33 @@ def snd_rank_d():
     return normalise(fade_out(buf, 0.05), 0.5)
 
 
+# ------------------------------------------------------------ the knuckle knock (0.8)
+# noise_seeded again, so adding them changed none of the sounds above.
+
+def snd_knock():
+    """The knuckle knock (Q): two dull taps on wood, 0.11 s apart (0.25 s in all). Each tap is
+    low-passed noise (about 900 Hz) with a 180 Hz thump under it, both dying away fast."""
+    L = 0.25
+    buf = np.zeros(int(L * RATE))
+    ln = 0.12
+    for i, at in enumerate((0.0, 0.11)):
+        tap = lowpass(noise_seeded(ln, 21 + i), 900) * env(ln, 0.001, 45) * 3
+        thump = tone(180, ln) * env(ln, 0.001, 38) * 0.8
+        loud = 1.0 if i == 0 else 0.85
+        place(buf, (tap + thump) * loud, at)
+    return normalise(fade_out(buf, 0.02), 0.6)
+
+
+def snd_exhale():
+    """A slow breath out (0.45 s): band-passed noise (400 - 2500 Hz) that swells for 0.08 s
+    and then dies away."""
+    L = 0.45
+    t = seconds(L)
+    shape = np.where(t < 0.08, t / 0.08, np.clip((L - t) / (L - 0.08), 0, 1) ** 1.5)
+    x = lowpass(highpass(noise_seeded(L, 23), 400), 2500) * shape
+    return normalise(fade_out(x, 0.03), 0.5)
+
+
 SOUNDS = [
     # (name, maker, compression: 0 = uncompressed, 1 = compressed (Ogg); music is compressed)
     ('snd_step', snd_step, 0),
@@ -498,6 +525,9 @@ SOUNDS = [
     ('snd_rank_slam', snd_rank_slam, 0),
     ('snd_rank_s', snd_rank_s, 0),
     ('snd_rank_d', snd_rank_d, 0),
+    # Added in 0.8 (the knuckle knock; snd_exhale is played by another feature via asset_get_index)
+    ('snd_knock', snd_knock, 0),
+    ('snd_exhale', snd_exhale, 0),
 ]
 
 

@@ -1,8 +1,22 @@
 /// Movement, sneaking, stealing, doors and locks, and reaching the exit.
+// The Q that closes a lockpick (o_lockpick) or the hideout menu must not also knock on the same
+// frame (or just after): Q does not knock for KNOCK_LOCK_BLOCK frames after either was open.
+if (instance_exists(o_lockpick) || hideout_menu_is_open()) {
+    knock_block = KNOCK_LOCK_BLOCK;
+} else {
+    knock_block = max(0, knock_block - 1);
+}
+// The knock cooldown runs on in real time, also while hidden, picking a lock or in a hitstop
+// (so "3 s" is 3 s; the exits below would skip player_knock_step).
+if (knock_cd > 0) knock_cd -= 1;
 if (style25_active()) style25_dust_step();   // the dust puffs of earlier footsteps fade (scr_style25)
-// Stop aiming a coin when one of the exits below stops the step (they skip player_coin_step).
+// Stop aiming a coin or holding a knock when one of the exits below stops the step (they skip
+// player_coin_step and player_knock_step).
 if (global.escaped || global.busted || results_open() || hideout_menu_is_open() || instance_exists(o_lockpick) || hidden) {
     coin_aim_reset();   // scr_stealth
+    knock_reset();
+    knock_can = false;  // no "Q Knock" prompt left over
+    knock_buffer = false;   // a Q kept from a hitstop must not knock after these exits
 }
 // A press kept from a hitstop must not fire later, after one of these exits (see the freeze below).
 if (global.escaped || global.busted || results_open() || hideout_menu_is_open()) {
@@ -16,6 +30,7 @@ if (juice_frozen()) {   // a hitstop after a kick or being spotted: stand still 
     // Keep a quick tap of C or E made during the freeze for the first Step after it.
     if (keyboard_check_pressed(ord("C"))) coin_buffer = true;
     if (keyboard_check_pressed(ord("E"))) e_buffer = true;
+    if (keyboard_check_pressed(ord("Q"))) knock_buffer = true;
     // Keep a fuse-box cut alive while E is still held: o_fusebox25's End Step starts it again
     // when holding is false, and End Step order against o_world25 (which ends the freeze) is not fixed.
     if (instance_exists(use_target) && use_target.object_index == o_fusebox25 && keyboard_check(ord("E"))) {
@@ -23,11 +38,13 @@ if (juice_frozen()) {   // a hitstop after a kick or being spotted: stand still 
     }
     exit;
 }
-// This Step's presses of E and C, with any kept from a freeze that just ended (used once).
+// This Step's presses of E, C and Q, with any kept from a freeze that just ended (used once).
 e_pressed = keyboard_check_pressed(ord("E")) || e_buffer;
 coin_pressed = keyboard_check_pressed(ord("C")) || coin_buffer;
+knock_pressed = keyboard_check_pressed(ord("Q")) || knock_buffer;
 e_buffer = false;
 coin_buffer = false;
+knock_buffer = false;
 
 // Sneaking (2.5D rooms only): hold Shift to walk at half speed, without a sound.
 // Checked before the lockpick line, so holding Shift while picking still makes you harder to spot.
@@ -59,8 +76,9 @@ if (_dx != 0 && _dy != 0) _speed *= 0.7071;
 var _mx = _dx * _speed;
 var _my = _dy * _speed;
 // Aiming a coin (C held, scr_stealth): the keys only turn the burglar, who stands still
-// (so no footsteps). Time runs on as normal.
-if (coin_aim) {
+// (so no footsteps). Time runs on as normal. Holding a knock's preview (Q held): a key calls the
+// knock off (player_knock_step) instead of moving, so that step stands still too.
+if (coin_aim || knock_aim) {
     _mx = 0;
     _my = 0;
 }
@@ -120,6 +138,7 @@ if (style25_active()) {
         exit;
     }
     player_coin_step();   // C throws a coin (scr_stealth)
+    player_knock_step();  // Q knocks on the wall to call people over (scr_stealth)
 } else if (target == noone && e_pressed) {
     // Other rooms: E next to a locked box starts the lockpick game.
     var _lock = collision_circle(_px, _py, pickup_range, o_safe, false, true);

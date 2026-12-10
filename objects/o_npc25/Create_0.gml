@@ -94,6 +94,15 @@ home_x = box_cx();
 home_y = box_cy();
 q_pop = 0;               // 1 when a search starts, back to 0 quickly: the "?" bounces in
 alert_sfx_t = 0;         // frames until the "!" sting may play again (no sting spam at a cone's edge)
+search_kind = "";        // "noise" or "sight": why the search started (stealth_search_start; drawing only)
+
+// The last-known-position ghost (npc_ghost_draw in scr_juice, drawing only): an orange burglar
+// silhouette where they last saw the burglar, while they search there.
+ghost_x = box_cx();      // where they last saw the burglar (the burglar's feet-box middle)
+ghost_y = box_cy();
+ghost_a = 0;             // 0..1 how strong the ghost is (fades out over GHOST_FADE frames)
+ghost_frame = 0;         // the burglar's standing frame then (0 front, 3 back, 6 side)
+ghost_flip = 1;          // -1: facing left
 
 // Sleepers on a bed (an o_prop25 "bed single" / "bed double" under their feet) are drawn
 // just in front of it. The bed is looked up on the first End Step, once every prop exists.
