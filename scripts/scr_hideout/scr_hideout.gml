@@ -35,8 +35,8 @@ function hideout_menu_open() {
 
 /// Leaves the hideout: a brand new run (empty bag, timer at zero, new route, the upgrades
 /// counted), then the route map.
-/// The notoriety level picked on the panel (global.save.notoriety_pick) is saved here, once:
-/// the arrow keys only change it in memory (hideout_notoriety_step).
+/// The notoriety level picked on the panel (global.save.notoriety_pick) is saved again here
+/// (hideout_notoriety_step already saves it each time the arrow keys change it).
 function hideout_start_run() {
     run_start();
     save_write();   // keeps the notoriety pick for the next time the game starts
@@ -135,7 +135,8 @@ function hideout_buy_step() {
 /// Run by o_hideout in its Step event while the panel is open, next to hideout_buy_step: once a
 /// win has unlocked notoriety (global.save.notoriety_max >= 1), Left / Right (or A / D) pick the
 /// level of the next run, 0 .. notoriety_max, with a pin click. Never buys anything (that is
-/// 1-3). Not saved here: hideout_start_run saves it when the run starts.
+/// 1-3). Saved each time the level changes, so quitting from the hideout (Esc, which skips
+/// run_end) or closing the window keeps it.
 function hideout_notoriety_step() {
     var _top = clamp(global.save.notoriety_max, 0, NOTORIETY_MAX);
     if (_top < 1) return;
@@ -146,7 +147,10 @@ function hideout_notoriety_step() {
     var _old = notoriety_picked();
     var _new = clamp(_old + _dir, 0, _top);
     global.save.notoriety_pick = _new;
-    if (_new != _old) sfx(snd_pin_click);
+    if (_new != _old) {
+        sfx(snd_pin_click);
+        save_write();   // keep the pick even if the game is quit from the hideout (Esc skips run_end)
+    }
 }
 
 /// "Best 3:12.45", or "Best --" before the first won run. With notoriety unlocked and a best

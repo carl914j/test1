@@ -233,11 +233,13 @@ function house_start() {
         order: "",
         order_bounty: 0,
         inv_start: array_length(global.inventory),
-        // Close calls (nerve_step, below): how many were paid, the shake-off latch, and per
-        // person (string(npc id)) the global.time_frames of their last brush
+        // Close calls (nerve_step, below): how many were paid, the shake-off latch, per
+        // person (string(npc id)) the global.time_frames of their last paid brush, and per
+        // person whether they are inside brush range right now (paid when they part)
         nerve: 0,
         nerve_armed: false,
         brush: {},
+        brush_near: {},
         nerve_pop: -1000,   // global.time_frames of the last CLOSE CALL popup (one per 30 frames)
     };
     // The Fence Order of the stop you came in by. It needs the new global.house, so it runs
@@ -939,9 +941,12 @@ function results_draw_nerve(_r, _x, _y, _count) {
 // in the tension music and one skipped heartbeat (scr_audio). Two kinds:
 //   BRUSH     - an awake person who does NOT see you passes within NERVE_BRUSH_DIST, with no
 //               wall or shut door between; or, while you hide in a wardrobe, a searcher
-//               ("look" / "check") comes within NERVE_HIDE_DIST. Once per person per
-//               NERVE_COOLDOWN frames (global.house.brush). A brush never touches house.seen,
-//               so it never costs GHOST.
+//               ("look" / "check") comes within NERVE_HIDE_DIST. It pays when the two PART
+//               (global.house.brush_near remembers who is inside the range) and only if that
+//               person still does not see you: someone who walks on into you busts you
+//               (global.busted, nerve_step returns) and someone standing next to you pays
+//               nothing until you separate. Once per person per NERVE_COOLDOWN frames
+//               (global.house.brush). A brush never touches house.seen, so it never costs GHOST.
 //   SHAKE-OFF - the eye meter reached NERVE_SHAKE_HI and drained back to NERVE_SHAKE_LO
 //               without the alarm (global.house.nerve_armed is the latch). While you hide and a
 //               searcher is hunting YOUR wardrobe (search_wardrobe == your hide_prop: it saw you
@@ -988,10 +993,13 @@ function nerve_step() {
     }
     var _hidden = stealth_player_hidden();
 
-    // BRUSH: one per person per NERVE_COOLDOWN frames
+    // BRUSH: paid when a close, unseeing person and the burglar part; one per person per
+    // NERVE_COOLDOWN frames
     var _brushes = 0;
     var _hunted = false;      // a searcher is hunting the wardrobe you hide in (read-only here)
+    if (!variable_struct_exists(global.house, "brush_near")) global.house.brush_near = {};
     var _brush = global.house.brush;
+    var _near = global.house.brush_near;
     var _now = global.time_frames;
     with (o_npc25) {
         var _close = false;
@@ -1006,12 +1014,22 @@ function nerve_step() {
             _close = stealth_npc_awake() && !seeing && _d < NERVE_BRUSH_DIST
                 && !stealth_wall_on_line(box_cx(), box_cy(), _px, _py);
         }
+        var _key = string(id);
+        var _was = variable_struct_exists(_near, _key) && variable_struct_get(_near, _key);
         if (_close) {
-            var _key = string(id);
-            var _last = variable_struct_exists(_brush, _key) ? variable_struct_get(_brush, _key) : -100000;
-            if (_now - _last >= NERVE_COOLDOWN) {
-                variable_struct_set(_brush, _key, _now);   // global.house.brush, not the person
-                _brushes += 1;
+            variable_struct_set(_near, _key, true);   // close: wait until they part
+        } else if (_was) {
+            variable_struct_set(_near, _key, false);   // global.house.brush_near, not the person
+            // They parted without a grab (a grab sets global.busted and nerve_step returns before
+            // this) and still without seeing you; a searcher who turned to hunt YOUR wardrobe is
+            // a bust coming, never a close call.
+            var _apart = !seeing && !(_hidden && _hide_prop != noone && search_wardrobe == _hide_prop);
+            if (_apart) {
+                var _last = variable_struct_exists(_brush, _key) ? variable_struct_get(_brush, _key) : -100000;
+                if (_now - _last >= NERVE_COOLDOWN) {
+                    variable_struct_set(_brush, _key, _now);   // global.house.brush, not the person
+                    _brushes += 1;
+                }
             }
         }
     }
@@ -1026,17 +1044,20 @@ function nerve_step() {
     }
 }
 
-/// One close call at the burglar's box centre (_px, _py): counted (up to NERVE_MAX per house),
-/// and, at most once per NERVE_POP_GAP frames, a white "CLOSE CALL" popup above the burglar,
+/// One close call at the burglar's box centre (_px, _py): counted (up to NERVE_MAX per house;
+/// past the cap nothing happens at all, since nothing is paid), and, at most once per
+/// NERVE_POP_GAP frames, a white "CLOSE CALL" popup above the burglar's head,
 /// an exhale, a tension dip and a heartbeat cue (scr_audio: a skipped beat while the heart beats,
 /// else one soft beat; global.heart_skip counts down NERVE_RELIEF_TIME frames).
 function nerve_close_call(_px, _py) {
     var _h = global.house;
-    if (_h.nerve < NERVE_MAX) _h.nerve += 1;
+    if (_h.nerve >= NERVE_MAX) return;   // capped: no pay, so no popup / exhale / dip / heart skip
+    _h.nerve += 1;
     if (global.time_frames - _h.nerve_pop < NERVE_POP_GAP) return;
     _h.nerve_pop = global.time_frames;
+    // Above the art, not the 12 px feet mask (the burglar is 46 room px tall on box_y2)
     var _top = _py;
-    with (o_player) _top = bbox_top;
+    with (o_player) _top = box_y2() - 46;
     var _pop = instance_create_depth(_px, _top - 20, -14200, o_popup);   // in front of the lighting (o_world25)
     _pop.text = "CLOSE CALL";
     _pop.col = c_white;

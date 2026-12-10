@@ -56,9 +56,9 @@ var _keys = ["WASD", "E", "R", "ESC"];
 var _acts = ["Move", "Steal", "Restart", "Quit"];
 if (style25_active()) {
     // 2.5D rooms: Shift sneaks (see scr_stealth), E also opens doors and hides in wardrobes,
-    // F kicks doors in (scr_doors), C throws a coin (scr_stealth)
-    _keys = ["WASD", "SHIFT", "E", "F", "C", "R", "ESC"];
-    _acts = ["Move", "Sneak", "Steal / Open / Hide", "Kick", "Coin", "Restart", "Quit"];
+    // F kicks doors in (scr_doors), C throws a coin, Q knocks on a wall (scr_stealth)
+    _keys = ["WASD", "SHIFT", "E", "F", "C", "Q", "R", "ESC"];
+    _acts = ["Move", "Sneak", "Steal / Open / Hide", "Kick", "Coin", "Knock", "Restart", "Quit"];
 }
 if (_in_hideout) {
     // The hideout: E uses the planning board (scr_hideout), the front door starts the run

@@ -1026,20 +1026,25 @@ Macros (top of `scr_map`): `ORDER_CHANCE` 0.5, `ORDER_MAX` 800, `ORDER_REP` 1, `
 - BRUSH: an awake person who does NOT see you passes within 40 px (box centres) with no wall or
   shut door between; or, while you hide in a wardrobe, a searcher (`look` / `check`) comes within
   56 px. A searcher who saw you climb into THAT wardrobe is never a close call (they are coming
-  to open it: a bust, not a near miss). Once per person per 240 frames (4 s). The cooldown lives in `global.house.brush`; the
-  people are only read, never written.
+  to open it: a bust, not a near miss). A brush pays when you two PART (`global.house.brush_near`
+  remembers who is inside the range), and only if that person still does not see you: standing
+  next to someone pays nothing until you separate, and someone who walks on into you (a touch
+  grab) busts you with no close call first. Once per person per 240 frames (4 s). The cooldown
+  lives in `global.house.brush`; the people are only read, never written.
 - SHAKE-OFF: the eye meter reaches 0.7 and drains back to 0.1 with no alarm. Not while you hide
   and a searcher is hunting YOUR wardrobe (it saw you climb in; the meter drains in ~217 frames,
   the bust takes 240+): the shake-off waits, armed, and pays only if that searcher gives up while
   the meter is still at 0.1. If it finds you, there is no close call.
-- Each close call: a white `CLOSE CALL` popup above you, an exhale (the sneak step until another
+- Each close call: a white `CLOSE CALL` popup above the burglar's head (box_y2 - 46 - 20; the
+  first-runs `Q Knock` prompt hides while it rises), an exhale (the sneak step until another
   0.8 track adds `snd_exhale`), the tension music dips by up to 0.25 for 1 s (the alarm cancels a
   dip still fading), and a heartbeat cue: if the heart is beating (eye meter above 0.55, usual for
   a brush while someone half-saw you) its next beat is skipped; if it is not (always after a
   shake-off, which ends at 0.1, and after most brushes) ONE soft beat plays at once, then silence
   ("ba-dum ... nothing"). The cue lasts at most 60 frames and never skips a later, unrelated beat.
   At most one popup per 30 frames.
-- Pays $25 each, at most 4 per house, at the exit. Results: `Nerve x3 +$75` in the left column
+- Pays $25 each, at most 4 per house, at the exit. Past the cap a close call does nothing at all
+  (no popup, sound, dip or heartbeat cue), since it pays nothing. Results: `Nerve x3 +$75` in the left column
   under the badges. A brush never touches `house.seen`, so it never costs GHOST. Nothing happens
   while the alarm rings or once you are busted (the alarm also cancels a shake-off in progress).
 
@@ -1079,7 +1084,9 @@ Macros (`scr_score`, close-calls section): `NERVE_BRUSH_DIST` 40, `NERVE_HIDE_DI
 - hiding: a searcher opening the wardrobe they saw you enter gives NO close call before the bust
   (neither a brush nor a shake-off as the meter drains); if they give up, the shake-off pays then;
 - it never fires during the alarm;
-- the nerve cap of 4 holds.
+- the nerve cap of 4 holds, and a 5th near miss shows no popup;
+- a brush pops as the person moves away from you, not as they come close; walking into someone
+  (touch bust) shows no CLOSE CALL first.
 
 ## 15. Notoriety and the gentle first nights (0.8)
 
@@ -1099,8 +1106,8 @@ already exists, so there is no new system to learn - only less slack.
 - **Unlock**: a won run at your top level unlocks the next one (`notoriety_unlock`, called by
   `run_end`). The first ever win unlocks N1. `global.save.notoriety_max` holds the top level.
 - **Choosing**: the planning board shows a `NOTORIETY  < 2 >` row (only once N1 is unlocked).
-  Left / Right (or A / D) pick 0 .. the top level, with a pin click; it is saved when the run
-  starts (`hideout_start_run`), not on every key. Under it, in red, what the level changes, e.g.
+  Left / Right (or A / D) pick 0 .. the top level, with a pin click; it is saved each time the
+  level changes (`hideout_notoriety_step`), so quitting from the hideout keeps it. Under it, in red, what the level changes, e.g.
   "More twists, 1 pick and 1 coin less, alarm 8 s (Mansion 12 s)  |  Win pays +45% and +3 REP". The "Next run:"
   line shows the lower picks and fence cut. `run_start` sets `global.run.notoriety` =
   clamp(`notoriety_pick`, 0, `notoriety_max`); `notoriety()` reads it (0 when there is no run).
@@ -1165,10 +1172,8 @@ N0. Then:
   the N5 Mansion banner says 12 s. `map_mod_text(_mod, _alarm_s = -1)` works this out when
   `_alarm_s` is left out (in a house: `security_alarm_time()`; on the map: a non-Mansion trigger
   house at this run's level).
-- (known, for integration) the route-map hover panel on the N5 Mansion still says 5 s instead of
-  12 s, because `map_draw_mod_panel` (track r3b's drawing code, not edited here) does not pass the
-  node. Fix at integration: in both `map_mod_text(_mods[_k])` calls there (the width measurement
-  and the draw), pass `notoriety_alarm_time(notoriety(), true, _node.room == h_mansion)` as the
-  second argument.
+- the route-map hover panel on the N5 Mansion says 12 s like the house: `map_draw_mod_panel`
+  passes `notoriety_alarm_time(notoriety(), true, _node.room == h_mansion)` to both
+  `map_mod_text` calls (fixed in QA 4).
 
 Have fun, and good luck staying unseen!

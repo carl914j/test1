@@ -1223,6 +1223,8 @@ function map_draw_diamond(_x, _y, _col = HUD_GOLD) {
 function map_draw_mod_panel(_i) {
     if (_i < 0 || _i >= map_count()) return;
     var _node = global.map[_i];
+    // The Hair trigger's alarm as this stop will really give it (the Mansion keeps its floor)
+    var _alarm_s = notoriety_alarm_time(notoriety(), true, _node.room == h_mansion);
     var _mods = map_mod_shown(_i) ? map_mods_of(_node.modifier) : [];
     var _order = map_order_of(_node);
     if (array_length(_mods) == 0 && _order == "") return;
@@ -1236,7 +1238,7 @@ function map_draw_mod_panel(_i) {
     var _w = 0;
     for (var _k = 0; _k < array_length(_mods); _k++) {
         var _title = map_mod_title(_mods[_k]) + ": ";
-        _w = max(_w, ui_text_width(_title, 26) + ui_text_width(map_mod_text(_mods[_k]), 22));
+        _w = max(_w, ui_text_width(_title, 26) + ui_text_width(map_mod_text(_mods[_k], _alarm_s), 22));
     }
     if (_risky) _w = max(_w, ui_text_width(_risky_text, 22));
     if (_order != "") _w = max(_w, ui_text_width(_order_title, 26) + ui_text_width(_order_text, 22));
@@ -1257,7 +1259,7 @@ function map_draw_mod_panel(_i) {
         var _title = map_mod_title(_mods[_k]) + ": ";
         var _col = map_mod_is_bane(_mods[_k]) ? TWIST_BANE_COLOUR : HUD_GOLD;
         ui_text(_x1 + 16, _y, _title, 26, _col, 1);
-        ui_text(_x1 + 16 + ui_text_width(_title, 26), _y + 1, map_mod_text(_mods[_k]), 22, UI_TEXT_DIM, 1);
+        ui_text(_x1 + 16 + ui_text_width(_title, 26), _y + 1, map_mod_text(_mods[_k], _alarm_s), 22, UI_TEXT_DIM, 1);
         _y += 36;
     }
     if (_risky) {

@@ -1507,6 +1507,10 @@ function player_draw_knock_prompt() {
     if (player_move_input()) return;   // Q only knocks standing still: show the prompt only then
     if (global.busted || global.escaped) return;
     if (!variable_global_exists("save") || global.save.runs >= TIP_RUNS) return;
+    // Not while a CLOSE CALL popup rises through this spot (nerve_close_call; 55 = o_popup's life)
+    if (variable_global_exists("house") && is_struct(global.house)
+        && variable_struct_exists(global.house, "nerve_pop")
+        && global.time_frames - global.house.nerve_pop < 55) return;
     // Above the burglar's head (the burglar is 23 art px = 46 room px tall, standing on box_y2)
     prompt_draw(box_cx(), box_y2() - 46 - 16, ["Q"], ["Knock"], [c_white]);
 }

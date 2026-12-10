@@ -10,7 +10,10 @@ A Python copy of the two close-call rules, frame by frame:
   * BRUSH (hidden): a searcher ('look' / 'check') near your wardrobe, unless its search_wardrobe
     is your own wardrobe (it saw you climb in: a bust is coming, not a close call).
   * BRUSH: a person within reach (the distance and wall rules are reduced to a yes/no per frame
-    here) counts once per NERVE_COOLDOWN frames per person; a house pays at most NERVE_MAX.
+    here) is remembered (global.house.brush_near) and pays when the two PART, if that person still
+    does not see you (and, hidden, is not hunting your own wardrobe); a bust while close (a touch
+    grab) pays nothing, since nerve_step returns once busted. Once per NERVE_COOLDOWN frames per
+    person; a house pays at most NERVE_MAX, and past the cap there is no feedback either.
 The macros are read from scr_score.gml, so the sim follows them.
 
 It also checks statically that nerve_step never writes to a person: inside its with (o_npc25)
@@ -53,23 +56,37 @@ class House:
 
     def __init__(self):
         self.nerve, self.armed, self.brush, self.calls, self.frame = 0, False, {}, 0, 0
+        self.near = {}                        # global.house.brush_near
+        self.busted = False
 
     def close_call(self):
-        self.calls += 1                       # feedback (popup, exhale ...) always comes
-        if self.nerve < M['NERVE_MAX']:
-            self.nerve += 1
+        if self.nerve >= M['NERVE_MAX']:
+            return                            # capped: no pay and no feedback
+        self.nerve += 1
+        self.calls += 1                       # feedback (popup, exhale ...)
 
-    def step(self, detect, alarm=False, near=(), hunted=False):
-        """One End Step: detect = global.detect after the meter moved, near = ids brushing now."""
+    def step(self, detect, alarm=False, near=(), hunted=False, seen=(), own=(), busted=False):
+        """One End Step: detect = global.detect after the meter moved, near = ids close (and
+        unseeing) now, seen = ids that see the burglar now, own = searchers hunting the burglar's
+        own wardrobe now, busted = global.busted (a touch grab) from this frame on."""
         self.frame += 1
         if alarm:
             self.armed = False
             return
-        for who in near:
-            last = self.brush.get(who, -100000)
-            if self.frame - last >= M['NERVE_COOLDOWN']:
-                self.brush[who] = self.frame
-                self.close_call()
+        if busted or self.busted:
+            self.busted = True
+            return
+        for who in set(near) | set(self.near):
+            if who in near:
+                self.near[who] = True
+            elif self.near.get(who):
+                self.near[who] = False
+                if who in seen or who in own:
+                    continue                  # parted, but seen / a bust coming: no close call
+                last = self.brush.get(who, -100000)
+                if self.frame - last >= M['NERVE_COOLDOWN']:
+                    self.brush[who] = self.frame
+                    self.close_call()
         if detect >= M['NERVE_SHAKE_HI']:
             self.armed = True
         if self.armed and detect <= M['NERVE_SHAKE_LO'] and not hunted:
@@ -129,6 +146,14 @@ def run_brush(passes):
     return h
 
 
+def run_frames(frames):
+    """frames: list of dicts of step() keyword arguments (near / seen / own / busted), one per frame."""
+    h = House()
+    for kw in frames:
+        h.step(0.0, **kw)
+    return h
+
+
 def hidden_close(search, search_wardrobe, hide_prop, d):
     """nerve_step's hidden BRUSH rule: a searcher near your wardrobe, unless it is the wardrobe
     they saw you climb into (that search ends in a bust, never a close call)."""
@@ -138,9 +163,10 @@ def hidden_close(search, search_wardrobe, hide_prop, d):
 def run_hidden(frames, hide_prop='W1'):
     """frames: list of (search, search_wardrobe, distance) per frame for one searcher 'S'."""
     h = House()
-    for search, wardrobe, d in frames:
+    for search, wardrobe, d in frames + [('', 'noone', 999)] * 30:
         near = ('S',) if hidden_close(search, wardrobe, hide_prop, d) else ()
-        h.step(0.0, near=near)
+        own = ('S',) if wardrobe == hide_prop else ()
+        h.step(0.0, near=near, own=own)
     return h
 
 
@@ -211,9 +237,21 @@ def main():
     check(h.nerve == 2, f'the same person again after exactly NERVE_COOLDOWN: {h.nerve}, want 2')
     h = run_brush([(10 + 30 * k, 'P%d' % k) for k in range(6)])
     check(h.nerve == M['NERVE_MAX'], f'6 different people: {h.nerve}, want the cap {M["NERVE_MAX"]}')
-    check(h.calls == 6, f'... but all 6 still give feedback: {h.calls}')
+    check(h.calls == M['NERVE_MAX'], f'... and only the {M["NERVE_MAX"]} paid ones give feedback: {h.calls}')
     h = run_brush([(10, 'A'), (10, 'B')])
     check(h.nerve == 2, f'two people in the same frame: {h.nerve}, want 2')
+    print('== brushes pay when the two part')
+    h = run_frames([{'near': ('A',)}] * (20 * fps))
+    check(h.nerve == 0, f'standing next to an unseeing person for 20 s: {h.nerve}, want 0')
+    h = run_frames([{'near': ('A',)}] * (20 * fps) + [{}])
+    check(h.nerve == 1, f'... then stepping away unseen: {h.nerve}, want 1')
+    h = run_frames([{'near': ('A',)}] * 12 + [{'busted': True}] + [{}] * 60)
+    check(h.nerve == 0 and h.calls == 0, f'closing in then a touch grab (busted): {h.nerve} paid, '
+          f'{h.calls} feedback, want 0 and 0')
+    h = run_frames([{'near': ('A',)}] * 30 + [{'seen': ('A',)}] * 10 + [{}] * 30)
+    check(h.nerve == 0, f'close, then they turn and see you, then you part: {h.nerve}, want 0')
+    h = run_frames([{'near': ('S',)}] * 30 + [{'own': ('S',)}] * 10 + [{}] * 30)
+    check(h.nerve == 0, f'hidden: a near searcher turns to hunt your own wardrobe: {h.nerve}, want 0')
     print('== hidden in a wardrobe (W1)')
     look = [('look', 'noone', 40)] * 60 + [('check', 'noone', 40)] * 60
     h = run_hidden(look)
