@@ -54,6 +54,7 @@ seeing = false;       // true while they can see the burglar
 was_seeing = false;   // seeing in the step before (to notice the moment they spot the burglar)
 seen_pop = 0;         // 1 the moment they spot the burglar, back to 0 quickly: the "!" pops in
 see_rate = 0;         // how much they fill the eye meter this step
+see_close = 0;        // how close the burglar was in their cone this step (0..1), for the BUSTED debrief
 
 // Talkers
 routine_t = 0;        // counts through one chat + glance cycle

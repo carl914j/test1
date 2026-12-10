@@ -10,6 +10,14 @@ function game_reset() {
     global.time_frames = 0;
     global.busted = false;     // true once someone caught you (scr_stealth): the run is over
     global.bust_reason = "";   // shown on the BUSTED screen
+    global.bust_info = undefined;    // how you were caught, for the BUSTED debrief (stealth_bust)
+    global.bust_watch = undefined;   // who is watching right now (o_stealth25 End Step)
+    // global.tips (First Night tips waiting to be shown) is NOT emptied here: a tip is marked
+    // seen when it is queued, so a tip still waiting at a bust or restart shows in the next house.
+    // A tip that was half shown starts again from the beginning there.
+    if (variable_global_exists("tips")) {
+        for (var _i = 0; _i < array_length(global.tips); _i++) global.tips[_i].t = 0;
+    }
     global.detect = 0;         // the eye meter, 0..1: how close you are to being caught
     global.alarm = false;      // true while the alarm rings (scr_security)
     global.alarm_timer = 0;    // seconds left before the police arrive
@@ -82,4 +90,159 @@ function player_draw_prompt() {
     } else if (instance_exists(hide_target)) {
         player_draw_hide_prompt();  // "E Hide" over a wardrobe in reach (scr_stealth)
     }
+}
+
+
+// ============================================================== the BUSTED debrief
+
+/// "in the dark", "in dim light", "in lamp light" or "in bright light" for a light value 0..1
+/// (style25_light_at). The bands MUST match stealth_light_band (track "gauges", scr_stealth):
+/// DARK under 0.22, DIM under 0.35, LIT under 0.55, else BRIGHT.
+/// TODO after the merge: use stealth_light_band here instead of these copied numbers.
+function bust_light_word(_l) {
+    if (_l < 0.22) return "in the dark";
+    if (_l < 0.35) return "in dim light";
+    if (_l < 0.55) return "in lamp light";
+    return "in bright light";
+}
+
+/// "guard on patrol", "chatting resident" or "light sleeper" for an o_npc25 kind.
+function bust_who_word(_who) {
+    if (_who == "patrol") return "guard on patrol";
+    if (_who == "sleeper") return "light sleeper";
+    return "chatting resident";
+}
+
+/// Seconds with one decimal: 5.06 -> "5.1".
+function bust_seconds_text(_seconds) {
+    return string_format(_seconds, 1, 1);
+}
+
+/// The two lines under the reason on the BUSTED screen: what caught you, and what would have
+/// worked better. Uses global.bust_info (stealth_bust): { cause, watch }, where watch is the
+/// quickest watcher when the meter filled { who, close, light, sneak, rate, searching } or
+/// undefined. The seconds are the time to fill an EMPTY meter (stealth_spot_seconds).
+/// Returns [line1, line2].
+function bust_debrief_lines() {
+    var _info = variable_global_exists("bust_info") ? global.bust_info : undefined;
+    if (!is_struct(_info)) return [global.bust_reason, "Hold SHIFT to sneak and keep out of lamp light."];
+    switch (_info.cause) {
+        case "hiding":
+            return ["They watched you climb in.", "Hide only when no cone is on you."];
+        case "touch":
+            return ["You walked into someone awake.", "Awake people catch you on touch - sleepers only wake up."];
+        case "police":
+            return ["The police arrived.", "After the alarm you have " + string(ALARM_TIME) + " s to reach the green EXIT."];
+    }
+    // Spotted: the eye meter filled.
+    var _w = _info.watch;
+    if (!is_struct(_w)) return [global.bust_reason, "Hold SHIFT to sneak and keep out of lamp light."];
+    var _secs = bust_seconds_text(stealth_spot_seconds(_w.rate));
+    if (_w.who == "camera") {
+        return ["A security camera caught you - " + _secs + " s",
+            "Cameras ignore sneaking; darkness only slows them to 60%. Cut the fuse box or time the sweep."];
+    }
+    var _who = bust_who_word(_w.who);
+    if (_w.searching) _who = "searching " + _who;
+    var _how = _w.sneak ? "sneaking" : "walking";
+    var _line1 = "A " + _who + " saw you " + bust_light_word(_w.light) + " while " + _how + " - "
+        + _secs + " s to spot you";
+    return [_line1, bust_better_line(_w)];
+}
+
+/// The best "what if" for a person who spotted you (_w: global.bust_watch): sneaking right
+/// there, or sneaking in an unlit spot (light 0.283, an indoor floor with no lamp) when that is
+/// quicker to get away with. Never slower than what really happened.
+function bust_better_line(_w) {
+    var _best = "";
+    var _best_s = stealth_spot_seconds(_w.rate);   // what really happened
+    if (!_w.sneak) {
+        var _here = stealth_spot_seconds(stealth_see_rate_at(_w.close, _w.light, true));
+        if (_here > _best_s) {
+            _best_s = _here;
+            _best = "Sneaking right there: " + bust_seconds_text(_here) + " s";
+        }
+    }
+    if (_w.light >= 0.35) {
+        var _dark = stealth_spot_seconds(stealth_see_rate_at(_w.close, 0.283, true));
+        if (_dark > _best_s) {
+            _best_s = _dark;
+            _best = "Sneaking in an unlit spot: " + bust_seconds_text(_dark) + " s";
+        }
+    }
+    if (_best == "") _best = "You did it right and still got seen: time their look-aways, or wait in the dark.";
+    return _best;
+}
+
+/// The "next unlock" bar on the BUSTED screen (hideout_next_unlock in scr_hideout): a label
+/// over a 400 x 10 bar, centred at (_x, _y) (the bar's middle). Nothing if nothing is left to buy.
+function bust_draw_unlock(_x, _y) {
+    var _next = hideout_next_unlock();
+    if (!is_struct(_next)) return;
+    draw_set_halign(fa_center);
+    ui_text(_x, _y - 26, _next.text, 22, UI_TEXT_DIM, 1);
+    var _x1 = _x - 200;
+    var _y1 = _y - 5;
+    draw_box(_x1 - 2, _y1 - 2, _x1 + 402, _y1 + 12, UI_BORDER, 1);   // the 2 px frame
+    draw_box(_x1, _y1, _x1 + 400, _y1 + 10, UI_FILL, 1);
+    var _part = clamp(_next.have / max(1, _next.need), 0, 1);
+    draw_box(_x1, _y1, _x1 + 400 * _part, _y1 + 10, HUD_GOLD, 1);
+}
+
+
+// ============================================================== First Night tips
+
+#macro TIP_TIME 300   // frames a tip stays up (5 s)
+#macro TIP_RUNS 3     // tips are only shown in the first runs (global.save.runs counts them)
+
+/// Shows a one-time tip _text (id _id) at the bottom of the screen - only in the first TIP_RUNS
+/// runs, only once ever (global.save.tips_seen remembers it, written by save_write in run_end),
+/// and at most 3 waiting at once. Safe to call every step: it returns at once when it has
+/// nothing to do. Uses: global.save.runs, global.save.tips_seen, global.tips.
+function tip_try(_id, _text) {
+    if (!variable_global_exists("save")) return;
+    if (global.save.runs >= TIP_RUNS) return;
+    if (global.busted) return;   // nobody reads tips on the BUSTED screen
+    if (room == hideout) return; // tips are about the houses (tip_draw shows none at home)
+    if (!is_struct(global.save.tips_seen)) global.save.tips_seen = {};
+    if (variable_struct_exists(global.save.tips_seen, _id)) return;
+    if (!variable_global_exists("tips")) global.tips = [];
+    for (var _i = 0; _i < array_length(global.tips); _i++) {
+        if (global.tips[_i].tip_id == _id) return;   // already waiting
+    }
+    if (array_length(global.tips) >= 3) return;  // full: try again the next time it happens
+    variable_struct_set(global.save.tips_seen, _id, true);
+    array_push(global.tips, { tip_id: _id, text: _text, t: 0 });
+}
+
+/// Run by o_game every step: the first waiting tip counts up and goes away after TIP_TIME
+/// frames. Stands still while nothing stealthy happens (hideout, route map, results, BUSTED)
+/// and outside a 2.5D house (the flat tutorial), where tip_draw shows nothing.
+function tip_step() {
+    if (!variable_global_exists("tips")) return;
+    if (array_length(global.tips) == 0) return;
+    if (stealth_paused() || !style25_active()) return;   // same as tip_draw: never count a tip nobody sees
+    var _tip = global.tips[0];
+    _tip.t += 1;
+    if (_tip.t >= TIP_TIME) array_delete(global.tips, 0, 1);
+}
+
+/// Run by o_game in Draw GUI: the first waiting tip, one line in a panel centred just above the
+/// control bar (so it never covers the alarm / SNEAKING stack under the eye meter). Only in a
+/// 2.5D house that is going on. It fades in over 10 frames and out over the last 20.
+function tip_draw() {
+    if (!variable_global_exists("tips")) return;
+    if (array_length(global.tips) == 0) return;
+    if (!style25_active() || room == hideout || global.busted || global.escaped || results_open()) return;
+    var _tip = global.tips[0];
+    var _alpha = min(1, _tip.t / 10, (TIP_TIME - _tip.t) / 20);
+    if (_alpha <= 0) return;
+    var _gw = display_get_gui_width();
+    var _gh = display_get_gui_height();
+    var _w = ui_text_width(_tip.text, 24) + 48;
+    var _y = _gh - 120;
+    draw_panel_ui(_gw * 0.5 - _w * 0.5, _y - 24, _gw * 0.5 + _w * 0.5, _y + 24, _alpha, UI_BORDER);
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_middle);
+    ui_text(_gw * 0.5, _y + 1, _tip.text, 24, UI_TEXT, _alpha);
 }

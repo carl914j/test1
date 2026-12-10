@@ -349,6 +349,49 @@ Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
 - [ ] Standing next to the stash safe shows stash, reputation and best time.
 - [ ] Walking out of the front door also starts a run. No eye meter here.
 
+### 0.6: bust debrief and First Night
+**Bust debrief.** The BUSTED panel (taller now) says under the reason what caught you, and in gold
+what would have worked better. The seconds come from the real see-rate formula
+(`stealth_see_rate_at`, `stealth_spot_seconds` in `scr_stealth`; text in `bust_debrief_lines` in `scr_game`):
+- Spotted by a person: "A guard on patrol / chatting resident / light sleeper saw you in the dark /
+  in dim light / in lamp light / in bright light while walking / sneaking - 1.8 s to spot you"
+  ("searching ..." if they were searching). Gold line: "Sneaking right there: 5.1 s", or, in lamp
+  or bright light, "Sneaking in an unlit spot: Y s" when that is slower to spot.
+- Spotted by a camera: "A security camera caught you - X s" / "Cameras ignore sneaking; darkness
+  only slows them to 60%. Cut the fuse box or time the sweep."
+- Found in a wardrobe: "They watched you climb in." / "Hide only when no cone is on you."
+- Walked into someone: "You walked into someone awake." / "Awake people catch you on touch -
+  sleepers only wake up."
+- Alarm ran out: "The police arrived." / "After the alarm you have 10 s to reach the green EXIT."
+- [ ] Get busted each way (walk into a cone in lamp light, sneak into one in the dark, stand in a
+      camera sweep, climb into a wardrobe in view, bump into a talker, let the alarm run out) and
+      check the lines make sense and fit inside the panel.
+- [ ] **Next unlock bar** at the bottom of the BUSTED panel: the cheapest upgrade your reputation
+      allows ("$120 more for Extra lockpick at the start (2)" with a gold bar, or "Ready to buy: ..."),
+      or, if reputation blocks them all, "Rep 2/4: ... unlocks". Nothing when everything is bought.
+      The stash already includes the 25% you kept. The last line reads "R: plan the next heist".
+
+**First Night tips** (`tip_try` / `tip_step` / `tip_draw` at the end of `scr_game`). Only while
+`runs` in the save is under 3 (a run counts when it ends: won, busted, given up with R or Esc),
+each tip once ever, one at a time for 5 s, just above the key bar at the bottom:
+
+| Tip | When |
+|---|---|
+| seen: "You're being seen. Hold SHIFT to sneak and stay out of lamp light." | the eye meter passes 25% |
+| loot: "Take at least 1/4 of the loot for a rank, then walk to the green EXIT." | first item stolen in a house |
+| sleeper: "Footsteps wake sleepers. Sneak (SHIFT) past beds." | a sleeper's "?" passes 40% |
+| lock: "E picks the lock (picks left: N). F kicks it in, but it's LOUD." | standing at a locked door |
+| hide: "E: hide. Nobody sees you inside - unless they watched you climb in." | standing at a wardrobe |
+| search: "They heard something and will come and look. Move away, or throw a coin (C) to lead them off." | someone starts a search (not in the alarm) |
+
+- [ ] With a fresh save, play the first run: tips show one at a time, never over the alarm or
+      SNEAKING text under the eye meter, never on the BUSTED or results screens.
+- [ ] **First route**: on the very first run (`runs` = 0) every stop of the first column is the
+      cottage (no flat tutorial). For the first 3 runs the map footer starts with "Goal: reach the
+      Mansion and steal the Diamonds". `python3 tools/render_map.py --test 2000 --first-run` checks it.
+- To see the tips again: delete `save.json` (%LOCALAPPDATA%\test1\), or edit it: set `"runs"` to 0
+  and `"tips_seen"` to `{}`.
+
 ## 5. Known limitations - check these first
 
 None of this has ever run in GameMaker. It was checked with a GML checker, a project-file checker,
@@ -402,6 +445,14 @@ a room renderer and a path check (everything reachable, patrols clear of walls).
     played. If guards feel quicker right next to floor lamps, that is the lamps' brighter core.
 19. **Twists never seen running**: Power cut (darker ambients via `fusebox_cut(true)` at the
     first Step), Big score and Light sleepers were only checked by reading the code.
+20. **Bust debrief seconds (0.6)** are the time to fill an EMPTY eye meter at the moment of the
+    bust (same light, distance and stance). If the meter was already half full, you were really
+    caught quicker than it says. `tools/bust_sim.py` checks the numbers against section 8.
+21. **Light words on the BUSTED screen (0.6)**: `bust_light_word` in `scr_game` copies the bands of
+    `stealth_light_band` (dark < 0.22, dim < 0.35, lamp < 0.55, bright) until the two tracks are
+    merged; then it should call `stealth_light_band`. If the bands change, change both.
+22. **First Night tips (0.6) were never seen running**: check their timing, that they fade in and
+    out, and that the panel fits the longest tip ("They heard something ...").
 
 ## 6. How the levels are built (and how to edit one)
 

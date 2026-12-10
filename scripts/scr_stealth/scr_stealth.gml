@@ -248,7 +248,6 @@ function stealth_sees_player(_x, _y, _dir, _half = STEALTH_VIEW_HALF) {
 /// halves your speed, so it must cut the rate by MORE than half: otherwise crossing a vision
 /// cone while sneaking would fill the meter exactly as much as walking across it.
 function stealth_see_rate(_close) {
-    var _rate = 0.005 + 0.025 * _close;   // in full light: about 3 s at the far end, under 1 s up close
     var _sneak = false;
     var _px = 0;
     var _py = 0;
@@ -257,9 +256,23 @@ function stealth_see_rate(_close) {
         _px = box_cx();
         _py = box_cy();
     }
+    return stealth_see_rate_at(_close, style25_light_at(_px, _py), _sneak);
+}
+
+/// The see rate itself, with everything given: _close 0..1 (stealth_sees_player), _light 0..1
+/// (style25_light_at), _sneak true while sneaking. In full light: about 3 s at the far end of the
+/// cone, under 1 s up close; darkness slows it to about a third, sneaking cuts it to STEALTH_SNEAK_SEE.
+/// The BUSTED screen uses it too, to say what would have happened (bust_debrief_lines in scr_game).
+function stealth_see_rate_at(_close, _light, _sneak) {
+    var _rate = (0.005 + 0.025 * _close) * (0.35 + 0.65 * _light);
     if (_sneak) _rate *= STEALTH_SNEAK_SEE;
-    _rate *= 0.35 + 0.65 * style25_light_at(_px, _py);
     return _rate;
+}
+
+/// Seconds for a see rate (per step) to fill an empty eye meter.
+function stealth_spot_seconds(_rate) {
+    if (_rate <= 0) return 0;
+    return 1 / (_rate * game_get_speed(gamespeed_fps));
 }
 
 /// How far a ray goes before it hits a wall or a shut door (vision cones stop there, not at furniture).
@@ -318,7 +331,11 @@ function stealth_cone_draw(_x, _y, _dir, _col, _alpha, _alpha_end, _edge_alpha, 
 
 /// Caught. The run is over (you keep 25% of the cash) and the end screen says BUSTED.
 /// R then goes back to the hideout.
-function stealth_bust(_reason) {
+/// _cause says how, for the debrief on the BUSTED screen (bust_debrief_lines in scr_game):
+/// "spotted" (the eye meter filled), "hiding" (seen climbing into a wardrobe), "touch" (walked
+/// into someone awake) or "police" (the alarm ran out). global.bust_info keeps it, with the
+/// watcher who filled the meter last (global.bust_watch, set by o_stealth25 in its End Step).
+function stealth_bust(_reason, _cause = "spotted") {
     if (global.busted || global.escaped) return;
     if (results_open()) return;   // the house is finished: too late to catch you
     // Already standing in the exit this step: the burglar got away just in time.
@@ -336,6 +353,8 @@ function stealth_bust(_reason) {
     sfx(snd_busted);   // the music stops by itself (audio_step in scr_audio)
     // Stop any lock picking: its panel would be drawn over the BUSTED screen.
     with (o_lockpick) instance_destroy();
+    var _watch = variable_global_exists("bust_watch") ? global.bust_watch : undefined;
+    global.bust_info = { cause: _cause, watch: _watch };
     run_end(false);
 }
 
@@ -349,6 +368,7 @@ function stealth_sleeper_step() {
     var _fps = game_get_speed(gamespeed_fps);
     switch (state) {
         case "sleep":
+            if (heard > 0.4) tip_try("sleeper", "Footsteps wake sleepers. Sneak (SHIFT) past beds.");   // First Night (scr_game)
             if (heard >= 1) {
                 house_note_wake();   // someone woken up: no GHOST badge for this house (scr_score)
                 state = "wake";
@@ -675,6 +695,7 @@ function stealth_search_start(_x, _y) {
     if (_was != "turn" && _was != "go" && !global.alarm) {
         q_pop = 1;
         sfx(snd_hmm, box_cx(), box_cy());
+        tip_try("search", "They heard something and will come and look. Move away, or throw a coin (C) to lead them off.");
     }
 }
 
@@ -893,7 +914,7 @@ function stealth_search_step() {
                 with (o_player) {
                     if (hidden && hide_prop == _box) _found = true;
                 }
-                if (_found) stealth_bust("Found you hiding in the wardrobe");
+                if (_found) stealth_bust("Found you hiding in the wardrobe", "hiding");
             }
             if (search_t >= SEARCH_CHECK_TIME * _fps) {
                 with (search_wardrobe) sfx(snd_wardrobe_close, box_cx(), box_y2());
@@ -967,6 +988,7 @@ function player_find_hide() {
             }
         }
     }
+    if (_found != noone) tip_try("hide", "E: hide. Nobody sees you inside - unless they watched you climb in.");   // First Night (scr_game)
     return _found;
 }
 

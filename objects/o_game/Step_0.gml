@@ -1,4 +1,4 @@
-/// Run timer, the house rating and results panel, HUD animation and global keys.
+/// Run timer, the house rating and results panel, HUD animation, First Night tips and global keys.
 /// Uses: house_pending, shown_loot, last_loot, pop, fade, banner_t (see scr_score for the rating).
 
 // A house starts being rated on its first Step: by then every item and safe in the room exists.
@@ -12,6 +12,9 @@ if (score_timer_running()) global.time_frames += 1;
 
 // The results panel after a house: its animation, and E / Space / Enter to go on.
 results_step();
+
+// The First Night tip on screen counts down (tip_step in scr_game).
+tip_step();
 
 // Which music plays: the night music, the alarm siren, or nothing (scr_audio).
 audio_step();
@@ -35,7 +38,8 @@ if (keyboard_check_pressed(ord("R"))) {
     // Giving up mid-run still banks a quarter of the cash (does nothing if the run is over).
     // On the boss house's results panel the run is already won if the big score was taken
     // (run_boss_won): R there counts as a win, the same as Esc below.
-    run_end(run_boss_won());
+    // In the hideout no run has begun yet (like Esc below): R there must not count a run.
+    if (room != hideout) run_end(run_boss_won());
     run_start();      // fresh run: empty bag, timer at zero, new map, rep counted from 0 (scr_run)
     // run_start -> game_reset already sets global.escaped and global.busted back to false, so
     // even if this frame's Draw GUI still runs before the room changes, it shows no end screen with

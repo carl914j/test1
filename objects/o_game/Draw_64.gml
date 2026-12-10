@@ -1,5 +1,7 @@
 /// HUD: loot total, bag, level, controls (the timer and the results panel: Draw GUI End).
-/// End screen once the exit of the last level is reached, or BUSTED once someone caught you.
+/// End screen once the exit of the last level is reached, or BUSTED once someone caught you
+/// (with the debrief: bust_debrief_lines, and the next-unlock bar: bust_draw_unlock, in scr_game).
+/// First Night tips just above the control bar (tip_draw in scr_game).
 /// Everything here is in HUD pixels: the HUD is always 1920 x 1080.
 var _gw = display_get_gui_width();
 var _gh = display_get_gui_height();
@@ -94,6 +96,10 @@ if (banner_t > 0 && !global.escaped && !global.busted && !results_open() && !_al
     }
 }
 
+// --- First Night tip (only in the first runs, in a 2.5D house that is going on: tip_draw in scr_game)
+tip_draw();
+draw_set_valign(fa_middle);
+
 // --- End screen
 if (global.escaped) {
     draw_box(0, 0, _gw, _gh, c_black, 0.72);
@@ -146,29 +152,44 @@ if (global.escaped) {
 }
 
 // --- BUSTED screen: someone caught you (scr_stealth). The run is over.
+// Under the reason: what caught you and what would have worked better (bust_debrief_lines),
+// and at the bottom how close the next upgrade in the hideout is (bust_draw_unlock).
 if (global.busted) {
     draw_box(0, 0, _gw, _gh, c_black, 0.72);
 
-    var _bpx1 = _gw * 0.5 - 430;
-    var _bpx2 = _gw * 0.5 + 430;
-    var _bpy1 = _gh * 0.5 - 290;
-    var _bpy2 = _gh * 0.5 + 290;
+    var _bpx1 = _gw * 0.5 - 500;
+    var _bpx2 = _gw * 0.5 + 500;
+    var _bpy1 = _gh * 0.5 - 345;
+    var _bpy2 = _gh * 0.5 + 345;
     draw_panel(_bpx1, _bpy1, _bpx2, _bpy2, 28, HUD_DARK, 0.96);
 
     draw_set_halign(fa_center);
     ui_text_shadow(_gw * 0.5, _bpy1 + 84, "BUSTED!", 96, make_color_rgb(235, 64, 52), 1);
     ui_text(_gw * 0.5, _bpy1 + 160, global.bust_reason, 32, c_white, 0.85);
 
+    // The debrief: shrunk a little if a line is wider than the panel
+    var _lines = bust_debrief_lines();
+    var _room_w = _bpx2 - _bpx1 - 80;
+    var _px_1 = min(26, 26 * _room_w / max(1, ui_text_width(_lines[0], 26)));
+    var _px_2 = min(24, 24 * _room_w / max(1, ui_text_width(_lines[1], 24)));
+    ui_text(_gw * 0.5, _bpy1 + 214, _lines[0], _px_1, c_white, 0.9);
+    ui_text(_gw * 0.5, _bpy1 + 252, _lines[1], _px_2, HUD_GOLD, 0.9);
+
     // What you lose and what you keep
-    ui_text(_gw * 0.5, _bpy1 + 226, "The loot in your bag is gone.", 26, c_white, 0.7);
-    draw_box(_bpx1 + 50, _bpy1 + 262, _bpx2 - 50, _bpy1 + 264, c_white, 0.2);
+    ui_text(_gw * 0.5, _bpy1 + 316, "The loot in your bag is gone.", 26, c_white, 0.7);
+    draw_box(_bpx1 + 50, _bpy1 + 352, _bpx2 - 50, _bpy1 + 354, c_white, 0.2);
     draw_set_halign(fa_left);
-    ui_text(_bpx1 + 60, _bpy1 + 306, "YOU KEEP 25%", 30, c_white, 0.7);
+    ui_text(_bpx1 + 60, _bpy1 + 396, "YOU KEEP 25%", 30, c_white, 0.7);
     draw_set_halign(fa_right);
-    ui_text(_bpx2 - 60, _bpy1 + 306, money_string(round(global.run.cash * 0.25)), 46, HUD_GOLD, 1);
+    ui_text(_bpx2 - 60, _bpy1 + 396, money_string(round(global.run.cash * 0.25)), 46, HUD_GOLD, 1);
     draw_set_halign(fa_center);
-    end_screen_stats(_gw * 0.5, _bpy1 + 360);   // time, best time, reputation, houses (below)
-    ui_text(_gw * 0.5, _bpy1 + 520, "Press R to go back to the hideout   -   Esc to quit", 24, c_white, 0.6 + 0.3 * sin(current_time / 350));
+    end_screen_stats(_gw * 0.5, _bpy1 + 450);   // time, best time, reputation, houses (scr_score)
+
+    // The next upgrade to work towards (run_end has already put the 25% in the stash)
+    bust_draw_unlock(_gw * 0.5, _bpy1 + 586);
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_middle);
+    ui_text(_gw * 0.5, _bpy1 + 640, "R: plan the next heist   -   Esc to quit", 24, c_white, 0.6 + 0.3 * sin(current_time / 350));
 }
 
 draw_set_halign(fa_left);

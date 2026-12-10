@@ -103,12 +103,15 @@ def add_column(nodes, prev, c, last, rnd):
     return None
 
 
-def roll_kinds(nodes, cols, rnd):
-    """map_roll_kinds: column 1 is easy houses, the others a weighted mix."""
+def roll_kinds(nodes, cols, rnd, first_run=False):
+    """map_roll_kinds: column 1 is easy houses, the others a weighted mix.
+    first_run (global.save.runs == 0 in the game): column 1 is the cottage only."""
     first = cols[1]
     easy = EASY[:]
     rnd.shuffle(easy)
     easy.append(rnd.choice(EASY))          # 2 nodes: one of each; 3: one of them twice
+    if first_run:
+        easy = ['h_cottage'] * 3
     for k, i in enumerate(first):
         nodes[i]['kind'] = 'house'
         nodes[i]['room'] = easy[k]
@@ -179,7 +182,7 @@ def roll_mods(nodes, rnd):
                 n['mod'] = rnd.choice(['big', 'light'])
 
 
-def try_build(rnd):
+def try_build(rnd, first_run=False):
     mid = rnd.randint(5, 6)
     last = mid + 1
     nodes = [node(col_x(0, last), MID_Y, 'start', None, 0)]
@@ -193,7 +196,7 @@ def try_build(rnd):
     cols.append([len(nodes) - 1])
     link(nodes, cols[mid], cols[last], rnd)
     for _ in range(100):
-        roll_kinds(nodes, cols, rnd)
+        roll_kinds(nodes, cols, rnd, first_run)
         if kinds_ok(nodes):
             roll_mods(nodes, rnd)
             nodes[0]['done'] = True
@@ -201,10 +204,10 @@ def try_build(rnd):
     return None
 
 
-def build(seed):
+def build(seed, first_run=False):
     rnd = random.Random(seed)
     for t in range(50):
-        m = try_build(rnd)
+        m = try_build(rnd, first_run)
         if m:
             return m, t + 1
     return None, 50
@@ -225,7 +228,8 @@ def segments(nodes):
     return out
 
 
-def check(nodes):
+def check(nodes, first_run=False):
+    """first_run: the first run's map, where every column-1 stop is the cottage (map_roll_kinds)."""
     n = len(nodes)
     assert nodes[0]['kind'] == 'start' and nodes[-1]['kind'] == 'boss'
     # every node reachable from the start, and every node reaches the boss
@@ -268,6 +272,14 @@ def check(nodes):
         assert 3 <= kinds.count('house') <= 4
         for u, v in zip(path, path[1:]):
             assert not same_stop(nodes[u], nodes[v])
+    # column 1: the easy houses. Normally one of each (a third stop repeats one of them);
+    # on the first run only cottages, so the same house twice in one column is allowed only then.
+    first_col = [x['room'] for x in nodes if x['col'] == 1]
+    assert all(x['kind'] == 'house' for x in nodes if x['col'] == 1)
+    if first_run:
+        assert all(r == 'h_cottage' for r in first_col), 'first run: column 1 must be cottages only'
+    else:
+        assert set(first_col) == set(EASY), 'column 1 must have the tutorial and the cottage'
     for x in nodes:
         if x['mod'] == 'power':
             assert x['room'] in FUSE_HOUSES
@@ -607,7 +619,7 @@ def node_name(n):
     return {'start': 'Hideout', 'shop': 'Shop', 'den': 'Dice Den', 'event': '???'}[k]
 
 
-def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0, picks=3, coins=0):
+def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0, picks=3, coins=0, goal=False):
     from PIL import Image, ImageDraw, ImageFont
     import numpy as np
     im = Image.new('RGB', (480, 270))
@@ -699,6 +711,8 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
     panel(24, 24, 24 + d.textlength(head, font=F34) + 48, 92)
     d.text((48, 36), head, font=F34, fill=UI_TEXT)
     foot = 'Click a lit house to go there' + ('      Town map: every twist shown' if scouted else '')
+    if goal:      # map_draw_header: the first runs (global.save.runs < 3) say what the run is for
+        foot = 'Goal: reach the Mansion and steal the Diamonds      ' + foot
     panel(24, 1000, 24 + d.textlength(foot, font=F26) + 40, 1056)
     d.text((44, 1010), foot, font=F26, fill=UI_DIM)
     big.save(out)
@@ -773,13 +787,14 @@ def main():
     ap.add_argument('--at', type=int, default=0)
     ap.add_argument('--hover', type=int, default=-1)
     ap.add_argument('--scouted', action='store_true')
+    ap.add_argument('--first-run', action='store_true', help='the first run (global.save.runs == 0): column 1 is cottages only')
     a = ap.parse_args()
     if a.test:
         tries = []; stats = {'cols5': 0, 'cols6': 0, 'mods': 0, 'paths': 0}
         for s in range(a.test):
-            m, t = build(s)
+            m, t = build(s, a.first_run)
             assert m, 'seed %d: no map after 50 tries (the game would use the fixed map)' % s
-            check(m)
+            check(m, a.first_run)
             tries.append(t)
             stats['cols%d' % (m[-1]['col'] - 1)] += 1
             stats['mods'] += sum(1 for n in m if n['mod'])
@@ -788,8 +803,8 @@ def main():
             a.test, sum(tries) / len(tries), max(tries), {k: v for k, v in stats.items() if k.startswith('cols')},
             stats['mods'] / a.test, stats['paths'] / a.test))
     for s in a.render:
-        m, _ = build(s)
-        check(m)
+        m, _ = build(s, a.first_run)
+        check(m, a.first_run)
         out = os.path.join(a.out, 'map_seed%d.png' % s)
         trail = []
         here = a.at
@@ -798,7 +813,7 @@ def main():
             k = here
             while k != 0:
                 trail.append((prev[k], k)); m[k]['done'] = True; k = prev[k]
-        render(m, out, here=here, trail=trail, scouted=a.scouted, hover=a.hover, seed=s)
+        render(m, out, here=here, trail=trail, scouted=a.scouted, hover=a.hover, seed=s, goal=a.first_run)
         print('saved', out, ' '.join('%d:%s%s' % (i, n['room'] or n['kind'], ('/' + n['mod']) if n['mod'] else '') for i, n in enumerate(m)))
     if a.json:
         data, here, trail, seed = load_dump(a.json)
