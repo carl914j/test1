@@ -685,7 +685,6 @@ function lamp_power_out() {
 /// sconce like the fuse box (only from the floor in front of / below the wall it hangs on).
 function lamp_reach_dist(_px, _py) {
     if (!lamp_switchable(id)) return infinity;
-    if (my_light.switch_t > 0) return infinity;   // just switched: no toggle spam
     var _cx = clamp(_px, bbox_left, box_x2());
     var _cy = clamp(_py, bbox_top, box_y2());
     if (look.hang > 0) {

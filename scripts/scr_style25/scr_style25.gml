@@ -1058,6 +1058,7 @@ function style25_keep_in_room() {
 
 /// Run by o_player in its Draw event in a 2.5D room.
 function style25_draw_player() {
+    if (results_open() || global.escaped) return;   // out the door: the getaway fade left the burglar gone (scr_run)
     // The getaway beat (heist_getaway_begin in scr_run): the burglar slides GETAWAY_SLIDE px out
     // through the exit, the way they faced, and fades out over the first GETAWAY_FADE frames.
     var _slide_x = 0;

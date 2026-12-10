@@ -854,7 +854,8 @@ function stealth_search_start(_x, _y, _kind = "noise") {
     if (_was != "turn" && _was != "go" && !global.alarm_on) {
         q_pop = 1;
         sfx(snd_hmm, box_cx(), box_cy());
-        tip_try("search", "They heard something and will come and look. Move away, or throw a coin (C) to lead them off.");
+        // (Not for a lamp errand: nothing was heard, and the "lamp" tip in scr_security covers it.)
+        if (_kind != "lamp") tip_try("search", "They heard something and will come and look. Move away, or throw a coin (C) to lead them off.");
     }
 }
 

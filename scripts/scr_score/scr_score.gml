@@ -250,6 +250,7 @@ function house_start() {
         slip_used: false,
     };
     slip_reset();   // no slip window carried over from the last house (slip_step)
+    global.or_slam_t = 0;   // no OR chip slam carried over from the last house (loot_pickup_fx)
     // The Fence Order of the stop you came in by. It needs the new global.house, so it runs
     // here and not straight after house_mod_start (which runs before global.house is made).
     house_order_start();

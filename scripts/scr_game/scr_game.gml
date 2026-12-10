@@ -262,7 +262,7 @@ function tip_step() {
 function tip_draw() {
     if (!variable_global_exists("tips")) return;
     if (array_length(global.tips) == 0) return;
-    if (!style25_active() || room == hideout || global.busted || global.escaped || results_open()) return;
+    if (!style25_active() || room == hideout || global.busted || global.escaped || results_open() || getaway_active()) return;
     var _tip = global.tips[0];
     var _alpha = min(1, _tip.t / 10, (TIP_TIME - _tip.t) / 20);
     if (_alpha <= 0) return;

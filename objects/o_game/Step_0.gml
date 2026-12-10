@@ -46,6 +46,7 @@ if (keyboard_check_pressed(ord("R"))) {
     // its loot is sold and banked before run_end (heist_complete opens the results, so
     // run_boss_won then judges the Mansion from them as usual).
     if (getaway_active()) heist_complete();
+    audio_stop_sound(snd_results);   // the results are never seen (or are left): no jingle in the hideout
     with (o_player) instance_destroy();
     // Giving up mid-run still banks a quarter of the cash (does nothing if the run is over).
     // On the boss house's results panel the run is already won if the big score was taken

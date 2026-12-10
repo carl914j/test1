@@ -163,8 +163,9 @@ function player_can_reach(_px, _py, _cx, _cy, _target) {
 /// A fuse box (scr_security) hangs on a wall's face: it is only in reach from the floor in
 /// front of (below) that wall, and not once the power is cut.
 /// A switchable lamp (lamp switches in scr_security) is in reach like a safe (floor and table
-/// lamps) or like the fuse box (a wall sconce); not with the power out, not in the hideout, and
-/// not for LAMP_SWITCH_GAP frames after it was switched.
+/// lamps) or like the fuse box (a wall sconce); not with the power out and not in the hideout.
+/// It stays the target right after it was switched (so E never falls through to a door or
+/// wardrobe behind it): lamp_toggle itself ignores presses during the LAMP_SWITCH_GAP.
 function player_find_use() {
     var _px = box_cx();
     var _py = box_cy();

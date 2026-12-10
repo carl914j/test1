@@ -90,7 +90,7 @@ for (var _k = 0; _k < _key_count; _k++) {
 // --- Room name, shown for a moment when a level starts ("THE COTTAGE", see house_title in scr_score)
 // (Not while the alarm rings: the ALARM panel is drawn in the same place.)
 var _alarm_on = variable_global_exists("alarm_on") && global.alarm_on;
-if (banner_t > 0 && !global.escaped && !global.busted && !results_open() && !_alarm_on) {
+if (banner_t > 0 && !global.escaped && !global.busted && !results_open() && !_alarm_on && !getaway_active()) {
     draw_set_halign(fa_center);
     ui_text_shadow(_gw * 0.5, 170, string_upper(house_title(room)), 64, c_white, clamp(banner_t / 40, 0, 1));
     // The house's twists from the route map, under its name, one line each ("Power cut", see
