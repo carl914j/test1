@@ -617,9 +617,10 @@ function fusebox_draw_prompt(_box) {
     prompt_draw(_mid_x, _mid_y, ["E"], ["Hold: cut power"], [c_white]);
 }
 
-/// Seconds from the alarm to the police: ALARM_TIME, or TWIST_TRIGGER_ALARM in a house with
-/// the "Hair trigger" twist (scr_map). Used by security_alarm_start and the BUSTED debrief.
+/// Seconds from the alarm to the police in the house you are in: ALARM_TIME, or
+/// TWIST_TRIGGER_ALARM with the "Hair trigger" twist (scr_map), cut from Notoriety N3 on, and in
+/// the Mansion never shorter than NOTORIETY_ALARM_FLOOR (notoriety_alarm_time in scr_run).
+/// Used by security_alarm_start and the BUSTED debrief.
 function security_alarm_time() {
-    if (house_mod_is("trigger")) return TWIST_TRIGGER_ALARM;
-    return ALARM_TIME;
+    return notoriety_alarm_time(notoriety(), house_mod_is("trigger"), room == h_mansion);
 }

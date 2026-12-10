@@ -17,6 +17,25 @@
 #macro PERK_MIN_WAIT    12     // frames before the draft accepts a pick (the key that closed the results is ignored)
 #macro PERK_SKIP_WAIT   30     // frames without an Enter press before Enter can skip the draft (mash-proof)
 
+// Notoriety (0.8): an opt-in ladder of harder runs, N0-N5, chosen on the planning board.
+// Every level keeps the ones below it and pulls a lever that already exists (PLAYTEST.md 15):
+//   N1 more twists, doubles from column 2   (map_twist_chance, map_double_col in scr_map)
+//   N2 one lockpick and one free coin less  (run_start, perk_house_start)
+//   N3 the alarm gives 8 s (Hair trigger 5) (notoriety_alarm_time; the Mansion stays at 12 s)
+//   N4 the fence pays 10% less              (run_start_cut)
+//   N5 the mansion always has Hair trigger  (map_roll_mods in scr_map)
+// A won run pays the cash x (1 + NOTORIETY_PAY x N) and N more REP (run_end).
+#macro NOTORIETY_MAX          5      // the highest level
+#macro NOTORIETY_TWIST_CHANCE 0.75   // N1+: share of the houses with a twist (TWIST_CHANCE is 0.55)
+#macro NOTORIETY_DOUBLE_COL   2      // N1+: the first column with double twists (TWIST_DOUBLE_COL is 3)
+#macro NOTORIETY_ALARM_CUT    2      // N3+: seconds less on the alarm (ALARM_TIME 10 -> 8)
+#macro NOTORIETY_TRIGGER_CUT  1      // N3+: seconds less with the Hair trigger (6 -> 5)
+#macro NOTORIETY_CUT          0.1    // N4+: the fence pays this share less ...
+#macro NOTORIETY_CUT_FLOOR    0.6    // ... but never less than this
+#macro NOTORIETY_PAY          0.15   // a won run pays the cash x (1 + this x N)
+#macro NOTORIETY_ALARM_FLOOR  12     // the Mansion's alarm is never shorter, at every level (vault to
+                                     // exit 8.8 s at walk speed = 80% of 11.1 s: tools/notoriety_sim.py)
+
 function run_start() {
     randomize();                 // without this, every run rolls the same "random" numbers
     if (!variable_global_exists("save")) save_load();
@@ -24,8 +43,13 @@ function run_start() {
     global.run = {
         cash: 0,
         banked: 0,               // how much of global.loot_value is already sold
-        cut: run_fence_cut(),    // fence pays 80%, +5% per upgrade (max 4, so never over 100%)
-        picks: 3 + global.save.up_picks,
+        // Notoriety level of this run (0-5): the one picked on the planning board, never above
+        // the highest unlocked (see notoriety below run_end). cut and picks depend on it.
+        notoriety: notoriety_picked(),
+        notoriety_unlocked: 0,   // the level a won run unlocked (run_end), 0 = none, for the end screen
+        new_best_level: false,   // true once a won run beat the best time of its level (scr_score)
+        cut: 0.8,                // the fence's share: set right below (run_start_cut)
+        picks: 3,                // lockpicks: set right below (notoriety_picks)
         heists: 0,
         node: 0,                 // where you are on the map
         over: false,
@@ -45,6 +69,8 @@ function run_start() {
         perk_nodes: [],          // map stops that already rolled an offer (a stop never offers twice)
         draft: undefined,        // the open draft panel: { cards, t, hover, enter_quiet } (perk_draft_open)
     };
+    global.run.cut = run_start_cut(global.run.notoriety);    // 80% +5% per upgrade, N4: -10%
+    global.run.picks = notoriety_picks(global.run.notoriety); // 3 + upgrades, N2: one less
     global.house_mod_next = "";  // the twist of the next house (map_enter), see scr_map
     global.house_mod = "";
     map_build();                 // a new route (scr_map)
@@ -52,9 +78,18 @@ function run_start() {
 
 /// The share of the loot's value the fence pays at the start of a run: 80%, +5% per "Better
 /// fence cut" upgrade, at most 4 of them (so never over 100%, even with an old save that has
-/// more). run_start and the hideout's planning panel both use this.
+/// more). run_start_cut (run_start and the hideout's planning panel) starts from this.
 function run_fence_cut() {
     return 0.8 + 0.05 * min(global.save.up_cut, 4);
+}
+
+/// The fence's share at the start of a run at notoriety level _n: run_fence_cut, and from N4 on
+/// NOTORIETY_CUT less (never below NOTORIETY_CUT_FLOOR). run_start and the planning panel use it.
+/// Fence Friend still adds PERK_CUT on top during the run (perk_take, capped at 100%).
+function run_start_cut(_n) {
+    var _cut = run_fence_cut();
+    if (_n >= 4) _cut = max(NOTORIETY_CUT_FLOOR, _cut - NOTORIETY_CUT);
+    return _cut;
 }
 
 /// Did the burglar take the boss house's big score? True when the results panel of the boss
@@ -106,16 +141,99 @@ function heist_leave() {
 /// The reputation the houses' ranks earned is kept even when you are caught or give up.
 /// A won run (the boss house escaped) can set a new best time (scr_score).
 /// Counts the run in global.save.runs (First Night: tips and the first route, scr_game / scr_map).
+/// Notoriety (0.8): a won run pays the cash x notoriety_pay(N) and N more REP; giving up and
+/// busts keep a quarter, with no bonus. A win at your top level unlocks the next one
+/// (notoriety_unlock): the first ever win unlocks N1.
 function run_end(_won) {
     if (global.run.over) return;
     global.run.over = true;
     global.run.won = _won;
-    var _keep = _won ? 1 : 0.25;         // giving up keeps a quarter
+    var _n = notoriety();
+    var _keep = _won ? notoriety_pay(_n) : 0.25;   // giving up keeps a quarter
     global.save.stash += round(global.run.cash * _keep);
     global.save.rep += global.run.rep_gain;
-    if (_won) score_check_best();
+    if (_won) {
+        global.save.rep += _n;   // notoriety REP: +N for a win at level N
+        score_check_best();
+        notoriety_unlock();
+    }
     global.save.runs += 1;   // the First Night tips and the cottage-only first route stop after a few runs
     save_write();            // also writes the tips seen (global.save.tips_seen)
+}
+
+// ------------------------------------------------------------ notoriety (0.8)
+
+/// The notoriety level of the run going on (0-5), or 0 when there is no run (a room tested on
+/// its own before run_start, or an old run without the field).
+function notoriety() {
+    if (!variable_global_exists("run") || !is_struct(global.run)) return 0;
+    if (!variable_struct_exists(global.run, "notoriety")) return 0;
+    return global.run.notoriety;
+}
+
+/// The level picked on the planning board (global.save.notoriety_pick), kept within 0 and the
+/// highest unlocked level (an edited save can hold anything). run_start uses it.
+function notoriety_picked() {
+    var _top = clamp(global.save.notoriety_max, 0, NOTORIETY_MAX);
+    return clamp(global.save.notoriety_pick, 0, _top);
+}
+
+/// Lockpicks at the start of a run at level _n: 3 + the upgrades, from N2 on one less (at least 1).
+function notoriety_picks(_n) {
+    var _picks = 3 + global.save.up_picks;
+    if (_n >= 2) _picks = max(1, _picks - 1);
+    return _picks;
+}
+
+/// What a won run at level _n is paid: the cash x this (1, 1.15, 1.3 ... 1.75).
+function notoriety_pay(_n) {
+    return 1 + NOTORIETY_PAY * _n;
+}
+
+/// Run by run_end after a won run: a win at your top level unlocks the next one (up to
+/// NOTORIETY_MAX). global.run.notoriety_unlocked remembers it for the end screen (scr_score).
+/// The pick stays where it is: the player chooses the new level on the planning board.
+function notoriety_unlock() {
+    var _n = notoriety();
+    if (_n != global.save.notoriety_max) return;
+    if (global.save.notoriety_max >= NOTORIETY_MAX) return;
+    global.save.notoriety_max += 1;
+    global.run.notoriety_unlocked = global.save.notoriety_max;
+}
+
+/// Seconds from the alarm to the police at level _n: ALARM_TIME, or TWIST_TRIGGER_ALARM with the
+/// "Hair trigger" twist (_trigger), from N3 on NOTORIETY_ALARM_CUT / NOTORIETY_TRIGGER_CUT less.
+/// In the Mansion (_is_mansion) it is never shorter than NOTORIETY_ALARM_FLOOR, at every level:
+/// the walk from the vault to the exit takes 8.8 s, so the Mansion alarm is 12 s from N0 to N5
+/// and a harder level never gives more time there (tools/notoriety_sim.py checks it).
+/// security_alarm_time (scr_security) uses it for the house you are in; the map and the house
+/// banner can use it to show the real number.
+function notoriety_alarm_time(_n, _trigger, _is_mansion) {
+    var _time = _trigger ? TWIST_TRIGGER_ALARM : ALARM_TIME;
+    if (_n >= 3) {
+        if (_trigger) _time -= NOTORIETY_TRIGGER_CUT;
+        else _time -= NOTORIETY_ALARM_CUT;
+    }
+    if (_is_mansion) _time = max(_time, NOTORIETY_ALARM_FLOOR);
+    return _time;
+}
+
+/// What level _n changes, all the levels up to it together, for the planning panel:
+/// "More twists, 1 pick and 1 coin less, alarm 8 s (Mansion 12 s)  |  Win pays +45% and +3 REP".
+function notoriety_effects_text(_n) {
+    if (_n <= 0) return "A normal night: no extra heat, no extra pay";
+    var _parts = ["More twists"];
+    if (_n >= 2) array_push(_parts, "1 pick and 1 coin less");
+    if (_n >= 3) array_push(_parts, "alarm " + string(ALARM_TIME - NOTORIETY_ALARM_CUT) + " s (Mansion " + string(NOTORIETY_ALARM_FLOOR) + " s)");
+    if (_n >= 4) array_push(_parts, "fence " + string(round(NOTORIETY_CUT * 100)) + "% less");
+    if (_n >= 5) array_push(_parts, "Hair trigger in the Mansion (faster cameras)");
+    var _text = "";
+    for (var _i = 0; _i < array_length(_parts); _i++) {
+        if (_i > 0) _text += ", ";
+        _text += _parts[_i];
+    }
+    var _pay = round(NOTORIETY_PAY * _n * 100);
+    return _text + "  |  Win pays +" + string(_pay) + "% and +" + string(_n) + " REP";
 }
 
 // ------------------------------------------------------------ the map
@@ -272,8 +390,10 @@ function perk_steady_use() {
 
 /// Run by o_game right after house_start (first Step of a house): Deep Pockets adds a coin in
 /// a 2.5D house (only they have coins), and Steady Hands gets its one silent miss back.
+/// Notoriety N2+: one free coin less (never below 0), taken before Deep Pockets adds its coin.
 function perk_house_start() {
     if (!house_active()) return;
+    if (style25_active() && notoriety() >= 2) global.house.coins = max(0, global.house.coins - 1);
     if (style25_active() && perk_has("PKT")) global.house.coins += 1;
     global.house.perk_steady = perk_has("STD");
 }

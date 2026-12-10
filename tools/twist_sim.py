@@ -7,13 +7,17 @@ What it mirrors (keep it in step with the GML):
   * map_mods_of / house_mod_is / the legacy global.house_mod (scr_map): "" / "big" / ["key", "bolts"].
   * The bane payout in house_rate (scr_score): with a bane twist and at least TWIST_BANE_RANK badges
     (rank B or better) the house pays round(cash x TWIST_BANE_CASH) more and TWIST_BANE_REP more REP.
-  * security_alarm_time (scr_security): ALARM_TIME, or TWIST_TRIGGER_ALARM with the Hair trigger.
+  * security_alarm_time (scr_security): ALARM_TIME, or TWIST_TRIGGER_ALARM with the Hair trigger;
+    at notoriety N3+ NOTORIETY_ALARM_CUT / NOTORIETY_TRIGGER_CUT less, and in the mansion never
+    below NOTORIETY_ALARM_FLOOR at any level (tools/notoriety_sim.py works the floor out).
   * camera_see_rate (scr_security): (0.005 + 0.025 x close) x (0.6 + 0.4 x light) per step,
     x TWIST_TRIGGER_SEE with the Hair trigger. The eye meter is full at 1 (60 steps a second).
   * map_roll_double's empty-bane rule: key + bolts only where a locked door is left after the key
     (render_map.LOCKED_DOORS, checked against the room files).
   * map_roll_mods, through tools/render_map.py's port (same rules, Python random numbers):
-    the expected extra cash per bane house, with each house's full loot (from the room files).
+    the expected extra cash per bane house, with each house's full loot (from the room files),
+    at notoriety 0 and (0.8) at N1+ (map_twist_chance 0.75, map_double_col 2) and N5 (the
+    mansion always has the Hair trigger).
 No third-party packages: only the standard library and the tools in this folder.
 """
 import os, sys, re, argparse
@@ -45,6 +49,11 @@ TWIST_BANE_RANK = gml_macro('scr_map', 'TWIST_BANE_RANK')
 TWIST_TRIGGER_ALARM = gml_macro('scr_map', 'TWIST_TRIGGER_ALARM')
 TWIST_TRIGGER_SEE = gml_macro('scr_map', 'TWIST_TRIGGER_SEE')
 ALARM_TIME = gml_macro('scr_security', 'ALARM_TIME')
+NOTORIETY_ALARM_CUT = gml_macro('scr_run', 'NOTORIETY_ALARM_CUT')
+NOTORIETY_TRIGGER_CUT = gml_macro('scr_run', 'NOTORIETY_TRIGGER_CUT')
+NOTORIETY_ALARM_FLOOR = gml_macro('scr_run', 'NOTORIETY_ALARM_FLOOR')
+NOTORIETY_TWIST_CHANCE = gml_macro('scr_run', 'NOTORIETY_TWIST_CHANCE')
+NOTORIETY_DOUBLE_COL = gml_macro('scr_run', 'NOTORIETY_DOUBLE_COL')
 BOONS = ['power', 'big', 'key']
 BANES = ['light', 'trigger', 'bolts']
 RANKS = ['D', 'C', 'B', 'A', 'S']           # by number of badges (house_rate)
@@ -83,8 +92,14 @@ def bane_payout(mods, badges, cash):
     return bane, 0, 0
 
 
-def security_alarm_time(mods):
-    return TWIST_TRIGGER_ALARM if house_mod_is(mods, 'trigger') else ALARM_TIME
+def security_alarm_time(mods, notoriety=0, room=''):
+    trigger = house_mod_is(mods, 'trigger')
+    t = TWIST_TRIGGER_ALARM if trigger else ALARM_TIME
+    if notoriety >= 3:
+        t -= NOTORIETY_TRIGGER_CUT if trigger else NOTORIETY_ALARM_CUT
+    if room == 'h_mansion':                  # notoriety_alarm_time: the floor holds at every level
+        t = max(t, NOTORIETY_ALARM_FLOOR)
+    return t
 
 
 def camera_see_rate(close, light, mods):
@@ -139,6 +154,20 @@ def table_alarm():
     a0, a1 = security_alarm_time([]), security_alarm_time(['trigger'])
     print('   no twist: %s s    Hair trigger: %s s    (Deadbolts + Hair trigger never roll: two banes)' % (a0, a1))
     check(a0 == 10 and a1 == 6, 'alarm time must be 10 / 6')
+    print('   notoriety | house: no twist / Hair trigger | mansion (N5: always the trigger)')
+    for n in range(6):
+        h0, h1 = security_alarm_time([], n, 'h_townhouse'), security_alarm_time(['trigger'], n, 'h_townhouse')
+        mm = ['trigger'] if n >= 5 else []
+        m = security_alarm_time(mm, n, 'h_mansion')
+        print('   N%d        | %2d s / %2d s                   | %2d s (floor)' % (n, h0, h1, m))
+        if n < 3:
+            check((h0, h1) == (10, 6), 'N%d: alarm must be 10 / 6' % n)
+        else:
+            check((h0, h1) == (8, 5), 'N%d: alarm must be 8 / 5' % n)
+        check(m == NOTORIETY_ALARM_FLOOR, 'N%d: mansion alarm must be the floor at every level' % n)
+        if n > 0:
+            prev = security_alarm_time(['trigger'] if n - 1 >= 5 else [], n - 1, 'h_mansion')
+            check(m <= prev, 'N%d: the mansion alarm must not grow with the level' % n)
 
 
 def table_camera():
@@ -207,14 +236,19 @@ def room_loot(room):
     return total
 
 
-def table_maps(count):
+def table_maps(count, notoriety=0):
     import render_map as rm
-    print('== %d rolled maps (render_map.py port of map_roll_mods): extra cash per bane house' % count)
+    rules = rm.Rules(notoriety=notoriety)
+    check(rm.NOTORIETY_TWIST_CHANCE == NOTORIETY_TWIST_CHANCE and rm.NOTORIETY_DOUBLE_COL == NOTORIETY_DOUBLE_COL,
+          'render_map.py notoriety numbers must match scr_run')
+    print('== %d rolled maps at N%d (render_map.py port of map_roll_mods): extra cash per bane house' % (count, notoriety))
     loot = {r: room_loot(r) for r in rm.TWIST_ROOMS}
     print('   full loot per house: ' + ', '.join('%s $%d' % (r, v) for r, v in loot.items()))
     bane_houses = 0; extra = 0; twisted = 0; houses = 0; per_room = {r: [0, 0] for r in rm.TWIST_ROOMS}
     for s in range(count):
-        m, _ = rm.build(100000 + s)
+        m, _ = rm.build(100000 + s, rules)
+        boss = map_mods_of(m[-1]['mod'])
+        check(boss == (['trigger'] if notoriety >= 5 else []), 'N%d mansion twist %s' % (notoriety, boss))
         for n in m:
             if n['kind'] != 'house' or n['room'] not in rm.TWIST_ROOMS:
                 continue
@@ -234,6 +268,8 @@ def table_maps(count):
             break
     print('   %d houses, %.1f%% with a twist, %.1f%% bane houses, %.2f bane houses per map' % (
         houses, 100 * twisted / houses, 100 * bane_houses / houses, bane_houses / count))
+    check(abs(twisted / houses - rules.chance) < 0.02, 'N%d: twist share %.3f, expected %.2f' % (
+        notoriety, twisted / houses, rules.chance))
     print('   at rank B+ with all the loot: +$%.0f per bane house on average, +$%.0f per map' % (
         extra / max(1, bane_houses), extra / count))
     for r, (k, e) in per_room.items():
@@ -250,6 +286,8 @@ def main():
     table_camera()
     table_bolts()
     table_maps(a.maps)
+    table_maps(a.maps // 4, 1)
+    table_maps(a.maps // 4, 5)
     if FAILS:
         print('FAILED: %d check(s)' % len(FAILS))
         sys.exit(1)

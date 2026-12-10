@@ -14,6 +14,17 @@ with seed 3 - but every map it makes follows the same rules, so the tests and pi
 Options for --render: --at N (stand on node N; default the hideout, 0), --scouted (Town map
 bought: every twist shown), --hover N (mouse over node N).
 
+Options for --test and --render (0.8):
+  --runs K       global.save.runs = K (default 3: a player past the First Night). --runs 0 is the
+                 very first run (column 1 cottages only, no bane in column 1); --first-run = --runs 0.
+                 While K < TIP_RUNS (3) at notoriety 0 the GENTLE rules apply (map_gentle_run):
+                 every column-2 house is the townhouse, no penthouse before column 3, no bane in
+                 columns 1-2.
+  --notoriety N  the run's notoriety level (scr_run): N1+ twist chance 0.75 and doubles from
+                 column 2 (map_twist_chance / map_double_col), N5 the mansion gets ['trigger'].
+--test also prints the build retries (map_build's tries and map_try_build's kind rolls, per
+column count) and how many seeds would need the fixed map.
+
 Twists (map_roll_mods): a node's 'mod' is a list of twist ids, boon first (['big'], ['light'],
 ['key', 'bolts']); [] (or '' in an old dump) = no twist. --test also prints the share of houses
 with a twist, the bane share of single twists and the double share from column 3 on.
@@ -43,6 +54,27 @@ FUSE_HOUSES = ['h_townhouse', 'h_apartment', 'h_mansion']
 TWIST_CHANCE = 0.55
 TWIST_DOUBLE_CHANCE = 0.15
 TWIST_DOUBLE_COL = 3
+# Notoriety (macros at the top of scr_run.gml) and the First Night (TIP_RUNS in scr_game.gml)
+NOTORIETY_TWIST_CHANCE = 0.75
+NOTORIETY_DOUBLE_COL = 2
+TIP_RUNS = 3
+
+
+class Rules:
+    """What the save and the run say when a map is rolled: global.save.runs and notoriety()."""
+    def __init__(self, runs=TIP_RUNS, notoriety=0):
+        self.runs, self.notoriety = runs, notoriety
+        self.first_run = runs == 0                                   # map_roll_kinds / map_roll_mods
+        self.gentle = runs < TIP_RUNS and notoriety == 0             # map_gentle_run
+        self.chance = NOTORIETY_TWIST_CHANCE if notoriety >= 1 else TWIST_CHANCE        # map_twist_chance
+        self.double_col = NOTORIETY_DOUBLE_COL if notoriety >= 1 else TWIST_DOUBLE_COL  # map_double_col
+
+
+def as_rules(r):
+    """Old callers pass first_run (a bool); new ones a Rules."""
+    if isinstance(r, Rules):
+        return r
+    return Rules(runs=0) if r else Rules()
 BOONS = ['power', 'big', 'key']
 BANES = ['light', 'trigger', 'bolts']
 TWIST_ROOMS = ['h_cottage', 'h_townhouse', 'h_apartment']        # map_mod_room_ok
@@ -247,11 +279,12 @@ def add_column(nodes, prev, c, last, rnd):
 def roll_kinds(nodes, cols, rnd, first_run=False):
     """map_roll_kinds: column 1 is easy houses, the others a weighted mix.
     first_run (global.save.runs == 0 in the game): column 1 is the cottage only."""
+    rules = as_rules(first_run)
     first = cols[1]
     easy = EASY[:]
     rnd.shuffle(easy)
     easy.append(rnd.choice(EASY))          # 2 nodes: one of each; 3: one of them twice
-    if first_run:
+    if rules.first_run:
         easy = ['h_cottage'] * 3
     for k, i in enumerate(first):
         nodes[i]['kind'] = 'house'
@@ -259,17 +292,20 @@ def roll_kinds(nodes, cols, rnd, first_run=False):
     for c in range(2, len(cols) - 1):
         for i in cols[c]:
             for _ in range(10):                # roll again while it repeats the stop before it
-                roll_stop(nodes[i], rnd)
+                roll_stop(nodes[i], rnd, rules.gentle)
                 if not any(same_stop(nodes[p], nodes[i]) for p in cols[c - 1] if i in nodes[p]['next']):
                     break
 
 
-def roll_stop(n, rnd):
-    """map_roll_stop: a house (45%), shop (18%), event (22%) or dice den (15%)."""
+def roll_stop(n, rnd, gentle=False):
+    """map_roll_stop: a house (45%), shop (18%), event (22%) or dice den (15%).
+    gentle (map_gentle_run): a house in column 2 is always the townhouse."""
     r = rnd.random()
     n['room'] = None
     if r < 0.45:
         n['kind'] = 'house'; n['room'] = rnd.choice(MIDDLE)
+        if gentle and n['col'] <= 2:
+            n['room'] = 'h_townhouse'
     elif r < 0.63:
         n['kind'] = 'shop'
     elif r < 0.85:
@@ -320,12 +356,19 @@ def roll_twist(bane, room, skip, rnd):
 def roll_mods(nodes, rnd, first_run=False):
     """map_roll_mods: per 2.5D house one roll r: from column 3 r < 0.15 = a double (boon + bane,
     never power + trigger, never key + bolts in the cottage); else r < 0.55 = one twist, boon or bane 50/50; first run: no bane in
-    column 1."""
+    column 1. Gentle: no bane in columns 1-2. N1+: chance 0.75, doubles from column 2.
+    N5: the mansion gets ['trigger']."""
+    rules = as_rules(first_run)
     for n in nodes:
+        if n['kind'] == 'boss':
+            if rules.notoriety >= 5 and n['room'] == 'h_mansion':
+                n['mod'] = ['trigger']
+            continue
         if n['kind'] != 'house' or n['room'] not in TWIST_ROOMS:
             continue
+        no_bane = (rules.first_run and n['col'] == 1) or (rules.gentle and n['col'] <= 2)
         r = rnd.random()
-        if n['col'] >= TWIST_DOUBLE_COL and r < TWIST_DOUBLE_CHANCE:
+        if n['col'] >= rules.double_col and r < TWIST_DOUBLE_CHANCE and not no_bane:
             boon = roll_twist(False, n['room'], '', rnd)
             skip = ''
             if boon == 'power':
@@ -334,15 +377,18 @@ def roll_mods(nodes, rnd, first_run=False):
                 skip = 'bolts'
             bane = roll_twist(True, n['room'], skip, rnd)
             n['mod'] = [boon, bane]
-        elif r < TWIST_CHANCE:
+        elif r < rules.chance:
             bane = rnd.random() < 0.5
-            if first_run and n['col'] == 1:
+            if no_bane:
                 bane = False
             n['mod'] = [roll_twist(bane, n['room'], '', rnd)]
 
 
-def try_build(rnd, first_run=False):
+def try_build(rnd, first_run=False, stats=None):
+    """stats (a dict, optional) counts 'rolls': map_roll_kinds calls, and 'mid': the columns."""
     mid = rnd.randint(5, 6)
+    if stats is not None:
+        stats['mid'] = mid
     last = mid + 1
     nodes = [node(col_x(0, last), MID_Y, 'start', None, 0)]
     cols = [[0]]
@@ -356,6 +402,8 @@ def try_build(rnd, first_run=False):
     link(nodes, cols[mid], cols[last], rnd)
     for _ in range(100):
         roll_kinds(nodes, cols, rnd, first_run)
+        if stats is not None:
+            stats['rolls'] = stats.get('rolls', 0) + 1
         if kinds_ok(nodes):
             roll_mods(nodes, rnd, first_run)
             roll_orders(nodes, rnd)      # Fence Orders, right after the twists (map_try_build)
@@ -364,10 +412,12 @@ def try_build(rnd, first_run=False):
     return None
 
 
-def build(seed, first_run=False):
+def build(seed, first_run=False, stats=None):
+    """first_run: a bool (old callers) or a Rules. Returns (nodes, tries) or (None, 50): the
+    game would then use map_build_fixed."""
     rnd = random.Random(seed)
     for t in range(50):
-        m = try_build(rnd, first_run)
+        m = try_build(rnd, first_run, stats)
         if m:
             return m, t + 1
     return None, 50
@@ -389,7 +439,10 @@ def segments(nodes):
 
 
 def check(nodes, first_run=False):
-    """first_run: the first run's map, where every column-1 stop is the cottage (map_roll_kinds)."""
+    """first_run: the first run's map, where every column-1 stop is the cottage (map_roll_kinds).
+    Or a Rules: then also the gentle rules and the notoriety ones."""
+    rules = as_rules(first_run)
+    first_run = rules.first_run
     n = len(nodes)
     assert nodes[0]['kind'] == 'start' and nodes[-1]['kind'] == 'boss'
     # every node reachable from the start, and every node reaches the boss
@@ -440,9 +493,25 @@ def check(nodes, first_run=False):
         assert all(r == 'h_cottage' for r in first_col), 'first run: column 1 must be cottages only'
     else:
         assert set(first_col) == set(EASY), 'column 1 must have the tutorial and the cottage'
+    # the mansion: no twist, except exactly ['trigger'] at N5
+    boss_mods = mods_of(nodes[-1]['mod'])
+    if rules.notoriety >= 5:
+        assert boss_mods == ['trigger'], 'N5: the mansion must have exactly [trigger], has %s' % boss_mods
+    else:
+        assert boss_mods == [], 'the mansion has a twist below N5: %s' % boss_mods
+    # gentle first nights: column 2 houses are the townhouse, no penthouse before column 3, no
+    # bane in columns 1-2
+    if rules.gentle:
+        for x in nodes:
+            if x['kind'] == 'house' and x['col'] == 2:
+                assert x['room'] == 'h_townhouse', 'gentle: column 2 house is %s' % x['room']
+            if x['room'] == 'h_apartment':
+                assert x['col'] >= 3, 'gentle: penthouse in column %d' % x['col']
+            if x['col'] <= 2:
+                assert not any(t in BANES for t in mods_of(x['mod'])), 'gentle: bane in column %d' % x['col']
     for x in nodes:
         mods = mods_of(x['mod'])
-        if not mods:
+        if not mods or x['kind'] == 'boss':
             continue
         assert x['kind'] == 'house' and x['room'] in TWIST_ROOMS, 'twist on %s' % x['room']
         for t in mods:
@@ -454,7 +523,7 @@ def check(nodes, first_run=False):
                 assert x['room'] in LOCKED_DOOR_HOUSES
         assert len(mods) in (1, 2)
         if len(mods) == 2:
-            assert x['col'] >= TWIST_DOUBLE_COL, 'double twist in column %d' % x['col']
+            assert x['col'] >= rules.double_col, 'double twist in column %d' % x['col']
             assert mods[0] in BOONS and mods[1] in BANES, 'double must be boon + bane: %s' % mods
             assert set(mods) != {'power', 'trigger'}, 'power + trigger'
             if set(mods) == {'key', 'bolts'}:
@@ -809,7 +878,8 @@ def node_name(n):
     return {'start': 'Hideout', 'shop': 'Shop', 'den': 'Dice Den', 'event': '???'}[k]
 
 
-def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0, picks=3, coins=0, goal=False):
+def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0, picks=3, coins=0, goal=False,
+           notoriety=0):
     from PIL import Image, ImageDraw, ImageFont
     import numpy as np
     im = Image.new('RGB', (480, 270))
@@ -881,7 +951,8 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
         col = {'go': UI_TEXT, 'current': GREEN}.get(st, UI_DIM)
         w = d.textlength(t, font=F26)
         cx, ty = n['x'], n['y'] + 56
-        mods = mods_of(n['mod']) if (scouted or st in ('go', 'current')) else []
+        # map_mod_shown: the mansion's twist (N5) is always shown
+        mods = mods_of(n['mod']) if (scouted or st in ('go', 'current') or n['kind'] == 'boss') else []
         extra = 18 * len(mods)
         order = n.get('order', '')
         if order:
@@ -901,8 +972,8 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
             d.rectangle([ax * 4, ay * 4, (ax + 5) * 4 - 1, (ay + 4) * 4 - 1], fill=gold)
             d.rectangle([ax * 4, (ay + 1) * 4, (ax + 5) * 4 - 1, (ay + 2) * 4 - 1], fill=lid)
     hmods = mods_of(nodes[hover]['mod']) if hover >= 0 else []
-    if hmods and not (scouted or node_state(nodes, hover, here) in ('go', 'current')):
-        hmods = []                       # twists not shown yet
+    if hmods and not (scouted or node_state(nodes, hover, here) in ('go', 'current') or nodes[hover]['kind'] == 'boss'):
+        hmods = []                       # twists not shown yet (the boss house's twist always is)
     horder = nodes[hover].get('order', '') if hover >= 0 else ''
     if hmods or horder:
         # map_draw_mod_panel: one "Title: text" line per twist, + the Risky line for a bane house,
@@ -939,8 +1010,15 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
             d.text((x1 + 16, y), otitle, font=F26, fill=GOLD, anchor='lm')
             d.text((x1 + 16 + d.textlength(otitle, font=F26), y + 1), otext, font=F22, fill=GOLD, anchor='lm')
     head = f'Cash ${cash:,}      Lockpicks {picks}      Coins {coins}'
-    panel(24, 24, 24 + d.textlength(head, font=F34) + 48, 92)
+    head_w = d.textlength(head, font=F34)
+    chip = 'N%d' % notoriety
+    chip_w = d.textlength(chip, font=F26) + 24 if notoriety > 0 else 0
+    panel(24, 24, 24 + head_w + 48 + (chip_w + 20 if notoriety > 0 else 0), 92)
     d.text((48, 36), head, font=F34, fill=UI_TEXT)
+    if notoriety > 0:      # map_draw_header: the red-bordered "N3" chip after the coins
+        cx1 = 48 + head_w + 20
+        panel(cx1, 38, cx1 + chip_w, 78, BANE_RED)
+        d.text((cx1 + chip_w / 2, 58), chip, font=F26, fill=BANE_RED, anchor='mm')
     foot = 'Click a lit house to go there' + ('      Town map: every twist shown' if scouted else '')
     if goal:      # map_draw_header: the first runs (global.save.runs < 3) say what the run is for
         foot = 'Goal: reach the Mansion and steal the Diamonds      ' + foot
@@ -1029,19 +1107,33 @@ def main():
     ap.add_argument('--hover', type=int, default=-1)
     ap.add_argument('--scouted', action='store_true')
     ap.add_argument('--write-json', action='store_true', help='--render also writes DIR/map_seedN.json (map_debug_dump format)')
-    ap.add_argument('--first-run', action='store_true', help='the first run (global.save.runs == 0): column 1 is cottages only')
+    ap.add_argument('--first-run', action='store_true', help='the first run: the same as --runs 0')
+    ap.add_argument('--runs', type=int, default=None, help='global.save.runs (default %d)' % TIP_RUNS)
+    ap.add_argument('--notoriety', type=int, default=0, help='the run\'s notoriety level 0-5')
     a = ap.parse_args()
+    runs = a.runs if a.runs is not None else (0 if a.first_run else TIP_RUNS)
+    rules = Rules(runs=runs, notoriety=a.notoriety)
+    a.first_run = rules       # build / check / roll_* take a Rules where they took first_run
     if a.test:
         tries = []; stats = {'cols5': 0, 'cols6': 0, 'mods': 0, 'paths': 0}
-        tw = dict(houses=0, twisted=0, singles=0, single_banes=0, late=0, late_doubles=0, bane_houses=0)
+        tw = dict(houses=0, twisted=0, singles=0, single_banes=0, late=0, late_doubles=0, bane_houses=0,
+                  col2=0, col2_doubles=0)
         check_order_tables()             # Fence Orders: the tables match scr_map.gml and the generators
         od = dict(houses=0, ordered=0, items={}, bounty=0, rooms={})
+        # map_build's tries and map_try_build's kind rolls (map_roll_kinds until map_kinds_ok), per column count
+        retry = {5: [0, 0, 0], 6: [0, 0, 0]}   # maps, build tries, kind rolls
+        fallback = 0
         for s in range(a.test):
-            m, t = build(s, a.first_run)
-            assert m, 'seed %d: no map after 50 tries (the game would use the fixed map)' % s
-            check(m, a.first_run)
+            st = {}
+            m, t = build(s, rules, st)
+            if not m:
+                fallback += 1
+                continue
+            check(m, rules)
             tries.append(t)
-            stats['cols%d' % (m[-1]['col'] - 1)] += 1
+            mid = m[-1]['col'] - 1
+            stats['cols%d' % mid] += 1
+            retry[mid][0] += 1; retry[mid][1] += t; retry[mid][2] += st.get('rolls', 0)
             stats['mods'] += sum(1 for n in m if n['mod'])
             for n in m:
                 if n['kind'] == 'house' and order_items(n['room']):
@@ -1063,28 +1155,44 @@ def main():
                 if len(mods) == 1:
                     tw['singles'] += 1
                     tw['single_banes'] += 1 if mods[0] in BANES else 0
-                if n['col'] >= TWIST_DOUBLE_COL:
+                if n['col'] >= rules.double_col:
                     tw['late'] += 1
                     tw['late_doubles'] += 1 if len(mods) == 2 else 0
+                if n['col'] == 2:
+                    tw['col2'] += 1
+                    tw['col2_doubles'] += 1 if len(mods) == 2 else 0
             stats['paths'] += len(paths(m))
-        print('OK: %d maps checked. build tries avg %.2f max %d; %s; avg twists %.2f, avg paths %.1f' % (
-            a.test, sum(tries) / len(tries), max(tries), {k: v for k, v in stats.items() if k.startswith('cols')},
-            stats['mods'] / a.test, stats['paths'] / a.test))
+        assert not fallback, '%d seed(s): no map after 50 tries (the game would use the fixed map)' % fallback
+        print('OK: %d maps checked (runs %d, notoriety %d%s). build tries avg %.2f max %d; %s; avg twists %.2f, avg paths %.1f' % (
+            a.test, runs, a.notoriety, ', GENTLE' if rules.gentle else '', sum(tries) / len(tries), max(tries),
+            {k: v for k, v in stats.items() if k.startswith('cols')}, stats['mods'] / a.test, stats['paths'] / a.test))
+        for mid in (5, 6):
+            k, t, r = retry[mid]
+            print('   %d-column maps: %d, map_build tries avg %.3f, kind rolls per map avg %.2f' % (
+                mid, k, t / max(1, k), r / max(1, k)))
+        print('   fallback to the fixed map: %d of %d seeds' % (fallback, a.test))
         pc = lambda x, y: 100.0 * x / max(1, y)
-        print('twists: %.1f%% of %d eligible houses have one (expect ~55%%); banes %.1f%% of singles (~50%%%s); '
-              'doubles %.1f%% of houses at col >= %d (~15%%); bane houses %.1f%%' % (
-                  pc(tw['twisted'], tw['houses']), tw['houses'], pc(tw['single_banes'], tw['singles']),
-                  '; fewer on the first run: none in column 1' if a.first_run else '',
-                  pc(tw['late_doubles'], tw['late']), TWIST_DOUBLE_COL, pc(tw['bane_houses'], tw['houses'])))
-        share = pc(od['ordered'], od['houses'])
+        print('twists: %.1f%% of %d eligible houses have one (expect ~%d%%); banes %.1f%% of singles (~50%%%s); '
+              'doubles %.1f%% of houses at col >= %d (~15%%); column-2 doubles %d; bane houses %.1f%%' % (
+                  pc(tw['twisted'], tw['houses']), tw['houses'], round(rules.chance * 100), pc(tw['single_banes'], tw['singles']),
+                  '; fewer on the first runs: none in column 1' + ('-2' if rules.gentle else '') if (rules.first_run or rules.gentle) else '',
+                  pc(tw['late_doubles'], tw['late']), rules.double_col, tw['col2_doubles'], pc(tw['bane_houses'], tw['houses'])))
+        share = tw['twisted'] / max(1, tw['houses'])
+        assert abs(share - rules.chance) < 0.05 or rules.first_run or rules.gentle or a.test < 200, \
+            'twist share %.3f, expected about %.2f' % (share, rules.chance)
+        if a.notoriety >= 1 and a.test >= 200:
+            assert tw['col2_doubles'] > 0, 'N1+: no double twist in column 2'
+        if a.notoriety == 0:
+            assert tw['col2_doubles'] == 0, 'N0: double twist in column 2'
+        oshare = pc(od['ordered'], od['houses'])
         print('orders: %.1f%% of %d eligible houses carry one (expect 45-55%%); avg bounty $%.0f; per room %s' % (
-            share, od['houses'], od['bounty'] / max(1, od['ordered']),
+            oshare, od['houses'], od['bounty'] / max(1, od['ordered']),
             ', '.join('%s %.1f%%' % (r, pc(v[1], v[0])) for r, v in sorted(od['rooms'].items()))))
         for room in sorted(ORDER_ITEMS):
             tot = sum(v for (r, _), v in od['items'].items() if r == room)
             print('   %-12s %s' % (room, ', '.join('%s %.0f%%' % (nm, pc(od['items'].get((room, nm), 0), tot))
                                                   for nm, _, _ in ORDER_ITEMS[room])))
-        assert 45 <= share <= 55, 'order share %.1f%% outside 45-55%%' % share
+        assert 45 <= oshare <= 55, 'order share %.1f%% outside 45-55%%' % oshare
     for s in a.render:
         m, _ = build(s, a.first_run)
         check(m, a.first_run)
@@ -1096,7 +1204,8 @@ def main():
             k = here
             while k != 0:
                 trail.append((prev[k], k)); m[k]['done'] = True; k = prev[k]
-        render(m, out, here=here, trail=trail, scouted=a.scouted, hover=a.hover, seed=s, goal=a.first_run)
+        render(m, out, here=here, trail=trail, scouted=a.scouted, hover=a.hover, seed=s, goal=runs < TIP_RUNS,
+               picks=3 - (1 if a.notoriety >= 2 else 0), notoriety=a.notoriety)
         print('saved', out, ' '.join('%d:%s%s%s' % (i, n['room'] or n['kind'], ('/' + '+'.join(n['mod'])) if n['mod'] else '',
                                                    ('[%s]' % n['order']) if n.get('order') else '') for i, n in enumerate(m)))
         if a.write_json:
