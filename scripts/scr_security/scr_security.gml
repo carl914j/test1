@@ -40,7 +40,7 @@ function security_alarm_start() {
     if (stealth_paused()) return;
     if (global.alarm) return;
     global.alarm = true;
-    global.alarm_timer = ALARM_TIME;
+    global.alarm_timer = security_alarm_time();
     global.run_alarm = true;   // this house had an alarm (phase D: the rating)
 
     // Where the burglar is
@@ -210,6 +210,7 @@ function camera_see_rate(_close) {
         _py = box_cy();
     }
     _rate *= 0.6 + 0.4 * style25_light_at(_px, _py);
+    if (house_mod_is("trigger")) _rate *= TWIST_TRIGGER_SEE;   // "Hair trigger" twist (scr_map)
     return _rate;
 }
 
@@ -591,4 +592,11 @@ function fusebox_draw_prompt(_box) {
         _mid_y = fusebox_panel_y1() - 16;
     }
     prompt_draw(_mid_x, _mid_y, ["E"], ["Hold: cut power"], [c_white]);
+}
+
+/// Seconds from the alarm to the police: ALARM_TIME, or TWIST_TRIGGER_ALARM in a house with
+/// the "Hair trigger" twist (scr_map). Used by security_alarm_start and the BUSTED debrief.
+function security_alarm_time() {
+    if (house_mod_is("trigger")) return TWIST_TRIGGER_ALARM;
+    return ALARM_TIME;
 }

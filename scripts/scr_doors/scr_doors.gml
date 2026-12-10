@@ -258,7 +258,7 @@ function player_use_step() {
             instance_create_depth(0, 0, -100, o_lockpick, { lock: use_target });
         } else if (_press_f && _is_door) {
             // ... or kick a locked door in with F.
-            with (use_target) door_kick();
+            with (use_target) door_kick_try();
         }
     }
 }
@@ -596,4 +596,30 @@ function safe_draw_25() {
     draw_box(_dx - _e, _dy - 2 * _e, _dx + 2 * _e, _dy + _e, make_color_rgb(190, 192, 200), 1);
     draw_box(_dx, _dy - 2 * _e, _dx + _e, _dy - _e, _outline, 1);                    // the mark on the dial
     draw_box(_dx + 5 * _e, _dy - 3 * _e, _dx + 6 * _e, _dy + 3 * _e, HUD_GOLD, 1);  // handle
+}
+
+/// Run by an o_door25 when F kicks it (player_use_step). A door with a bolt left (the
+/// "Deadbolts" twist, scr_map) does not open yet: the kick knocks the bolt off, just as loud
+/// as a real kick, shakes the screen and counts as a kick (it spoils SILENT and GHOST),
+/// and "BOLTED!" pops up. The next kick opens it (door_kick). Uses bolt, door_x1..door_y2.
+function door_kick_try() {
+    if (bolt > 0) {
+        bolt -= 1;
+        var _cx = (door_x1 + door_x2) / 2;
+        var _cy = (door_y1 + door_y2) / 2;
+        stealth_noise(_cx, _cy, DOOR_KICK_RADIUS, DOOR_KICK_LOUD, true);
+        sfx(snd_kick, _cx, _cy);
+        if (!variable_global_exists("run_kicks")) global.run_kicks = 0;
+        global.run_kicks += 1;   // a kick that lands is a kick
+        with (o_world25) shake = max(shake, 6);
+        // "BOLTED!" floats up from where the padlock is drawn (door_draw_lock_mark)
+        var _py = door_y2 - 30 * S25;
+        if (vertical) _py = _cy - 46 * S25;
+        var _popup = instance_create_depth(_cx, _py, -30, o_popup);
+        _popup.text = "BOLTED!";
+        // Kicked in front of a security camera: the alarm (scr_security)
+        if (security_camera_sees_player()) security_alarm_start();
+        return;
+    }
+    door_kick();
 }

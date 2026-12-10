@@ -41,12 +41,13 @@ play, and tell us whatever breaks.
   between the hideout and the mansion, 2-3 stops per column, roads only go one column on (1-2 roads
   out of each stop, never crossing). Column 1 is the tutorial or the cottage; later columns mix the
   townhouse and the penthouse with shops, events (?) and dice dens. Every way through has a shop
-  and 3-4 houses, and never the same stop twice in a row. About half the 2.5D houses have a
-  **twist** (gold diamond by the name; point at the house to read it): *Power cut* (fuse box already
-  off: cameras, lasers and lamps dead), *Big score* (all loot worth 1.5x), *Light sleepers*
-  (sleepers hear you from 1.5x as far). You see the twists of the stops you can go to next; the
-  shop's Town map (or the bus driver event) shows them all. The twist is shown under the house's
-  name when it starts.
+  and 3-4 houses, and never the same stop twice in a row. About half (55%) of the 2.5D houses
+  (cottage, townhouse, penthouse; never the mansion) have a **twist** (a diamond by the name; point
+  at the house to read it). Gold = a boon: *Power cut*, *Big score*, *Spare key*; red = a bane that
+  pays +30% cash and +1 REP at rank B or better: *Light sleepers*, *Hair trigger*, *Deadbolts*. From
+  column 3 a house can have one of each (see section 11). You see the twists of the stops you can go
+  to next; the shop's Town map (or the bus driver event) shows them all. The twists are shown under
+  the house's name when it starts.
 - **0.5 panels** - every HUD panel outside the friend's flat rooms is a dark square-ish panel
   with a thin grey border, white text is a soft white (`draw_panel` / `draw_panel_ui` in `scr_art`).
 - **Hideout** - the den between runs is now a 2.5D room: a planning board (upgrades, start the
@@ -299,11 +300,15 @@ Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
 - [ ] The burglar stands next to the stop you are at (green label). Visited houses have dark windows
       and police tape on the door; stops you can't reach yet are darker with grey labels.
       Footprints show the roads you walked.
-- [ ] A gold diamond next to a house's name = it has a twist; point at it to read it. Buy the Town
-      map in a shop: every house's diamond shows (the footer says so).
+- [ ] A diamond next to a house's name = a twist (gold = boon, red = bane; two diamonds = a double,
+      only from column 3); point at it to read one line per twist, plus the gold "Risky: ..." line
+      on a bane house. Buy the Town map in a shop: every house's diamonds show (the footer says so).
 - [ ] Twists in the house: *Power cut* - cameras and lasers off, darker, the fuse box lever down,
       nobody reacts to a click at the start; *Big score* - item prices 1.5x (results panel total too);
-      *Light sleepers* - sleepers wake from further away (sneak!). The name shows under the house title.
+      *Spare key* - one locked door has no padlock and opens with E; *Light sleepers* - sleepers wake
+      from further away (sneak!); *Hair trigger* - the alarm counts from 6, cameras fill the meter
+      faster; *Deadbolts* - locks have one pin more, the first kick only says BOLTED!. One line per
+      twist under the house title (red for a bane). Full checklist: section 11.
 - [ ] Alt-tab / resize the window on the map: the town picture must come back (it is repainted).
 - [ ] Look for a hitch of a frame or two when the map opens (the town is painted then).
 - [ ] Shop: 5 items, keys 1-5; coins add to "Coins" in the header; the Town map shows OWNED after.
@@ -441,7 +446,10 @@ a room renderer and a path check (everything reachable, patrols clear of walls).
 18. **Stealth balance under the new lighting (0.5)**: worked out on paper (section 8), not
     played. If guards feel quicker right next to floor lamps, that is the lamps' brighter core.
 19. **Twists never seen running**: Power cut (darker ambients via `fusebox_cut(true)` at the
-    first Step), Big score and Light sleepers were only checked by reading the code.
+    first Step), Big score and Light sleepers were only checked by reading the code, and so were
+    the 0.7 twists (Spare key, Hair trigger, Deadbolts, the double twists and the bane payout):
+    `tools/twist_sim.py`, `tools/render_map.py --test` and `tools/reach.py --mod key|bolts` check
+    the numbers and the rules, not the feel. See section 11's checklist.
 20. **Bust debrief seconds (0.6)** are the time to fill an EMPTY eye meter at the moment of the
     bust (same light, distance and stance). If the meter was already half full, you were really
     caught quicker than it says. `tools/bust_sim.py` checks the numbers against section 8.
@@ -672,5 +680,106 @@ dropped at a 100% cut) and no run ever owns more than 2 stealth perks.
 - Safe Ears: "Hold: crack by ear (N s)" shows 2 s per pin.
 - Pick Roll / Fence Friend: lockpicks +2 on the map header at once; the next house sells for 5% more.
 - The owned tags show on the route map under the cash line.
+
+## 11. Boons and banes (0.7)
+
+Twists used to be (almost) all upsides, so the route choice was "take the diamond". Now they come
+in two colours. A **boon** (gold diamond) helps you; a **bane** (red diamond) makes the house
+harder and **pays more**. Every twist uses systems that were already in the game.
+
+**The six twists** (ids in `node.modifier`; where they can appear = `map_mod_valid` in `scr_map`):
+
+| Twist | Kind | What it does | Where |
+|---|---|---|---|
+| Power cut (`power`) | boon | fuse box already off: cameras, lasers and lamps dead, darker | townhouse, penthouse |
+| Big score (`big`) | boon | every item and safe worth 1.5x | cottage, townhouse, penthouse |
+| Spare key (`key`) | boon | the locked door with the fewest pins (ties: leftmost, then topmost) is unlocked: no padlock, E opens it with the normal creak. Cottage: bedroom (2 pins); townhouse: bedroom (x 832); penthouse: closet (x 560) | cottage, townhouse, penthouse |
+| Light sleepers (`light`) | bane | sleepers hear you from 1.5x as far | cottage, townhouse, penthouse |
+| Hair trigger (`trigger`) | bane | the alarm gives `TWIST_TRIGGER_ALARM` = 6 s instead of 10; cameras fill the eye meter x`TWIST_TRIGGER_SEE` = 1.25 faster (25%) | townhouse, penthouse (a camera or a laser) |
+| Deadbolts (`bolts`) | bane | every locked door: +1 pin, and a bolt: the first F kick only says BOLTED! (as loud as a kick, shakes, counts as a kick, sets the alarm off in front of a camera), the second kick opens it | cottage, townhouse, penthouse |
+
+Never the tutorial, never the mansion (the boss house is always the same).
+
+**Rolling** (`map_roll_mods`): one roll r per eligible house. From column `TWIST_DOUBLE_COL` (3) on,
+r < `TWIST_DOUBLE_CHANCE` (0.15) = a **double**: one boon + one bane (never Power cut + Hair
+trigger: the power cut kills the cameras and lasers, so the bane would do nothing; and never Spare
+key + Deadbolts in the cottage: its only locked door is the one the key opens, so no door would be
+left to bolt - the townhouse and penthouse have 2 locked doors, so the pair is real there. Today the
+cottage only stands in column 1, so this is a guard for later maps). Otherwise
+r < `TWIST_CHANCE` (0.55) = one twist, boon or bane 50/50. Never two boons, never two banes. On the
+very first run (`global.save.runs == 0`) column 1 never gets a bane. `node.modifier` is "" (none)
+or an array, boon first: `["big"]`, `["light"]`, `["key", "bolts"]`; everything reads it through
+`map_mods_of`. In the house the list is `global.house_mods` (`house_mod_is("bolts")`);
+`global.house_mod` (the first id) is only kept for old code.
+
+**The payout** (`house_rate` in `scr_score`): a house with a bane, rated rank B or better
+(`TWIST_BANE_RANK` = 2 badges), pays `round(cash x TWIST_BANE_CASH)` (+30%) more and
+`TWIST_BANE_REP` (+1) more REP, on top of the rank's own bonus. Below rank B the bane pays nothing
+extra. `global.results` gets `bane`, `bane_bonus`, `bane_rep`; the results panel shows
+"Bane bonus +$X  +1 REP" (drawn by the results-drama track).
+
+**How it looks.** On the map: one diamond per twist after the name (gold boon, red
+`TWIST_BANE_COLOUR` bane). The hover panel has one "Title: text" line per twist (bane titles red)
+and, for a bane house, a gold line "Risky: +30% cash, +1 REP at rank B or better"; it grows with
+its lines and stays on the screen. In the house: one line per twist under the house name
+(y 232, 272), red for a bane, gold for a boon, with the same fade as the name.
+
+**Macros** (top of `scr_map`): `TWIST_CHANCE` 0.55, `TWIST_DOUBLE_CHANCE` 0.15, `TWIST_DOUBLE_COL` 3,
+`TWIST_BANE_CASH` 0.3, `TWIST_BANE_REP` 1, `TWIST_BANE_RANK` 2, `TWIST_TRIGGER_ALARM` 6,
+`TWIST_TRIGGER_SEE` 1.25, `TWIST_BANE_COLOUR` (235, 64, 52).
+
+**Tools.**
+- `python3 tools/render_map.py --test 300` (and `--first-run`): checks every twist is valid for its
+  room, nothing on the tutorial or the mansion, doubles only from column 3 and always boon + bane,
+  never power + trigger, key + bolts only in a house with 2+ locked doors (not the cottage), no bane
+  in column 1 on the first run. 5000 maps: 54.9% of eligible houses
+  have a twist, 49.7% of single twists are banes, 15.4% of houses from column 3 are doubles.
+  `--render N --scouted --hover K` draws the red diamonds and the multi-line panel.
+- `python3 tools/reach.py h_cottage h_townhouse h_apartment --mod key` / `--mod bolts`: the room with
+  the twist applied (key: prints the door it unlocks; skipped in the mansion). All OK. Note: with the
+  Spare key in the cottage, the Necklace ($250) can be grabbed through the bedroom wall - that was
+  already so once the bedroom lock is picked (room layout, printed as a NOTE).
+  `--mod key+bolts` applies the double (key first): OK in the townhouse and penthouse (1 door left
+  to bolt); a problem in the cottage (nothing left to bolt), which is why it never rolls there.
+- `python3 tools/twist_sim.py`: the tables below, the locked doors left after the Spare key per house
+  (cottage 1 -> 0, townhouse 2 -> 1, penthouse 2 -> 1; 4000 column-3 doubles each: never key + bolts
+  in the cottage), and 20000 rolled maps. Exit 1 on a failure.
+
+Bane payout (extra cash / extra REP):
+
+| Rank | cash $0 | cash $1000 | cash $4000 |
+|---|---|---|---|
+| S, A, B | +$0 +1 REP | +$300 +1 REP | +$1200 +1 REP |
+| C, D | nothing | nothing | nothing |
+
+Hair trigger, seconds for one camera to fill an empty eye meter (`camera_see_rate`):
+
+| light | close 0.1 | close 0.5 | close 0.9 |
+|---|---|---|---|
+| 0.283 (dark) | 3.12 s -> 2.49 s | 1.34 s -> 1.07 s | 0.85 s -> 0.68 s |
+| 0.585 (lit) | 2.66 s -> 2.13 s | 1.14 s -> 0.91 s | 0.73 s -> 0.58 s |
+
+20000 maps: 2.18 bane houses per map; at rank B+ with all the loot a bane house pays about $1390
+extra on average (cottage ~$540, townhouse ~$1410, penthouse ~$1690).
+
+**Check on the first real run:**
+- [ ] Map: red diamonds for banes, gold for boons, two diamonds only from column 3; the hover panel
+      has one line per twist (red bane titles) and the gold "Risky: ..." line on a bane house, and
+      never leaves the screen (try a stop on the far right and one at the top).
+- [ ] The mansion never has a twist; the tutorial never has one; the first run's first house has
+      no red diamond.
+- [ ] Spare key: the chosen door has no padlock, E opens it with the normal creak (no lockpick game).
+- [ ] Deadbolts: the lockpick game says one pin more ("Pin 1 of 3" on the cottage bedroom). The
+      first F says BOLTED!, is loud (sleepers wake up) and shakes the screen; the door stays shut;
+      the second F opens it. The results say "You kicked 2 doors in" and SILENT / GHOST are lost.
+- [ ] Hair trigger: the alarm panel counts down from 6; cameras fill the meter noticeably faster;
+      a bust by the police says "you have 6 s" in the debrief.
+- [ ] Results: the bane line "Bane bonus +$X  +1 REP" shows only at rank B or better, and the cash
+      and REP really go up by that much.
+- [ ] The twist lines under the house name: one per twist, red for a bane, fading with the name.
+- [ ] Empty bane house: leave a red-diamond house without taking anything; it is rank D (every
+      badge is lost), and the results panel shows no bane line (no bane cash, no bane REP).
+- [ ] Balance: is +30% / +1 REP enough to make a red diamond tempting? A bane house left empty is
+      rank D (every badge is lost), so it pays no bane bonus and no bane REP.
 
 Have fun, and good luck staying unseen!
