@@ -168,7 +168,7 @@ decor('rug long', 1256, 372)
 prop('table', 1256, 340)
 prop('chair', 1150, 352)
 prop('chair', 1362, 352, flip=True)
-r.add('o_light25', 1256, 270, radius=90, colour='warm', intensity=0.9)
+r.add('o_light25', 1256, 270, radius=76, colour='warm', intensity=0.9)   # v0.5 art: radius 90 x 0.85 (ART_DIRECTION G6)
 
 # --- Kitchen (x 1568-2288)
 prop('counter', 1680, 240)
@@ -178,7 +178,7 @@ prop('plant', 2120, 222)
 prop('table', 2020, 420)
 prop('chair', 1950, 412)
 prop('chair', 2090, 412, flip=True)
-r.add('o_light25', 2020, 350, radius=70, colour='warm', intensity=0.8)
+r.add('o_light25', 2020, 350, radius=60, colour='warm', intensity=0.8)   # v0.5 art: radius 70 x 0.85 (ART_DIRECTION G6)
 
 # --- Hallway (x 208-2288, y 608-832; props stand against its top wall)
 prop('coat rack', 260, 618)
@@ -191,7 +191,7 @@ prop('plant', 2050, 622)
 prop('bookshelf low', 2200, 638)
 decor('rug long', 1344, 800)
 # The hall light over the entry junction: the camera's patch of the hall is lit (fast, lit route).
-r.add('o_light25', 1344, 680, radius=80, colour='warm', intensity=0.8)
+r.add('o_light25', 1344, 680, radius=68, colour='warm', intensity=0.8)   # v0.5 art: radius 80 x 0.85 (ART_DIRECTION G6)
 
 # --- Bathroom (x 208-560)
 prop('sink', 240, 864)
@@ -251,8 +251,195 @@ r.rect('o_camera25', 1336, 592, 1352, 608, angle_a=205, angle_b=335, sweep_time=
 r.rect('o_fusebox25', 2232, 192, 2256, 208)
 
 # --- Porch light, the exit and the burglar
-r.add('o_light25', 1344, 1272, radius=60, colour='warm')
+r.add('o_light25', 1344, 1272, radius=51, colour='warm')   # v0.5 art: radius 60 x 0.85 (ART_DIRECTION G6)
 r.add('o_exit', 1312, 1376, 2.0, 1.0)
 r.add('o_player', 1330, 1300)
+
+# ======================================================================= v0.5 art: dressing
+# (art track, ART_DIRECTION G10 / 3.5) Walk-over decor only (o_decor25: it never blocks the
+# burglar or the people), plus a few props out in the snow away from the routes.
+# Things hung on a wall stand on the FOOT of their wall: (x, the y of the foot's bottom edge).
+# Living room: a picture by the low bookshelf, a mug on the coffee table
+decor('picture small', 915, 208)
+r.stand('o_decor25', 368, 396, kind='mug')
+# Dining room: a picture, a sconce between the window and the plant, a candle and plates
+decor('picture', 1180, 208)
+decor('wall sconce', 1330, 208)
+decor('candle', 1284, 314)                                    # on the table, clear of the silverware and the talker
+decor('mug', 1228, 320)                                       # a mug, not a plate: a plate looks just like the Silverware loot
+# Kitchen: a shelf and a clock on the back wall, a candle on the table
+decor('wall shelf', 1990, 208)
+decor('wall clock', 2170, 208)                                # between the window (to 2144) and the fuse box (from 2232)
+decor('candle', 2050, 398)
+# Hallway: pictures and a clock along the top wall (no extra lights: the camera's hall)
+decor('picture', 400, 608)
+decor('picture small', 560, 608)
+decor('picture', 1150, 608)
+decor('wall clock', 1780, 608)
+decor('picture', 2140, 608)
+# Bathroom: a sconce over the bath (it had no light)
+decor('wall sconce', 380, 848)
+# Master bedroom: pictures, a candle on the right nightstand, a rug
+decor('picture', 790, 848)
+decor('picture small', 1020, 848)
+decor('candle', 1090, 852)
+decor('rug', 820, 1110)
+# Entry: a picture
+decor('picture small', 1440, 848)
+# Study: a lamp on the desk, a candle on the low bookshelf, a picture, a rug
+decor('table lamp', 2106, 972)                                # art 2094-2120: centre on the desk art (to 2110) so it draws in front; right of the laptop (to 2094)
+decor('candle', 1980, 846)
+decor('picture', 1990, 848)
+decor('rug', 1900, 1120)
+# Outside: porch sconces either side of the front door, a mailbox, pines in the corners
+decor('wall sconce', 1290, 1248)
+decor('wall sconce', 1398, 1248)
+r.stand('o_prop25', 1200, 1330, kind='mailbox')
+r.stand('o_prop25', 80, 1410, kind='pine')
+r.stand('o_prop25', 2440, 1410, kind='pine')
+r.stand('o_prop25', 80, 150, kind='pine')
+
+
+# ======================================================================= v0.5 art: clutter (G10)
+# (art track, review fix) More small things so the rooms get closer to the G10 density: about 1 thing
+# per 10,000 room px2 of floor (corridors about half, to keep them clear) and 1 wall-hung item per
+# 48 art px of back wall. All o_decor25 (walk-over, never blocks), along the walls, in the corners and
+# on tables/desks/dressers, kept away from the patrol routes, the people, the loot, doors, cameras and
+# the fuse box. No new lights, so the stealth numbers (style25_light_at) do not change.
+# "hung" = on the FOOT of the wall above the room; "on <prop>" = on top of that piece of furniture.
+# other (wood) x 200-952, y 192-600: had 15 of 30
+decor('picture', 228, 208)   # hung
+decor('picture small', 284, 208)   # hung
+decor('picture', 600, 208)   # hung
+decor('picture small', 680, 208)   # hung
+decor('picture', 812, 208)   # hung
+decor('wall shelf', 868, 208)   # hung
+decor('mug', 390, 392)   # on coffee table
+decor('vase', 758, 212)   # on cabinet
+decor('plant small', 842, 212)   # on bookshelf low
+decor('vase', 864, 212)   # on bookshelf low
+decor('plant small', 932, 222)   # floor
+decor('books', 236, 246)   # floor
+decor('box', 924, 286)   # floor
+decor('vase', 932, 350)   # floor
+decor('plant small', 220, 358)   # floor
+decor('books', 364, 230)   # floor
+decor('box', 724, 222)   # floor
+decor('vase', 524, 230)   # floor
+# other (wood light) x 952-1560, y 192-600: had 13 of 24
+decor('picture small', 1028, 208)   # hung
+decor('wall clock', 1360, 208)   # hung
+decor('picture small', 1416, 208)   # hung
+decor('picture small', 1516, 208)   # hung
+decor('plant small', 1532, 238)   # floor
+decor('books', 980, 246)   # floor
+decor('box', 1540, 302)   # floor
+decor('vase', 1444, 222)   # floor
+decor('plant small', 972, 350)   # floor
+decor('books', 1156, 230)   # floor
+decor('box', 1348, 222)   # floor
+decor('vase', 1308, 230)   # floor
+decor('crate', 1220, 222)   # floor
+# kitchen (tiles) x 1560-2296, y 192-600: had 9 of 30
+decor('picture', 1908, 208)   # hung
+decor('picture small', 2036, 208)   # hung
+decor('picture small', 2208, 208)   # hung
+decor('jar', 1588, 222)   # floor
+decor('bottle', 1580, 262)   # floor
+decor('plant small', 2196, 222)   # floor
+decor('box', 1588, 382)   # floor
+decor('jar', 2068, 222)   # floor
+decor('bottle', 1964, 222)   # floor
+# other (wood) x 200-2296, y 600-840: had 12 of 50
+decor('picture', 292, 608)   # hung
+decor('wall shelf', 348, 608)   # hung
+decor('picture small', 444, 608)   # hung
+decor('picture', 496, 608)   # hung
+decor('picture small', 708, 608)   # hung
+decor('picture', 760, 608)   # hung
+decor('wall shelf', 816, 608)   # hung
+decor('picture small', 880, 608)   # hung
+decor('picture', 932, 608)   # hung
+decor('picture small', 988, 608)   # hung
+decor('picture small', 1088, 608)   # hung
+decor('picture small', 1372, 608)   # hung
+decor('picture small', 1472, 608)   # hung
+decor('picture', 1524, 608)   # hung
+decor('picture small', 1580, 608)   # hung
+decor('picture small', 1680, 608)   # hung
+decor('plant small', 2182, 620)   # on bookshelf low
+decor('vase', 2204, 620)   # on bookshelf low
+decor('plant small', 220, 630)   # floor
+decor('books', 2276, 630)   # floor
+decor('box', 300, 638)   # floor
+decor('vase', 2156, 638)   # floor
+decor('crate', 364, 630)   # floor
+decor('plant small', 2028, 630)   # floor
+decor('books', 484, 638)   # floor
+decor('box', 580, 638)   # floor
+decor('vase', 1820, 630)   # floor
+decor('crate', 684, 630)   # floor
+decor('plant small', 1740, 630)   # floor
+decor('books', 820, 630)   # floor
+decor('box', 892, 630)   # floor
+decor('plant small', 1604, 630)   # floor
+decor('books', 1508, 630)   # floor
+decor('box', 1012, 638)   # floor
+decor('vase', 1412, 630)   # floor
+# bath (tiles) x 200-568, y 840-1240: had 4 of 14
+decor('picture', 236, 848)   # hung
+decor('picture small', 412, 848)   # hung
+decor('jar', 220, 886)   # floor
+decor('plant small', 484, 878)   # floor
+decor('box', 324, 878)   # floor
+decor('bottle', 220, 982)   # floor
+# bed (carpet) x 568-1176, y 840-1240: had 10 of 24
+decor('picture small', 652, 848)   # hung
+decor('picture', 744, 848)   # hung
+decor('wall clock', 980, 848)   # hung
+decor('picture small', 1060, 848)   # hung
+decor('vase', 690, 852)   # on dresser
+decor('books', 710, 852)   # on dresser
+decor('books', 940, 852)   # on nightstand
+decor('books', 1148, 894)   # floor
+decor('box', 652, 878)   # floor
+decor('plant small', 1156, 934)   # floor
+decor('vase', 764, 878)   # floor
+# other (wood light) x 1176-1512, y 840-1240: had 3 of 13
+decor('plant small', 1492, 894)   # floor
+decor('books', 1204, 894)   # floor
+decor('box', 1428, 870)   # floor
+decor('vase', 1492, 934)   # floor
+decor('crate', 1324, 870)   # floor
+decor('plant small', 1196, 1022)   # floor
+decor('books', 1484, 1030)   # floor
+# other (carpet) x 1512-2296, y 840-1240: had 12 of 31
+decor('picture small', 1916, 848)   # hung
+decor('picture', 2032, 848)   # hung
+decor('wall clock', 2088, 848)   # hung
+decor('picture small', 2144, 848)   # hung
+decor('picture', 2196, 848)   # hung
+decor('picture', 2252, 848)   # hung
+decor('plant small', 1962, 850)   # on bookshelf low
+decor('vase', 1996, 850)   # on bookshelf low
+decor('plant small', 1532, 870)   # floor
+decor('books', 2188, 870)   # floor
+decor('box', 1532, 966)   # floor
+decor('vase', 2268, 990)   # floor
+decor('crate', 2068, 878)   # floor
+decor('plant small', 1932, 870)   # floor
+
+
+# ======================================================================= v0.5 art: G10 lights and rugs
+# (art track, review fix) ART_DIRECTION G10: at least 2 light sources in every room over 4000 art px2
+# and a rug in every room over 3000 art px2. Only walk-over o_decor25, against walls or on furniture,
+# away from loot and patrol paths. Mostly candles (light radius 14 art px, fire, they stay lit after
+# a power cut), so the stealth light (style25_light_at) only changes in a small spot round each one.
+# Bathroom (only the sconce): a candle on the end of the bath
+decor('candle', 410, 856)
+# Entry (only the lamp on the drawers): a sconce on the back wall, left of the archway
+decor('wall sconce', 1256, 848)
+# Kitchen (no rug): a rug under the kitchen table
+decor('rug', 2020, 444)
 
 r.save(order_after='h_cottage')

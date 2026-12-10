@@ -507,7 +507,7 @@ function fusebox_cut() {
     }
     with (o_world25) {
         darkness = min(1, darkness + 0.1);
-        ambient = merge_color(c_white, S25_NIGHT, night ? clamp(darkness, 0, 1) : 0);
+        style25_ambients();   // amb_in / amb_out follow the new darkness (scr_night25)
     }
     stealth_noise(box_cx(), box_y2() + 8, FUSE_NOISE_RADIUS, 1, false, noone, true);   // awake people only
     sfx(snd_fuse_cut, box_cx(), box_y2());

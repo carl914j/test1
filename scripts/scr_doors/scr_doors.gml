@@ -421,7 +421,7 @@ function door_draw() {
             var _leaf_target = style25_hides_player(door_x2, _foot - 46 * S25, _leaf_x2, _foot, _foot) ? 0.45 : 1;
             fade += (_leaf_target - fade) * 0.2;
             draw_sprite_ext(spr_shadow, 0, door_x2 + 26, _foot - 2, 56 / 64, 8 / 64, 0, c_white, 0.35 * fade);
-            style25_part(TopDownHouse_DoorsAndWindows, 131, 2, 26, 46, door_x2, _foot - 46 * S25, false, fade);
+            style25_part(style25_sheet(TopDownHouse_DoorsAndWindows), 131, 2, 26, 46, door_x2, _foot - 46 * S25, false, fade);
         } else {
             var _target = style25_hides_player(door_x1, door_y1 - _h, door_x2, door_y2, door_y2) ? 0.45 : 1;
             fade += (_target - fade) * 0.2;
@@ -456,7 +456,7 @@ function door_draw_slab(_x1, _x2, _y1, _y2, _tall, _alpha) {
 /// A door in a horizontal wall: the wall's face on both sides of the door frame, the frame,
 /// the door (closed, or ajar when open) and the top of the wall over it. _h: wall height.
 function door_draw_front(_h) {
-    var _sheet = TopDownHouse_DoorsAndWindows;
+    var _sheet = style25_sheet(TopDownHouse_DoorsAndWindows);   // the night copy (scr_night25)
     var _gap = door_x2 - door_x1;
     var _scale_x = min(S25, _gap / 32);           // narrow doorways squeeze the door a little
     var _frame_w = 32 * _scale_x;
@@ -476,27 +476,30 @@ function door_draw_front(_h) {
         draw_sprite_part_ext(_sheet, 0, 128, 0, 32, 48, _fx, _top, _scale_x, S25, c_white, fade);
     }
 
-    // The top of the wall over the doorway
+    // The top of the wall over the doorway, with its light front edge (CAP_HI) like the walls'
     draw_box(door_x1, door_y1 - _h, door_x2, door_y2 - _h, S25_CAP, fade);
     draw_box(door_x1, door_y1 - _h, door_x2, door_y1 - _h + S25, S25_CAP_EDGE, fade);
+    draw_box(door_x1, door_y2 - _h - S25, door_x2, door_y2 - _h, S25_CAP_HI, fade);
 }
 
 /// Part of a wall's front face from _s to _t (room x), standing on the floor line _y2.
-/// The pattern lines up with the walls next to it (same as style25_wall_draw).
+/// The pattern lines up with the walls next to it, with the same tint and shading
+/// (same as style25_wall_draw: inner faces darker, top darkened, a shadow along the foot).
 function door_draw_face(_face, _s, _t, _y2, _alpha) {
     if (_t <= _s) return;
     var _h = S25_WALL_H * S25;
     var _cw = _face[3] * S25;
+    var _tint = style25_is_siding(style) ? c_white : S25_FACE_TINT;
     for (var _c = floor(_s / _cw); _c * _cw < _t; _c++) {
         var _a = max(_s, _c * _cw);
         var _b = min(_t, (_c + 1) * _cw);
         if (_b > _a) {
             draw_sprite_part_ext(_face[0], 0, _face[1] + (_a - _c * _cw) / S25, _face[2], (_b - _a) / S25, S25_WALL_H,
-                _a, _y2 - _h, S25, S25, c_white, _alpha);
+                _a, _y2 - _h, S25, S25, _tint, _alpha);
         }
     }
+    style25_face_shade(_s, _t, _y2, _alpha);
     draw_box(_s, _y2 - _h, _t, _y2 - _h + S25, S25_CAP_EDGE, _alpha);   // under the top
-    draw_box(_s, _y2 - S25, _t, _y2, S25_CAP_EDGE, 0.6 * _alpha);       // on the floor
 }
 
 /// Run by o_door25 in Draw End (after the night lighting, so it is easy to see):

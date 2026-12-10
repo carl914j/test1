@@ -171,7 +171,8 @@ G1-G6 and the window part of G7. The middle image of `compare_now_mock_ref.png` 
        set it to `(28,18,21)` `#1c1215` and skip the other rules.
      - **Window glass** (blue above red+10 and green+10, luminance > 110; that is the lavender `#a79bc7` family):
        set it to `(58,66,96) + (L-150)*0.35` per channel (`L` = luminance), so the glass becomes night glass and keeps its highlight stripe.
-     - **Everything else**: desaturate 30 % (`c = c + (L - c) * 0.30`), then multiply by 0.92.
+     - **Everything else**: desaturate 45 % (`c = c + (L - c) * 0.45`), then multiply by 0.88.
+       (Tuned in the art track: 30 % / 0.92 left the floors and fabrics too orange next to the reference.)
   Cost: about 230k pixels, once per game. It runs inside the first Draw Begin, which is fine.
   The sheets have few unique colours (31-178), so you can cache results in a struct keyed by the colour integer.
 - Characters (burglar, NPCs) are **not** graded: they keep their own palettes (see 3.3).

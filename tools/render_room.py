@@ -1,4 +1,7 @@
-# Renders a 2.5D GameMaker room (one with o_world25) to PNG, following scr_style25's drawing rules.
+# Renders a 2.5D GameMaker room (one with o_world25) to PNG, following scr_style25's and scr_night25's drawing rules.
+# v0.5 (ART_DIRECTION.md): graded sheets, two ambients (inside / outside), floor light pools with bulb halos,
+# lit windows, glowing shades / flames / TV / painted decor, darker wall faces and caps. --night prints the
+# luminance stats of the image (or of the --view crop) to compare with ART_DIRECTION 1.2.
 # usage (from the project folder): python3 tools/render_room.py <project root, usually .> <room name> <out.png> [--night] [--view x,y]
 # Approximate: it reimplements floors, walls, props/decor (catalog parsed from scr_style25.gml),
 # lights, items and the player. Any OTHER object is drawn as a labelled box of its instance rect,
@@ -15,17 +18,36 @@ if '--view' in sys.argv: VIEW = tuple(int(v) for v in sys.argv[sys.argv.index('-
 S = 2; WH = 48
 def loadyy(p):
     t = open(p).read(); t = re.sub(r',(\s*[}\]])', r'\1', t); return json.loads(t)
-def sheet(n): return Image.open(glob.glob(f'{P}/sprites/{n}/*.png')[0]).convert('RGBA')
+OUTL = {(0x3e,0x0e,0x0e),(0x4e,0x2d,0x17),(0x63,0x39,0x19),(0x4b,0x2a,0x10),(0x3e,0x18,0x1b),(0x4f,0x1c,0x16),(0x47,0x19,0x0f),(0x56,0x46,0x02)}
+def grade(im):
+    """style25_grade_colour (scr_night25): outlines -> INK, lavender glass -> night glass, the rest 45 % less colour, x0.88."""
+    a = np.asarray(im).astype(np.float32); rgb = a[..., :3].copy()
+    L = (rgb @ np.array([0.299, 0.587, 0.114]))[..., None]
+    out = (rgb + (L - rgb) * 0.45) * 0.88
+    glass = (rgb[..., 2] > rgb[..., 0] + 10) & (rgb[..., 2] > rgb[..., 1] + 10) & (L[..., 0] > 110)
+    out[glass] = np.array([58, 66, 96]) + (L[glass] - 150) * 0.35
+    keys = (a[..., 0].astype(int) << 16) | (a[..., 1].astype(int) << 8) | a[..., 2].astype(int)
+    ol = np.isin(keys, [(r << 16) | (g << 8) | b for r, g, b in OUTL])
+    out[ol] = np.array([28, 18, 21])
+    a[..., :3] = np.clip(np.round(out), 0, 255); return Image.fromarray(a.astype(np.uint8), 'RGBA')
+def sheet(n):
+    im = Image.open(glob.glob(f'{P}/sprites/{n}/*.png')[0]).convert('RGBA')
+    return grade(im) if n in ('TopDownHouse_FurnitureState1', 'TopDownHouse_FloorsAndWalls', 'TopDownHouse_DoorsAndWindows', 'TopDownHouse_SmallItems') else im
 FW = sheet('TopDownHouse_FloorsAndWalls'); DW = sheet('TopDownHouse_DoorsAndWindows')
 SHEETS = {}
 g = open(f'{P}/scripts/scr_style25/scr_style25.gml').read()
+NG = open(f'{P}/scripts/scr_night25/scr_night25.gml').read()
 CAT = {}
 for m in re.finditer(r'(\w+):\s+style25_entry\((\w+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\)', g):
     k, var = m.group(1), m.group(2)
-    CAT[k] = dict(var=var, sx=int(m.group(3)), sy=int(m.group(4)), w=int(m.group(5)), h=int(m.group(6)), foot=int(m.group(7)), flat=False, light=None)
+    CAT[k] = dict(var=var, sx=int(m.group(3)), sy=int(m.group(4)), w=int(m.group(5)), h=int(m.group(6)), foot=int(m.group(7)), flat=False, light=None, hang=0, emit=[], wedge=0, light_k=1.0, key=k)
 for m in re.finditer(r'_cat\.(\w+)\.flat\s*=\s*true', g): CAT[m.group(1)]['flat'] = True
 for m in re.finditer(r'_cat\.(\w+)\.light\s*=\s*\[(-?\d+),\s*(\d+),\s*(\d+),\s*"(\w+)",\s*(\w+)\]', g):
     if m.group(1) in CAT: CAT[m.group(1)]['light'] = (int(m.group(2)), int(m.group(3)), int(m.group(4)), m.group(5))
+for m in re.finditer(r'_cat\.(\w+)\.(hang|wedge)\s*=\s*(\d+)', g): CAT[m.group(1)][m.group(2)] = int(m.group(3))
+for m in re.finditer(r'_cat\.(\w+)\.light_k\s*=\s*([\d.]+)', g): CAT[m.group(1)]['light_k'] = float(m.group(2))
+for m in re.finditer(r'_cat\.(\w+)\.emit\s*=\s*\[(.*)\];', g):
+    CAT[m.group(1)]['emit'] = [[int(v) if re.fullmatch(r'-?\d+', v) else v.strip('"') for v in re.findall(r'"\w+"|-?\d+', part)] for part in re.findall(r'\[([^\[\]]*)\]', m.group(2))]
 VARS = dict(re.findall(r'var\s+(_\w+)\s*=\s*(TopDownHouse_\w+)\s*;', g))
 def made_sheet():
     """The furniture painted at runtime (global.s25_made in style25_assets): beds from style25_bed_rows."""
@@ -39,7 +61,40 @@ def made_sheet():
             for x, c in enumerate(row):
                 if c != '.': im.putpixel((ox + x, y), pal[c] + (255,))
     return im
+DEC = NG[NG.index('function style25_decor_colour'):NG.index('function style25_decor_glows')]
+DEC_PAL = {m.group(1): tuple(int(v) for v in m.group(2, 3, 4)) for m in re.finditer(r'case "(\w)": return make_color_rgb\((\d+),\s*(\d+),\s*(\d+)\)', DEC)}
+DEC_GLOWS = re.search(r'string_pos\(_c, "(\w+)"\)', NG).group(1)
+_dr = NG[NG.index('function style25_decor_rows'):NG.index('function style25_flame_rows')]
+DEC_ROWS = {}
+for m in re.finditer(r'((?:case "\w+":\s*)+)return \[(.*?)\];', _dr, re.S):
+    for k in re.findall(r'case "(\w+)"', m.group(1)): DEC_ROWS[k] = re.findall(r'"([^"]*)"', m.group(2))
+_fr = NG[NG.index('function style25_flame_rows'):NG.index('function style25_paint_decor_rows')]
+FLAME = [re.findall(r'"([^"]*)"', b) for b in re.findall(r'return \[(.*?)\];', _fr, re.S)]
+def paint_rows(rows, pal, mode=0):
+    """style25_paint_decor_rows: mode 0 all pixels, 1 only glowing ones, 2 a 3x3 halo (alpha 0.35) around glowing ones."""
+    im = Image.new('RGBA', (len(rows[0]) + 2, len(rows) + 2), (0, 0, 0, 0))
+    for y, row in enumerate(rows):
+        for x, c in enumerate(row):
+            if c == '.': continue
+            gl = c in DEC_GLOWS
+            if mode == 0 or (mode == 1 and gl): im.putpixel((x + 1, y + 1), pal[c] + (255,))
+            elif mode == 2 and gl:
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1): im.putpixel((x + 1 + dx, y + 1 + dy), pal[c] + (89,))
+    return im
+def decor_sheet(mode):
+    """global.s25_decor (0) / _emit (1) / _glow (2): every catalog kind with sprite -2 at its sx, sy."""
+    im = Image.new('RGBA', (256, 64), (0, 0, 0, 0))
+    for k, e in CAT.items():
+        if e['var'] == '_d':
+            p_ = paint_rows(DEC_ROWS[k], DEC_PAL, mode)
+            im.alpha_composite(p_.crop((1, 1, e['w'] + 1, e['h'] + 1)), (e['sx'], e['sy']))
+    return im
+DECOR_EMIT = None
 def cat_sheet(e):
+    if e['var'] == '_d':
+        if '_d' not in SHEETS: SHEETS['_d'] = decor_sheet(0)
+        return SHEETS['_d']
     if e['var'] == '_m':
         if '_m' not in SHEETS: SHEETS['_m'] = made_sheet()
         return SHEETS['_m']
@@ -72,23 +127,32 @@ def loot_art(name):
         for x, c in enumerate(row):
             if c != '.': im.putpixel((x, y), LOOT_PAL[c] + (255,))
     return im
-snow = Image.new('RGBA', (32, 32), (206, 214, 232, 255))
+snow = Image.new('RGBA', (32, 32), (196, 200, 214, 255))   # style25_assets: SNOW, specks, drifts
 for x in range(32):
     for y in range(32):
-        h = hsh(x, y)
-        if h > 0.93: snow.putpixel((x, y), (236, 241, 250, 255))
-        elif h < 0.06: snow.putpixel((x, y), (184, 194, 218, 255))
+        h = hsh(x, y); drift = 0.5 + 0.5 * (math.sin(x * 2 * math.pi * 2 / 32) * math.sin(y * 2 * math.pi / 32) * 0.6 + 0.4 * math.sin(2 * math.pi * (x + 2 * y) / 32))
+        if h > 0.93: snow.putpixel((x, y), (226, 230, 240, 255))
+        elif h < 0.06: snow.putpixel((x, y), (164, 170, 190, 255))
+        elif drift > 0.8: snow.putpixel((x, y), (176, 180, 198, 255))
+dirt = Image.new('RGBA', (32, 32), (112, 86, 92, 255))   # style25_assets: bare frozen dirt
+for x in range(32):
+    for y in range(32):
+        h = hsh(x + 40, y + 17)
+        if h > 0.95: dirt.putpixel((x, y), (150, 140, 156, 255))
+        elif h < 0.08: dirt.putpixel((x, y), (78, 58, 64, 255))
+        elif h < 0.12: dirt.putpixel((x, y), (132, 108, 112, 255))
+def outdoor_style(st): return 'snow' in st.lower() or 'dirt' in st.lower()
 def box(dr, x1, y1, x2, y2, c):
     if x2 > x1 and y2 > y1: dr.rectangle([x1, y1, x2 - 1, y2 - 1], fill=c)
-sid = Image.new('RGBA', (32, WH), (62, 48, 46, 255)); d = ImageDraw.Draw(sid)
+sid = Image.new('RGBA', (32, WH), (78, 52, 44, 255)); d = ImageDraw.Draw(sid)   # WOOD_EXT, _HI, _LO; STONE, MORTAR
 for py in range(0, WH - 10, 6):
-    box(d, 0, py, 32, py + 1, (74, 58, 54)); box(d, 0, py + 5, 32, py + 6, (44, 33, 33)); j = 6 + (((py // 6) * 11) % 26); box(d, j, py, j + 1, py + 5, (44, 33, 33))
-box(d, 0, WH - 10, 32, WH, (78, 78, 88))
-for yy in (WH - 10, WH - 5, WH - 1): box(d, 0, yy, 32, yy + 1, (50, 50, 58))
-for mx in range(0, 32, 8): box(d, mx, WH - 9, mx + 1, WH - 5, (50, 50, 58)); box(d, mx + 4, WH - 4, mx + 5, WH - 1, (50, 50, 58))
+    box(d, 0, py, 32, py + 1, (96, 66, 54)); box(d, 0, py + 5, 32, py + 6, (40, 26, 26)); j = 6 + (((py // 6) * 11) % 26); box(d, j, py, j + 1, py + 5, (40, 26, 26))
+box(d, 0, WH - 10, 32, WH, (62, 56, 62))
+for yy in (WH - 10, WH - 5, WH - 1): box(d, 0, yy, 32, yy + 1, (34, 28, 34))
+for mx in range(0, 32, 8): box(d, mx, WH - 9, mx + 1, WH - 5, (34, 28, 34)); box(d, mx + 4, WH - 4, mx + 5, WH - 1, (34, 28, 34))
 room = loadyy(f'{P}/rooms/{ROOM}/{ROOM}.yy')
 W, H = room['roomSettings']['Width'], room['roomSettings']['Height']
-img = Image.new('RGBA', (W, H), (26, 24, 40, 255)); dr = ImageDraw.Draw(img)
+img = Image.new('RGBA', (W, H), (40, 38, 50, 255)); dr = ImageDraw.Draw(img)   # VOID
 def part(src, sx, sy, w, h, x, y, flip=False):
     if w <= 0 or h <= 0: return
     p = src.crop((int(sx), int(sy), int(sx + w), int(sy + h))).resize((int(w * S), int(h * S)), Image.NEAREST)
@@ -108,7 +172,7 @@ def floor_draw(st, x1, y1, x2, y2):
     s = st.lower()
     for key, var, sx, sy, sw, sh in FLOORS:
         if key in s:
-            tile(snow if 's25_snow' in var else FW, sx, sy, sw, sh, x1, y1, x2, y2); return
+            tile(snow if 's25_snow' in var else (dirt if 's25_dirt' in var else FW), sx, sy, sw, sh, x1, y1, x2, y2); return
     box(dr, x1, y1, x2, y2, (90, 70, 60))
 FACES = [(m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))) for m in re.finditer(r'string_pos\("(\w+)", _s\) > 0[^\n]*return \[_fw, (\d+), (\d+), (\d+)\]', g)]
 def face_of(st):
@@ -139,51 +203,78 @@ def wall_open(w, side):
         if side == 2 and ox1 < x1 and ox2 >= x1: op = cut(op, oy1, oy2)
         if side == 3 and ox2 > x2 and ox1 <= x2: op = cut(op, oy1, oy2)
     return op
-CAP = (99, 57, 25, 255); EDGE = (58, 32, 14, 255)
+CAP = (52, 44, 56, 255); EDGE = (16, 11, 14, 255); CAPHI = (78, 64, 74, 255)
+WINS = []   # (window centre x, its top y, outside wall?, wall foot y): for the light map and the lit windows
+_FT = {}
+def face_tint(src):
+    """Inner wall faces are drawn with colour (150,138,150): about 0.57 as bright, slightly cool."""
+    k = id(src)
+    if k not in _FT:
+        a = np.asarray(src).astype(np.float32).copy(); a[..., :3] *= np.array([150, 138, 150]) / 255; _FT[k] = Image.fromarray(a.astype(np.uint8), 'RGBA')
+    return _FT[k]
+def shade_box(x1, y1, x2, y2, col, a):
+    if x2 <= x1 or y2 <= y1: return
+    ov = Image.new('RGBA', (int(x2 - x1), int(y2 - y1)), col + (int(round(255 * a)),)); img.alpha_composite(ov, (int(x1), int(y1)))
+def face_shade(s_, t_, y2):
+    """style25_face_shade: the top of the face darkened in bands, a 3-row shadow on the floor under the foot."""
+    top = y2 - WH * S
+    shade_box(s_, top, t_, top + 16 * S, (20, 14, 18), 0.45); shade_box(s_, top + 16 * S, t_, top + 20 * S, (20, 14, 18), 0.25)
+    shade_box(s_, top + 20 * S, t_, top + 24 * S, (20, 14, 18), 0.10)
+    for k_, a_ in enumerate((0.40, 0.22, 0.10)): shade_box(s_, y2 + k_ * S, t_, y2 + (k_ + 1) * S, (16, 10, 14), a_)
+def is_siding(st): return face_of(st)[0] is sid
 def draw_wall(w):
-    st, win, x1, y1, x2, y2 = w; h = WH * S; e = S; f = face_of(st)
-    for s, t in wall_open(w, 1):
+    st, win, x1, y1, x2, y2 = w; h = WH * S; e = S; f = face_of(st); src = f[0] if is_siding(st) else face_tint(f[0])
+    runs = wall_open(w, 1)
+    for s, t in runs:
         cw = f[3] * S
         for c in range(math.floor(s / cw), math.ceil(t / cw)):
             a_ = max(s, c * cw); b_ = min(t, (c + 1) * cw)
-            if b_ > a_: part(f[0], f[1] + (a_ - c * cw) // S, f[2], (b_ - a_) // S, WH, a_, y2 - h)
-        box(dr, s, y2 - h, t, y2 - h + e, EDGE); box(dr, s, y2 - e, t, y2, EDGE); box(dr, s, y2 - h, s + e, y2, EDGE); box(dr, t - e, y2 - h, t, y2, EDGE)
+            if b_ > a_: part(src, f[1] + (a_ - c * cw) // S, f[2], (b_ - a_) // S, WH, a_, y2 - h)
     for k in range(win):
         wx = round((x1 + (x2 - x1) * (k + 0.5) / win) / S) * S
-        part(DW, 131, 51, 26, 29, wx - 13 * S, y2 - h + 8 * S)
+        part(DW, 131, 51, 26, 29, wx - 13 * S, y2 - h + 8 * S); WINS.append((wx, y2 - h + 8 * S, is_siding(st), y2))
+    for s, t in runs:
+        face_shade(s, t, y2)
+        box(dr, s, y2 - h, t, y2 - h + e, EDGE); box(dr, s, y2 - h, s + e, y2, EDGE); box(dr, t - e, y2 - h, t, y2, EDGE)
     box(dr, x1, y1 - h, x2, y2 - h, CAP)
+    for s, t in runs: box(dr, s, y2 - h - e, t, y2 - h, CAPHI)
     for a, b in wall_open(w, 0): box(dr, a, y1 - h, b, y1 - h + e, EDGE)
     for a, b in wall_open(w, 2): box(dr, x1, a - h, x1 + e, b - h, EDGE)
     for a, b in wall_open(w, 3): box(dr, x2 - e, a - h, x2, b - h, EDGE)
 shadow = Image.new('L', (64, 64), 0); ImageDraw.Draw(shadow).ellipse([4, 4, 60, 60], fill=255); shadow = shadow.filter(ImageFilter.GaussianBlur(6))
-def draw_shadow(cx, cy, w, h, a):
-    m = shadow.resize((max(1, int(w)), max(1, int(h)))); sh = Image.new('RGBA', m.size, (0, 0, 0, 0)); sh.putalpha(m.point(lambda v: int(v * a)))
+def draw_shadow(cx, cy, w, h, a, col=(0, 0, 0)):
+    m = shadow.resize((max(1, int(w)), max(1, int(h)))); sh = Image.new('RGBA', m.size, col + (0,)); sh.putalpha(m.point(lambda v: int(v * a)))
     img.alpha_composite(sh, (max(0, int(cx - w / 2)), max(0, int(cy - h / 2))))
-draws = []; lights = []; propl = []; warnings = []
+draws = []; lights = []; propl = []; warnings = []   # lights: (x, pool y, radius, colour, intensity, bulb y)
 for i in insts:
     o = i['objectId']['name']; pr = props(i); x1, y1, x2, y2 = rect(i)
     if o == 'o_floor25':
-        st = pr.get('style', 'wood'); draws.append((65 if 'snow' in st.lower() else 60, lambda st=st, a=(x1, y1, x2, y2): floor_draw(st, *a)))
+        st = pr.get('style', 'wood'); draws.append((65 if 'snow' in st.lower() else (64 if 'dirt' in st.lower() else 60), lambda st=st, a=(x1, y1, x2, y2): floor_draw(st, *a)))
     elif o in ('o_prop25', 'o_decor25'):
         kind = pr.get('kind', 'sofa' if o == 'o_prop25' else 'rug'); key = kind.strip().lower().replace(' ', '_')
         if key not in CAT: warnings.append(f'unknown kind "{kind}" at {x1},{y1}'); key = 'table'
         L = CAT[key]; flip = pr.get('flip', 'False') == 'True'
         ax = round(((x1 + x2) / 2) / S) * S; ay = round(y2 / S) * S
         ax1 = ax - (L['w'] // 2) * S
-        r = dict(obj=o, L=L, flip=flip, x1=ax1, y1=ay - L['h'] * S, x2=ax1 + L['w'] * S, y2=ay, depth=55 if L['flat'] else -ay)
+        ay2 = ay - L['hang'] * S   # things on a wall are raised up its face (style25_prop_create)
+        r = dict(obj=o, L=L, flip=flip, x1=ax1, y1=ay2 - L['h'] * S, x2=ax1 + L['w'] * S, y2=ay2, ay=ay, light=None,
+                 depth=55 if L['flat'] else (-ay - 1 if L['hang'] else -ay))
         propl.append(r)
         if L['light']:
-            ox, oh, rad, col = L['light']; lights.append(((ax1 + r['x2']) / 2 + (-ox if flip else ox) * S, ay - oh * S, rad, col, 1))
+            ox, oh, rad, col = L['light']; lx = (ax1 + r['x2']) / 2 + (-ox if flip else ox) * S
+            pool, bulb = ay - min(oh, 6) * S, ay - oh * S
+            if L['hang']: pool, bulb = ay + 6 * S, r['y1'] + 3 * S
+            r['light'] = (lx, pool, rad, col, L['light_k'], bulb); lights.append(r['light'])
     elif o == 'o_light25':
-        lights.append((x1, y1, float(pr.get('radius', 80)), pr.get('colour', 'warm'), float(pr.get('intensity', 1))))
+        lights.append((x1, y1, float(pr.get('radius', 80)), pr.get('colour', 'warm'), float(pr.get('intensity', 1)), y1))
 for r in propl:
-    if r['obj'] == 'o_decor25' and not r['L']['flat']:
+    if r['obj'] == 'o_decor25' and not r['L']['flat'] and not r['L']['hang']:
         dx = (r['x1'] + r['x2']) / 2; dy = r['y2'] - 1
         for q in propl:
             if q['obj'] == 'o_prop25' and q['x1'] <= dx < q['x2'] and q['y1'] <= dy < q['y2']: r['depth'] = min(r['depth'], q['depth'] - 1)
     def dp(r=r):
         L = r['L']
-        if not L['flat']: draw_shadow((r['x1'] + r['x2']) / 2, r['y2'] - max(6, L['foot']) * S * 0.5, (r['x2'] - r['x1']) * 1.0, max(6, L['foot']) * S * 1.25, 0.35)
+        if not L['flat'] and not L['hang']: draw_shadow((r['x1'] + r['x2']) / 2, r['y2'] - max(6, L['foot']) * S * 0.5, (r['x2'] - r['x1']) * 1.0, max(6, L['foot']) * S * 1.25, 0.45, (10, 6, 10))
         part(cat_sheet(L), L['sx'], L['sy'], L['w'], L['h'], r['x1'], r['y1'], r['flip'])
     draws.append((r['depth'], dp))
 for w in walls: draws.append((-w[5], lambda w=w: draw_wall(w)))
@@ -207,17 +298,17 @@ def draw_door(pr, x1, y1, x2, y2):
         ly = (y1 + y2) / 2 - 46 * S
     else:
         gap = x2 - x1; scx = min(S, gap / 32); fw = 32 * scx; fx = snap((x1 + x2) / 2 - fw / 2); top = y2 - h
-        f = face_of(pr.get('style', 'olive'))
+        st = pr.get('style', 'olive'); f = face_of(st); src = f[0] if is_siding(st) else face_tint(f[0])
         for s_, t_ in ((x1, fx), (fx + fw, x2)):
             if t_ <= s_: continue
             cw = f[3] * S
             for c in range(math.floor(s_ / cw), math.ceil(t_ / cw)):
                 a_ = max(s_, c * cw); b_ = min(t_, (c + 1) * cw)
-                if b_ > a_: part(f[0], f[1] + (a_ - c * cw) // S, f[2], (b_ - a_) // S, WH, a_, top)
-            box(dr, s_, top, t_, top + e, EDGE)
+                if b_ > a_: part(src, f[1] + (a_ - c * cw) // S, f[2], (b_ - a_) // S, WH, a_, top)
+            face_shade(s_, t_, y2); box(dr, s_, top, t_, top + e, EDGE)
         for sx in (96, 128):
             p_ = DW.crop((sx, 0, sx + 32, 48)).resize((int(fw), 48 * S), Image.NEAREST); img.alpha_composite(p_, (int(fx), int(top)))
-        box(dr, x1, y1 - h, x2, y2 - h, CAP); box(dr, x1, y1 - h, x2, y1 - h + e, EDGE)
+        box(dr, x1, y1 - h, x2, y2 - h, CAP); box(dr, x1, y1 - h, x2, y1 - h + e, EDGE); box(dr, x1, y2 - h - e, x2, y2 - h, CAPHI)
         ly = y2 - 30 * S
     if pr.get('locked', 'False') == 'True':   # padlock (drawn after the lighting in the game)
         rows = ["..ooo..", ".o...o.", ".o...o.", "ooooooo", "oyyyyyo", "oyyoyyo", "oyyoyyo", "oYYYYYo", "ooooooo"]
@@ -373,24 +464,100 @@ for i in insts:
         label = o + ('' if not pr else ' ' + ','.join(f'{k}={v}' for k, v in list(pr.items())[:3]))
         draws.append((-y2 - 0.5, lambda a=(x1, y1, x2, y2), col=col, label=label: (dr.rectangle([a[0], a[1], a[2] - 1, a[3] - 1], outline=col + (255,), width=2), dr.text((a[0] + 2, a[1] - 11), label, fill=col + (255,)))))
 for dpt, fn in sorted(draws, key=lambda t: -t[0]): fn()
+def falloff(t): return 0.6 * np.clip(1 - t, 0, 1) ** 2 + 0.4 * np.clip(1 - t / 0.35, 0, 1) ** 2   # style25_falloff
+def lum_stats(im):
+    a = np.asarray(im.convert('RGB')).astype(np.float32); L = a @ np.array([0.299, 0.587, 0.114])
+    return L.mean(), [float(np.percentile(L, q)) for q in (10, 50, 90, 99)]
 if NIGHT:
-    COLS = {'warm': (255, 190, 120), 'fire': (255, 140, 60), 'cool': (140, 170, 255), 'tv': (120, 160, 255), 'white': (255, 245, 230)}
+    # --- the light map (style25_light_map in scr_night25)
+    COLS = {'warm': (255, 176, 96), 'fire': (255, 150, 64), 'cool': (120, 150, 230), 'tv': (110, 150, 255), 'white': (255, 236, 200)}
     w_ = next((i for i in insts if i['objectId']['name'] == 'o_world25'), None)
     dk = float(props(w_).get('darkness', 0.75)) if w_ else 0.75
-    amb = np.array([255 + (c - 255) * dk for c in (40, 48, 92)]) / 255
-    lm = np.zeros((H, W, 3), dtype=np.float32); lm[:] = amb
+    K = (1 - min(max(dk, 0), 1)) / 0.25
+    AMB_IN = np.minimum(255, np.array([80, 66, 84]) * K) / 255; AMB_OUT = np.minimum(255, np.array([46, 42, 58]) * K) / 255
+    lm = np.zeros((H, W, 3), dtype=np.float32); lm[:] = AMB_OUT
+    def amb(x1, y1, x2, y2, v): lm[max(0, int(y1)):max(0, int(y2)), max(0, int(x1)):max(0, int(x2))] = v
+    for i in insts:
+        if i['objectId']['name'] == 'o_floor25' and not outdoor_style(props(i).get('style', 'wood')): amb(*rect(i), AMB_IN)
+    for w in walls: amb(w[2], w[3] - WH * S, w[4], w[5], AMB_OUT if is_siding(w[0]) else AMB_IN)
+    for i in insts:
+        if i['objectId']['name'] == 'o_door25' and props(i).get('vertical', 'False') != 'True':
+            x1, y1, x2, y2 = rect(i); amb(x1, y1 - WH * S, x2, y2, AMB_OUT if is_siding(props(i).get('style', 'olive')) else AMB_IN)
     yy, xx = np.mgrid[0:H, 0:W]
-    for x, y, rad, col, inten in lights:
-        R = rad * S; v = np.clip(1 - np.sqrt((xx - x) ** 2 + (yy - y) ** 2) / R, 0, 1) ** 2
-        lm += v[..., None] * np.array(COLS.get(col, COLS['warm'])) / 255 * inten
+    def add_blob(x, y, rx, ry, col, a):
+        x0, x1_, y0, y1_ = int(max(0, x - rx)), int(min(W, x + rx + 1)), int(max(0, y - ry)), int(min(H, y + ry + 1))
+        if x1_ <= x0 or y1_ <= y0: return
+        d = np.sqrt(((xx[y0:y1_, x0:x1_] - x) / rx) ** 2 + ((yy[y0:y1_, x0:x1_] - y) / ry) ** 2)
+        lm[y0:y1_, x0:x1_] += falloff(d)[..., None] * np.array(col) / 255 * a
+    for x, y, rad, col, inten, by in lights: add_blob(x, y, rad * S, rad * S, COLS.get(col, COLS['warm']), inten)
+    for wx, wy, outside, fy in WINS:
+        if outside: add_blob(wx, fy + 10 * S, 22 * S, 10 * S, (255, 170, 90), 0.45)
+        else: add_blob(wx, fy, 36 * S, 36 * S, (120, 150, 230), 0.18)
+    for r in propl:   # street lamp wedges (style25_prop_wedge)
+        if r['L']['wedge'] and r['light']:
+            lx, _, _, col, inten, by = r['light']; c_ = np.array(COLS.get(col, COLS['warm'])) / 255
+            fy = r['y2'] + 6 * S; half = r['L']['wedge'] * S / 2
+            for y in range(int(by), int(fy)):
+                t = (y - by) / max(1, fy - by); hw = half * t; k_ = 0.30 * inten * (1 - 0.5 * t)
+                lm[y, int(max(0, lx - hw)):int(min(W, lx + hw))] += c_ * k_
     arr = np.asarray(img).astype(np.float32) / 255; arr[..., :3] *= np.clip(lm, 0, 1)
     img = Image.fromarray((np.clip(arr, 0, 1) * 255).astype(np.uint8), 'RGBA')
+    # --- the emissive pass (style25_emissive_pass): halos, lit windows, glowing parts of props
+    add = np.zeros((H, W, 3), dtype=np.float32)
+    def add_halo(x, y, r, col, a):
+        x0, x1_, y0, y1_ = int(max(0, x - r)), int(min(W, x + r + 1)), int(max(0, y - r)), int(min(H, y + r + 1))
+        if x1_ <= x0 or y1_ <= y0: return
+        d = np.sqrt((xx[y0:y1_, x0:x1_] - x) ** 2 + (yy[y0:y1_, x0:x1_] - y) ** 2) / r
+        add[y0:y1_, x0:x1_] += falloff(d)[..., None] * np.array(col) / 255 * a
+    for x, y, rad, col, inten, by in lights: add_halo(x, by, min(0.3 * rad, 28) * S, COLS.get(col, COLS['warm']), 0.30 * inten)
+    LIT = Image.new('RGBA', (26, 29), (28, 18, 21, 255)); ld = ImageDraw.Draw(LIT)
+    box(ld, 1, 1, 25, 28, (92, 58, 40)); box(ld, 3, 3, 23, 25, (60, 38, 28))
+    for q in ((3, 3, 12, 13), (14, 3, 23, 13), (3, 16, 12, 25), (14, 16, 23, 25)):
+        box(ld, *q, (255, 196, 120)); box(ld, q[0], q[1], q[2], q[1] + 1, (255, 226, 170)); box(ld, q[0], q[1], q[0] + 1, q[3], (255, 226, 170))
+    box(ld, 0, 25, 26, 26, (28, 18, 21)); box(ld, 0, 28, 26, 29, (28, 18, 21))
+    LIT.putalpha(int(255 * 0.9))
+    for wx, wy, outside, fy in WINS:
+        if outside:
+            img.alpha_composite(LIT.resize((52, 58), Image.NEAREST), (int(wx - 26), int(wy)))
+            add_halo(wx, wy + 13 * S, 20 * S, (255, 170, 90), 0.25)
+    EMIT = decor_sheet(1); GLOW = decor_sheet(2)
+    flame = paint_rows(FLAME[0], DEC_PAL).crop((1, 1, 11, 7))
+    for r in propl:
+        L = r['L']
+        for prt in L['emit']:
+            kind = prt[0]
+            if kind == 'painted':
+                g_ = GLOW.crop((L['sx'], L['sy'], L['sx'] + L['w'], L['sy'] + L['h'])).resize((L['w'] * S, L['h'] * S), Image.NEAREST)
+                e_ = EMIT.crop((L['sx'], L['sy'], L['sx'] + L['w'], L['sy'] + L['h'])).resize((L['w'] * S, L['h'] * S), Image.NEAREST)
+                if r['flip']: g_ = g_.transpose(Image.FLIP_LEFT_RIGHT); e_ = e_.transpose(Image.FLIP_LEFT_RIGHT)
+                ga = np.asarray(g_).astype(np.float32) / 255; x0, y0 = int(r['x1']), int(r['y1'])
+                hh, ww = min(ga.shape[0], H - y0), min(ga.shape[1], W - x0)
+                if hh > 0 and ww > 0 and x0 >= 0 and y0 >= 0: add[y0:y0 + hh, x0:x0 + ww] += ga[:hh, :ww, :3] * ga[:hh, :ww, 3:4]
+                img.alpha_composite(e_, (x0, y0)) if x0 >= 0 and y0 >= 0 else None
+                continue
+            pw = 10 if kind == 'flame' else prt[3]
+            px = (L['w'] - prt[1] - pw) if r['flip'] else prt[1]; x = r['x1'] + px * S; y = r['y1'] + prt[2] * S
+            if kind == 'shade':
+                src = cat_sheet(L).crop((L['sx'] + prt[1], L['sy'] + prt[2], L['sx'] + prt[1] + prt[3], L['sy'] + prt[2] + prt[4])).resize((prt[3] * S, prt[4] * S), Image.NEAREST)
+                if r['flip']: src = src.transpose(Image.FLIP_LEFT_RIGHT)
+                sa = np.asarray(src).astype(np.float32) / 255
+                add[int(y):int(y) + sa.shape[0], int(x):int(x) + sa.shape[1]] += sa[..., :3] * np.array([255, 176, 96]) / 255 * sa[..., 3:4] * 0.5
+            elif kind == 'flame':
+                img.alpha_composite(flame.resize((20, 12), Image.NEAREST), (int(x), int(y)))
+                add_halo(x + 5 * S, y + 3 * S, 12 * S, (255, 150, 64), 0.35)
+            elif kind == 'screen':
+                shade_box(x, y, x + prt[3] * S, y + prt[4] * S, (110, 150, 255), 0.6)
+    arr = np.asarray(img).astype(np.float32); arr[..., :3] += add * 255
+    img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), 'RGBA')
 dr = ImageDraw.Draw(img)
 for fn in late: fn()
 if VIEW:
     vx = min(max(0, VIEW[0] - 480), max(0, W - 960)); vy = min(max(0, VIEW[1] - 270), max(0, H - 540))
     img = img.crop((vx, vy, vx + 960, vy + 540))
 img.save(OUT)
+if NIGHT:
+    mean, pct = lum_stats(img)
+    print('luminance mean %.1f, p10/50/90/99 %s (ART_DIRECTION 1.2 target: mean 26-38, median 20-35, p99 90-130)' % (mean, '/'.join('%.0f' % v for v in pct)))
 print(f'saved {OUT} ({W}x{H}), {len(insts)} instances, {len(lights)} lights')
 for w in warnings: print('WARNING', w)
 if other_names: print('drawn as labelled boxes:', ', '.join(other_names))

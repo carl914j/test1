@@ -20,7 +20,7 @@ if (!sorted) {
     // Safes stand on the floor like furniture.
     with (o_safe) depth = -box_y2();
     with (o_decor25) {
-        if (!look.flat) {
+        if (!look.flat && look.hang == 0) {   // things hung on a wall stay in front of their wall
             var _dx = (art_x1 + art_x2) / 2;
             var _dy = art_y2 - 1;
             var _decor_depth = depth;
@@ -35,11 +35,12 @@ if (!sorted) {
 // Snow. The flake sprite is made in the first Draw Begin, so start the snow after that.
 if (snow && snow_sys == -1 && variable_global_exists("s25_ready")) {
     snow_sys = part_system_create();
-    part_system_depth(snow_sys, -14100);   // in front of the lighting, so it stays bright
+    part_system_automatic_draw(snow_sys, false);   // drawn by o_world25's Draw (style25_snow_draw), only outside
     snow_type = part_type_create();
     part_type_sprite(snow_type, global.s25_flake, false, false, false);
     part_type_size(snow_type, 1, 2, 0, 0);
-    part_type_alpha3(snow_type, 0, 0.85, 0);
+    part_type_alpha3(snow_type, 0, 0.55, 0);
+    part_type_colour1(snow_type, make_color_rgb(200, 200, 215));
     part_type_speed(snow_type, 0.5, 1.1, 0, 0);
     part_type_direction(snow_type, 255, 285, 0, 3);
     part_type_life(snow_type, 240, 420);

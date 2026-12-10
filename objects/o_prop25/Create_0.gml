@@ -5,7 +5,9 @@
 ///        bookshelf dark, bookshelf low, clock, fireplace, floor lamp, plant, coat rack,
 ///        mirror, wardrobe, dresser, drawers, cabinet, nightstand, tv desk, ironing board,
 ///        fridge, stove, counter, table, desk, chair, bath, toilet, sink,
-///        bed single, bed double (headboard on the left; flip puts it on the right). A sleeper
+///        crate, toolbox, tyre, mailbox, barrel_fire (lit), street_lamp (lit), pine, xmas_tree
+///        (lit), fence, fence_side, bed single, bed double (headboard on the left; flip puts it
+///        on the right). A sleeper
 ///        (o_npc25) whose feet are on a bed is drawn lying on top of it.
 /// flip - mirror it left to right
 /// Lamps, the fireplace and the TV light up by themselves.
@@ -19,4 +21,6 @@ art_x1 = 0;
 art_y1 = 0;
 art_x2 = 0;
 art_y2 = 0;
+my_light = noone;     // the o_light25 a lamp or fire makes (style25_prop_create)
+my_light_full = 1;    // that light's full intensity (its glowing parts fade with it, scr_night25)
 style25_prop_create();

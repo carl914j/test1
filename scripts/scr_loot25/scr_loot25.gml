@@ -96,7 +96,7 @@ function loot25_look(_item_name) {
 /// The colours of the letters in loot25_rows.
 function loot25_colour(_c) {
     switch (_c) {
-        case "o": return make_color_rgb(62, 24, 27);     // outline (the same as the art sheets')
+        case "o": return make_color_rgb(28, 18, 21);     // outline (INK, like the graded art sheets')
         case "y": return make_color_rgb(240, 190, 60);   // gold
         case "Y": return make_color_rgb(184, 128, 40);   // gold, dark
         case "w": return make_color_rgb(255, 238, 150);  // gold, shine
@@ -174,8 +174,8 @@ function loot25_draw() {
 
     draw_sprite_ext(spr_shadow, 0, _fx, _fy - 1, (_w + 6) / 64, 8 / 64, 0, c_white, 0.4);
 
-    var _spr = look25.spr;
-    if (_spr == -1) _spr = global.s25_loot;   // painted at runtime (loot25_paint)
+    var _spr = style25_sheet(look25.spr);     // the night copy of TopDownHouse_SmallItems (scr_night25)
+    if (look25.spr == -1) _spr = global.s25_loot;   // painted at runtime (loot25_paint)
     var _x1 = _fx - floor(look25.w / 2) * S25;
     style25_part(_spr, look25.sx, look25.sy, look25.w, look25.h, _x1, _fy - _h - _lift, false, 1);
 }

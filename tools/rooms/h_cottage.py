@@ -126,7 +126,7 @@ prop('plant', 610, 222)
 prop('table', 300, 400)
 prop('chair', 232, 394)
 prop('chair', 368, 394, flip=True)
-r.add('o_light25', 300, 330, radius=70, colour='warm', intensity=0.8)
+r.add('o_light25', 300, 330, radius=60, colour='warm', intensity=0.8)   # v0.5 art: radius 70 x 0.85 (ART_DIRECTION G6)
 
 # --- Bedroom (x 656-1328, y 208-528)
 prop('wardrobe', 690, 228)
@@ -178,8 +178,101 @@ r.stand('o_npc25', 440, 326, kind='patrol', facing='up', outfit='house',
         route='440,320,3; 440,660,4')
 
 # --- Porch light, the exit and the burglar
-r.add('o_light25', 592, 1000, radius=60, colour='warm')
+# (v0.5 art: the bare porch light is now a wall sconce beside the door, see the dressing below)
 r.add('o_exit', 560, 1136, 2.0, 1.0)
 r.add('o_player', 578, 1060)
+
+# ======================================================================= v0.5 art: dressing
+# (art track, ART_DIRECTION G10 / 3.5) Walk-over decor only (o_decor25: it never blocks the
+# burglar or the patrol), plus pines and a fence out in the snow away from the routes.
+# Things hung on a wall stand on the FOOT of their wall: (x, the y of the foot's bottom edge).
+# Kitchen: a shelf and a clock on the back wall, a candle and a plate on the table, a rug
+decor('wall shelf', 560, 208)
+decor('wall clock', 250, 208)
+decor('candle', 268, 368)
+# (no plate: the table is full with the candle, the Cash and the Wine, and a plate here covered the Cash)
+decor('rug oval', 300, 424)
+# Bedroom: pictures on the back wall, a sconce by the desk, a rug, a mug on the desk
+decor('picture', 760, 208)
+decor('wall clock', 1250, 208)
+decor('wall sconce', 1100, 208)
+decor('rug', 1150, 420)
+decor('mug', 1244, 262)
+# Living room: pictures either side, a mug and a book on the coffee table
+decor('picture small', 380, 544)
+decor('picture', 720, 544)
+decor('mug', 548, 712)
+decor('book open', 574, 714)
+decor('books', 985, 812)
+# Bathroom: a sconce between the toilet and the sink
+decor('wall sconce', 1225, 544)
+decor('jar', 1100, 552)
+# Outside: the porch light is a sconce beside the front door (it replaces the bare light
+# above), a mailbox, pines in the corners and a low fence along the bottom of the yard.
+decor('wall sconce', 536, 976)
+r.stand('o_prop25', 470, 1070, kind='mailbox')
+r.stand('o_prop25', 70, 1180, kind='pine')
+r.stand('o_prop25', 1470, 1180, kind='pine')
+r.stand('o_prop25', 1470, 300, kind='pine')
+for _x in range(704, 1472, 64):
+    r.stand('o_prop25', _x + 32, 1208, kind='fence')
+    r.stand('o_decor25', _x + 32, 1208, kind='string lights')
+
+
+# ======================================================================= v0.5 art: clutter (G10)
+# (art track, review fix) More small things so the rooms get closer to the G10 density: about 1 thing
+# per 10,000 room px2 of floor (corridors about half, to keep them clear) and 1 wall-hung item per
+# 48 art px of back wall. All o_decor25 (walk-over, never blocks), along the walls, in the corners and
+# on tables/desks/dressers, kept away from the patrol routes, the people, the loot, doors, cameras and
+# the fuse box. No new lights, so the stealth numbers (style25_light_at) do not change.
+# "hung" = on the FOOT of the wall above the room; "on <prop>" = on top of that piece of furniture.
+# kitchen (tiles) x 200-648, y 192-536: had 12 of 15
+decor('picture small', 508, 208)   # hung
+decor('picture small', 608, 208)   # hung
+decor('jar', 628, 246)   # floor
+decor('bottle', 564, 222)   # floor
+decor('crate', 228, 278)   # floor
+# bed (carpet) x 648-1336, y 192-536: had 13 of 23
+decor('picture', 868, 208)   # hung
+decor('picture small', 964, 208)   # hung
+decor('picture', 1016, 208)   # hung
+decor('picture small', 1072, 208)   # hung
+decor('vase', 750, 212)   # on dresser
+decor('books', 770, 212)   # on dresser
+decor('books', 920, 212)   # on nightstand
+decor('books', 1060, 212)   # on nightstand
+decor('books', 1200, 250)   # on desk
+decor('mug', 1220, 250)   # on desk
+decor('books', 1316, 246)   # floor
+decor('plant small', 668, 254)   # floor
+decor('books', 796, 222)   # floor
+decor('box', 1156, 230)   # floor
+# other (wood) x 200-1016, y 536-968: had 17 of 35
+decor('picture', 236, 544)   # hung
+decor('picture small', 580, 544)   # hung
+decor('picture small', 760, 544)   # hung
+decor('vase', 960, 548)   # on cabinet
+decor('books', 220, 582)   # floor
+decor('box', 364, 566)   # floor
+decor('vase', 220, 710)   # floor
+decor('crate', 756, 566)   # floor
+decor('plant small', 484, 566)   # floor
+decor('books', 708, 566)   # floor
+decor('box', 580, 566)   # floor
+# bath (tiles) x 1016-1336, y 536-968: had 6 of 13
+decor('picture', 1060, 544)   # hung
+decor('wall shelf', 1116, 544)   # hung
+decor('bottle', 1316, 566)   # floor
+decor('jar', 1308, 686)   # floor
+decor('plant small', 1308, 766)   # floor
+
+
+# ======================================================================= v0.5 art: G10 lights and rugs
+# (art track, review fix) ART_DIRECTION G10: at least 2 light sources in every room over 4000 art px2
+# and a rug in every room over 3000 art px2. Only walk-over o_decor25, against walls or on furniture,
+# away from loot and patrol paths. Mostly candles (light radius 14 art px, fire, they stay lit after
+# a power cut), so the stealth light (style25_light_at) only changes in a small spot round each one.
+# Bathroom (only the sconce): a candle on the end of the bath
+decor('candle', 1070, 556)
 
 r.save(order_after='test25')

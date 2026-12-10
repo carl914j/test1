@@ -27,9 +27,21 @@
 #macro S25_VIEW_W 960     // camera size in room pixels (shown at 2x on a 1920x1080 screen)
 #macro S25_VIEW_H 540
 
-#macro S25_CAP      make_color_rgb(99, 57, 25)    // top of a wall
-#macro S25_CAP_EDGE make_color_rgb(58, 32, 14)    // outline around the top of a wall
-#macro S25_NIGHT    make_color_rgb(40, 48, 92)    // colour of the darkness
+// Colours (ART_DIRECTION.md section 3.0, "pre-light": the light map darkens them at night)
+#macro S25_CAP      make_color_rgb(52, 44, 56)    // top of a wall (CAP), near-black once lit by the night
+#macro S25_CAP_EDGE make_color_rgb(16, 11, 14)    // outline around the top of a wall (CAP_EDGE)
+#macro S25_CAP_HI   make_color_rgb(78, 64, 74)    // 1 art px line along the cap's edge facing the camera (CAP_HI)
+#macro S25_INK      make_color_rgb(28, 18, 21)    // outline of props, loot and painted decor (INK)
+#macro S25_VOID     make_color_rgb(40, 38, 50)    // outside everything (VOID)
+#macro S25_FACE_TINT make_color_rgb(150, 138, 150) // inner wall faces are drawn darker than the floor
+#macro S25_FACE_DARK make_color_rgb(20, 14, 18)   // bands that darken the top of every wall face
+#macro S25_BASE_SHADE make_color_rgb(16, 10, 14)  // shadow on the floor along the foot of a wall
+
+// The two night ambients (the light map's colour where no lamp reaches), at darkness 0.75.
+// Inside the house it is a dark warm brown, outside a cold near-black (see style25_ambients).
+#macro S25_AMB_IN  make_color_rgb(80, 66, 84)
+#macro S25_AMB_OUT make_color_rgb(46, 42, 58)
+// (S25_NIGHT, the old single blue ambient, is gone: nothing uses it any more.)
 
 
 // ============================================================== basics
@@ -443,7 +455,7 @@ function style25_bed_rows(_double) {
 /// The colours of the letters in style25_bed_rows.
 function style25_bed_colours() {
     return {
-        o: make_color_rgb(35, 26, 33),     // outline
+        o: make_color_rgb(28, 18, 21),     // outline (INK)
         w: make_color_rgb(145, 80, 39),    // wood
         W: make_color_rgb(176, 108, 58),   // wood, lit
         d: make_color_rgb(117, 61, 30),    // wood, dark
@@ -505,7 +517,7 @@ function style25_assets() {
     draw_clear(c_black);
     draw_set_circle_precision(64);
     for (var _r = 63; _r >= 1; _r--) {
-        var _v = sqr(1 - _r / 64);
+        var _v = style25_falloff(_r / 64);   // bright core, long soft tail (scr_night25)
         var _col = make_color_rgb(255 * _v, 255 * _v, 255 * _v);
         draw_circle_color(64, 64, _r, _col, _col, false);
     }
@@ -514,27 +526,51 @@ function style25_assets() {
     global.s25_light = sprite_create_from_surface(_surf, 0, 0, 128, 128, false, false, 64, 64);
     surface_free(_surf);
 
-    // --- Snow on the ground (32 x 32 art pixels, tiles seamlessly).
+    // --- Snow on the ground (32 x 32 art pixels, tiles seamlessly): SNOW with soft drifts,
+    //     light (SNOW_HI) and dark (SNOW_LO) specks. At night it reads as dull mauve, not white.
     _surf = surface_create(32, 32);
     surface_set_target(_surf);
-    draw_clear(make_color_rgb(206, 214, 232));
+    draw_clear(make_color_rgb(196, 200, 214));
     for (var _sx = 0; _sx < 32; _sx++) {
         for (var _sy = 0; _sy < 32; _sy++) {
             var _hash = style25_hash(_sx, _sy);
-            if (_hash > 0.93) draw_box(_sx, _sy, _sx + 1, _sy + 1, make_color_rgb(236, 241, 250), 1);
-            else if (_hash < 0.06) draw_box(_sx, _sy, _sx + 1, _sy + 1, make_color_rgb(184, 194, 218), 1);
+            // Drifts (ART_DIRECTION asks for sin(x * 0.4) * sin(y * 0.3)): rounded to whole waves
+            // across the tile so it stays seamless, plus a slanted wave so they do not form a grid.
+            var _wave = sin(_sx * 2 * pi * 2 / 32) * sin(_sy * 2 * pi / 32) * 0.6 + 0.4 * sin(2 * pi * (_sx + 2 * _sy) / 32);
+            var _drift = 0.5 + 0.5 * _wave;
+            if (_hash > 0.93) draw_box(_sx, _sy, _sx + 1, _sy + 1, make_color_rgb(226, 230, 240), 1);
+            else if (_hash < 0.06) draw_box(_sx, _sy, _sx + 1, _sy + 1, make_color_rgb(164, 170, 190), 1);
+            else if (_drift > 0.8) draw_box(_sx, _sy, _sx + 1, _sy + 1, make_color_rgb(176, 180, 198), 1);
         }
     }
     surface_reset_target();
     global.s25_snow = sprite_create_from_surface(_surf, 0, 0, 32, 32, false, false, 0, 0);
     surface_free(_surf);
 
+    // --- Bare frozen dirt outside (paths, drives, the yard; 32 x 32, tiles seamlessly):
+    //     warm-mauve dark earth with a few stones and frost specks (v0.5, ART_DIRECTION 1.3
+    //     "outdoor ground, unlit #161217 / #291e22" once the cold night light is on it).
+    _surf = surface_create(32, 32);
+    surface_set_target(_surf);
+    draw_clear(make_color_rgb(112, 86, 92));
+    for (var _dx = 0; _dx < 32; _dx++) {
+        for (var _dy = 0; _dy < 32; _dy++) {
+            var _speck = style25_hash(_dx + 40, _dy + 17);
+            if (_speck > 0.95) draw_box(_dx, _dy, _dx + 1, _dy + 1, make_color_rgb(150, 140, 156), 1);      // frost
+            else if (_speck < 0.08) draw_box(_dx, _dy, _dx + 1, _dy + 1, make_color_rgb(78, 58, 64), 1);    // dark earth
+            else if (_speck < 0.12) draw_box(_dx, _dy, _dx + 1, _dy + 1, make_color_rgb(132, 108, 112), 1); // stone
+        }
+    }
+    surface_reset_target();
+    global.s25_dirt = sprite_create_from_surface(_surf, 0, 0, 32, 32, false, false, 0, 0);
+    surface_free(_surf);
+
     // --- The outside of the house: dark wooden siding on a stone base (32 x 48 art pixels).
     _surf = surface_create(32, S25_WALL_H);
     surface_set_target(_surf);
-    var _plank = make_color_rgb(62, 48, 46);
-    var _plank_dark = make_color_rgb(44, 33, 33);
-    var _plank_light = make_color_rgb(74, 58, 54);
+    var _plank = make_color_rgb(78, 52, 44);         // WOOD_EXT
+    var _plank_dark = make_color_rgb(40, 26, 26);    // WOOD_EXT_LO
+    var _plank_light = make_color_rgb(96, 66, 54);   // WOOD_EXT_HI
     draw_clear(_plank);
     for (var _py = 0; _py < S25_WALL_H - 10; _py += 6) {
         draw_box(0, _py, 32, _py + 1, _plank_light, 1);      // lit top edge of each plank
@@ -542,8 +578,8 @@ function style25_assets() {
         var _joint = 6 + (((_py div 6) * 11) mod 26);        // staggered plank ends
         draw_box(_joint, _py, _joint + 1, _py + 5, _plank_dark, 1);
     }
-    var _stone = make_color_rgb(78, 78, 88);
-    var _mortar = make_color_rgb(50, 50, 58);
+    var _stone = make_color_rgb(62, 56, 62);    // STONE
+    var _mortar = make_color_rgb(34, 28, 34);   // MORTAR
     draw_box(0, S25_WALL_H - 10, 32, S25_WALL_H, _stone, 1);
     draw_box(0, S25_WALL_H - 10, 32, S25_WALL_H - 9, _mortar, 1);
     draw_box(0, S25_WALL_H - 5, 32, S25_WALL_H - 4, _mortar, 1);
@@ -605,6 +641,10 @@ function style25_assets() {
 
     // --- Loot that is not on the art sheets (cash, gold, a laptop ...): global.s25_loot (scr_loot25).
     loot25_paint();
+
+    // --- The night copies of the art sheets, and the painted decor, flames and lit window (scr_night25).
+    style25_grade_sheets();
+    style25_paint_decor();
 }
 
 
@@ -613,9 +653,11 @@ function style25_assets() {
 /// Draws a floor style over a rectangle (room pixels).
 function style25_floor_draw(_style, _x1, _y1, _x2, _y2) {
     var _s = string_lower(_style);
-    var _fw = TopDownHouse_FloorsAndWalls;
+    var _fw = style25_sheet(TopDownHouse_FloorsAndWalls);   // the night copy (scr_night25)
     if (string_pos("snow", _s) > 0) {
         style25_tile(global.s25_snow, 0, 0, 32, 32, _x1, _y1, _x2, _y2, 1);
+    } else if (string_pos("dirt", _s) > 0) {
+        style25_tile(global.s25_dirt, 0, 0, 32, 32, _x1, _y1, _x2, _y2, 1);
     } else if (string_pos("light", _s) > 0) {
         style25_tile(_fw, 145, 81, 62, 32, _x1, _y1, _x2, _y2, 1);
     } else if (string_pos("wood", _s) > 0) {
@@ -632,7 +674,7 @@ function style25_floor_draw(_style, _x1, _y1, _x2, _y2) {
 /// The front face of a wall, by style: [sprite, x, y, width] on its sheet (48 art pixels tall).
 function style25_face(_style) {
     var _s = string_lower(_style);
-    var _fw = TopDownHouse_FloorsAndWalls;
+    var _fw = style25_sheet(TopDownHouse_FloorsAndWalls);   // the night copy (scr_night25)
     if (string_pos("olive", _s) > 0 || string_pos("green", _s) > 0) return [_fw, 32, 32, 32];
     if (string_pos("panel", _s) > 0 || string_pos("orange", _s) > 0) return [_fw, 96, 32, 32];
     if (string_pos("stripe", _s) > 0) return [_fw, 160, 32, 32];
@@ -665,6 +707,9 @@ function style25_wall_open(_side) {
 }
 
 /// Run by o_wall25 in its Draw event.
+/// The front face (inner faces darker than the floor, ART_DIRECTION G5), its top darkened so
+/// only the lower part reads as wall, a soft shadow on the floor along its foot, the windows,
+/// and the near-black top of the wall with a light line along its front edge (G4).
 function style25_wall_draw() {
     if (!wall_ready) {
         wall_ready = true;
@@ -684,6 +729,7 @@ function style25_wall_draw() {
 
     // Front face, on every stretch of the bottom edge that no other wall covers.
     var _face = wall_face;
+    var _tint = outdoor ? c_white : S25_FACE_TINT;
     var _runs = wall_open[1];
     for (var _i = 0; _i < array_length(_runs); _i++) {
         var _s = _runs[_i][0];
@@ -695,25 +741,31 @@ function style25_wall_draw() {
             var _b = min(_t, (_c + 1) * _cw);
             if (_b > _a) {
                 draw_sprite_part_ext(_face[0], 0, _face[1] + (_a - _c * _cw) / S25, _face[2], (_b - _a) / S25, S25_WALL_H,
-                    _a, _y2 - _h, S25, S25, c_white, fade);
+                    _a, _y2 - _h, S25, S25, _tint, fade);
             }
         }
+    }
+
+    // Windows, spread evenly along the face (lit from inside at night: see style25_window_lit_draw).
+    var _xs = style25_window_xs();
+    for (var _i = 0; _i < array_length(_xs); _i++) {
+        style25_part(style25_sheet(TopDownHouse_DoorsAndWindows), 131, 51, 26, 29, _xs[_i] - 13 * S25, _y2 - _h + 8 * S25, false, fade);
+    }
+
+    for (var _i = 0; _i < array_length(_runs); _i++) {
+        var _s = _runs[_i][0];
+        var _t = _runs[_i][1];
+        style25_face_shade(_s, _t, _y2, fade);
         draw_box(_s, _y2 - _h, _t, _y2 - _h + _e, S25_CAP_EDGE, fade);   // under the top
-        draw_box(_s, _y2 - _e, _t, _y2, S25_CAP_EDGE, 0.6 * fade);         // on the floor
         draw_box(_s, _y2 - _h, _s + _e, _y2, S25_CAP_EDGE, fade);           // left end
         draw_box(_t - _e, _y2 - _h, _t, _y2, S25_CAP_EDGE, fade);           // right end
     }
 
-    // Windows, spread evenly along the face.
-    var _n = round(windows);
-    for (var _i = 0; _i < _n; _i++) {
-        var _wx = _x1 + (_x2 - _x1) * (_i + 0.5) / _n;
-        _wx = round(_wx / S25) * S25;
-        style25_part(TopDownHouse_DoorsAndWindows, 131, 51, 26, 29, _wx - 13 * S25, _y2 - _h + 8 * S25, false, fade);
-    }
-
     // Top of the wall, with an outline where it does not join another wall.
     draw_box(_x1, _y1 - _h, _x2, _y2 - _h, S25_CAP, fade);
+    for (var _i = 0; _i < array_length(_runs); _i++) {
+        draw_box(_runs[_i][0], _y2 - _h - _e, _runs[_i][1], _y2 - _h, S25_CAP_HI, fade);   // light front edge (CAP_HI)
+    }
     var _top = wall_open[0];
     for (var _i = 0; _i < array_length(_top); _i++) draw_box(_top[_i][0], _y1 - _h, _top[_i][1], _y1 - _h + _e, S25_CAP_EDGE, fade);
     var _left = wall_open[2];
@@ -722,14 +774,35 @@ function style25_wall_draw() {
     for (var _i = 0; _i < array_length(_right); _i++) draw_box(_x2 - _e, _right[_i][0] - _h, _x2, _right[_i][1] - _h, S25_CAP_EDGE, fade);
 }
 
+/// The shading of a wall's front face from _s to _t (room x), standing on the floor line _y2
+/// (used by walls and by the wall face beside a door, scr_doors):
+///   - the top of the face darkened in bands (art rows 0-15 by 45 %, 16-19 by 25 %, 20-23 by 10 %),
+///     so only the lower 24 art px read as wall, like the short walls of the reference picture;
+///   - a soft shadow on the floor below the foot (3 art px rows, 40 / 22 / 10 %).
+function style25_face_shade(_s, _t, _y2, _alpha) {
+    var _top = _y2 - S25_WALL_H * S25;
+    draw_box(_s, _top, _t, _top + 16 * S25, S25_FACE_DARK, 0.45 * _alpha);
+    draw_box(_s, _top + 16 * S25, _t, _top + 20 * S25, S25_FACE_DARK, 0.25 * _alpha);
+    draw_box(_s, _top + 20 * S25, _t, _top + 24 * S25, S25_FACE_DARK, 0.10 * _alpha);
+    draw_box(_s, _y2, _t, _y2 + S25, S25_BASE_SHADE, 0.40 * _alpha);
+    draw_box(_s, _y2 + S25, _t, _y2 + 2 * S25, S25_BASE_SHADE, 0.22 * _alpha);
+    draw_box(_s, _y2 + 2 * S25, _t, _y2 + 3 * S25, S25_BASE_SHADE, 0.10 * _alpha);
+}
+
 
 // ============================================================== furniture
 
 /// One entry of the furniture list.
 /// _w, _h, _sx, _sy: where it is on its sheet (art pixels).
 /// _foot: how deep the part standing on the floor is (art pixels). That part blocks the player.
+/// Set afterwards when needed (see style25_catalog):
+///   flat  - lies on the floor (rugs)            light - gives light (see below)
+///   bed   - a sleeper can lie on it              hang  - hangs on a wall face, this many art px above the floor
+///   emit  - parts that glow at night (style25_prop_emit)   wedge - a street lamp's light wedge, art px wide
+///   light_k - how bright its light is (o_light25 intensity, 1 = normal)
 function style25_entry(_spr, _sx, _sy, _w, _h, _foot) {
-    return { spr: _spr, sx: _sx, sy: _sy, w: _w, h: _h, foot: _foot, flat: false, light: undefined, bed: false, hide: false };
+    return { spr: _spr, sx: _sx, sy: _sy, w: _w, h: _h, foot: _foot, flat: false, light: undefined, bed: false,
+             hang: 0, emit: undefined, wedge: 0, light_k: 1, hide: false };
 }
 
 /// Every piece of furniture o_prop25 and o_decor25 can show, by name.
@@ -738,7 +811,9 @@ function style25_catalog() {
     static _cat = undefined;
     if (is_undefined(_cat)) {
         var _f = TopDownHouse_FurnitureState1;
+        var _s = TopDownHouse_SmallItems;
         var _m = -1;   // painted at runtime (global.s25_made, see style25_assets): the art sheets have no beds
+        var _d = -2;   // painted at runtime (global.s25_decor, see style25_paint_decor in scr_night25)
         _cat = {
             // living room
             sofa:           style25_entry(_f,  24, 167, 49, 26, 12),
@@ -782,6 +857,43 @@ function style25_catalog() {
             rug_long:       style25_entry(_f, 168,  64, 32, 48,  0),
             rug_oval:       style25_entry(_f, 133,  50, 22, 12,  0),
             table_lamp:     style25_entry(_f,   2, 261, 13, 23,  4),
+
+            // --- v0.5 decor (ART_DIRECTION 3.5). Small things for tables, shelves and corners
+            //     (o_decor25, from TopDownHouse_SmallItems):
+            book_open:      style25_entry(_s,   3,  55, 11,  8,  0),
+            books:          style25_entry(_s,  20,  55,  7,  8,  0),
+            mug:            style25_entry(_s,  68, 102, 10,  9,  0),
+            plant_small:    style25_entry(_s,  99,  20,  8, 11,  0),
+            flowers:        style25_entry(_s, 113,  17, 11, 14,  0),
+            vase:           style25_entry(_s,  84,  48, 10, 15,  0),
+            bottle:         style25_entry(_s, 101,   1,  6, 14,  0),
+            jar:            style25_entry(_s,   5, 118,  6,  9,  0),
+            plate:          style25_entry(_s,   1,  71, 14,  8,  0),
+            teapot:         style25_entry(_s, 112, 116, 16, 11,  0),
+            fishbowl:       style25_entry(_s,  50,  51, 14, 12,  0),
+            phone:          style25_entry(_s,  98,  51, 13, 12,  0),
+            box:            style25_entry(_s,  98,  35, 12, 12,  0),
+            crate:          style25_entry(_s, 112,  32, 16, 16,  0),
+            // ... hung on a wall face (o_decor25 placed on the FOOT of the wall, like a fuse box):
+            picture:        style25_entry(_s,  16,  19, 16, 11,  0),
+            picture_small:  style25_entry(_s,   2,  17, 12, 14,  0),
+            wall_clock:     style25_entry(_s,  80,  16, 15, 15,  0),
+            wall_sconce:    style25_entry(_d,   0,   0,  6,  8,  0),
+            wall_shelf:     style25_entry(_d,   7,   0, 24,  6,  0),
+            string_lights:  style25_entry(_d,  32,   0, 32,  3,  0),   // along the top of a fence
+            string_lights_wall: style25_entry(_d, 32, 0, 32, 3,  0),   // along the top of a wall face
+            // ... painted, on tables and the floor:
+            candle:         style25_entry(_d,  65,   0,  3,  6,  0),
+            toolbox:        style25_entry(_d,  69,   0, 14,  9,  0),
+            tyre:           style25_entry(_d,  84,   0, 12,  7,  5),
+            // ... outdoors (fence, pine, street lamp, mailbox, Christmas tree block like furniture: o_prop25)
+            mailbox:        style25_entry(_d,  97,   0,  8, 16,  3),
+            barrel_fire:    style25_entry(_d, 106,   0, 12, 16,  8),
+            street_lamp:    style25_entry(_d, 119,   0, 10, 40,  4),
+            pine:           style25_entry(_d, 130,   0, 22, 32,  6),
+            xmas_tree:      style25_entry(_d, 153,   0, 26, 34,  8),
+            fence:          style25_entry(_d, 180,   0, 32, 20,  4),    // 64 room px long: place them side by side
+            fence_side:     style25_entry(_d, 213,   0,  6, 50, 32),    // a fence running down the screen, 64 room px long
         };
         _cat.rug.flat = true;
         _cat.rug_long.flat = true;
@@ -793,10 +905,40 @@ function style25_catalog() {
         _cat.cabinet.hide = true;
 
         // Things that give light: [x offset, height above the floor (art px), radius (art px), colour, flicker]
-        _cat.floor_lamp.light = [0, 40, 90, "warm", false];
-        _cat.table_lamp.light = [0, 18, 60, "warm", false];
-        _cat.fireplace.light  = [0, 10, 110, "fire", true];
-        _cat.tv_desk.light    = [2, 18, 34, "tv", true];
+        // (v0.5: radii 0.85x the old ones; the pool lies on the floor and the bulb gets a small halo)
+        _cat.floor_lamp.light = [0, 40, 76, "warm", false];
+        _cat.table_lamp.light = [0, 18, 50, "warm", false];
+        _cat.fireplace.light  = [0, 10, 94, "fire", true];
+        _cat.tv_desk.light    = [2, 18, 30, "tv", true];
+        _cat.wall_sconce.light = [0, 30, 40, "warm", false];
+        _cat.candle.light      = [0, 5, 14, "fire", true];
+        _cat.street_lamp.light = [0, 36, 46, "warm", false];
+        _cat.barrel_fire.light = [0, 12, 50, "fire", true];
+        _cat.xmas_tree.light   = [0, 20, 40, "warm", false];
+        _cat.xmas_tree.light_k = 0.6;   // a dimmer light (intensity)
+
+        // Things hung on a wall face: how high above the floor line their bottom edge is (art px).
+        _cat.picture.hang = 24;
+        _cat.picture_small.hang = 22;
+        _cat.wall_clock.hang = 24;
+        _cat.wall_sconce.hang = 26;
+        _cat.wall_shelf.hang = 22;
+        _cat.string_lights.hang = 17;        // just under the top of a fence (fence: 20 art px tall)
+        _cat.string_lights_wall.hang = 43;   // just under the top of a wall face
+
+        // Parts that glow at night (see style25_prop_emit), art px on the art.
+        _cat.floor_lamp.emit = [["shade", 1, 0, 13, 12]];
+        _cat.table_lamp.emit = [["shade", 1, 0, 11, 11]];
+        _cat.fireplace.emit  = [["flame", 7, 28]];
+        _cat.tv_desk.emit    = [["screen", 3, 2, 11, 6]];
+        _cat.barrel_fire.emit = [["painted"], ["flame", 1, 2]];
+        _cat.wall_sconce.emit = [["painted"]];
+        _cat.string_lights.emit = [["painted"]];
+        _cat.string_lights_wall.emit = [["painted"]];
+        _cat.candle.emit = [["painted"]];
+        _cat.street_lamp.emit = [["painted"]];
+        _cat.xmas_tree.emit = [["painted"]];
+        _cat.street_lamp.wedge = 24;
     }
     return _cat;
 }
@@ -813,17 +955,22 @@ function style25_look(_kind) {
 /// Run in the Create event of o_prop25 and o_decor25.
 /// The rectangle placed in the room editor marks where the furniture stands: the art is
 /// centred on it and stands on its bottom edge. The collision box becomes the art's foot.
+/// Things that hang on a wall (look.hang > 0) are placed on the FOOT of the wall: their art
+/// is raised look.hang art px up the wall's face and they are drawn just in front of the wall.
+/// Sets: look, fade, art_x1, art_y1, art_x2, art_y2, my_light, my_light_full.
 function style25_prop_create() {
     look = style25_look(kind);
     fade = 1;
+    my_light = noone;     // the o_light25 it makes (lamps, fires ...)
+    my_light_full = 1;    // that light's full intensity
 
     var _ax = round(box_cx() / S25) * S25;
     var _ay = round(box_y2() / S25) * S25;
 
     art_x1 = _ax - floor(look.w / 2) * S25;
-    art_y2 = _ay;
+    art_y2 = _ay - look.hang * S25;
     art_x2 = art_x1 + look.w * S25;
-    art_y1 = _ay - look.h * S25;
+    art_y1 = art_y2 - look.h * S25;
 
     // Collision box: the foot of the art (one art pixel in from each side).
     var _fw = max(1, look.w - 2) * S25;
@@ -834,32 +981,49 @@ function style25_prop_create() {
     y += (_ay - _fh) - bbox_top;
 
     depth = look.flat ? 55 : -_ay;   // rugs lie on the floor; everything else is sorted
+    if (look.hang > 0) depth = -_ay - 1;   // on a wall: just in front of the wall it hangs on
 
     if (is_array(look.light)) {
         var _l = look.light;
         var _lx = (art_x1 + art_x2) / 2 + (flip ? -_l[0] : _l[0]) * S25;
         var _electric = (_l[3] != "fire");   // a fireplace keeps burning when the power is cut
-        instance_create_depth(_lx, _ay - _l[1] * S25, 0, o_light25,
-            { radius: _l[2], colour: _l[3], flicker: _l[4], intensity: 1, mains: _electric });
+        // The pool of light lies on the floor around the foot (on a wall: on the floor in front
+        // of it); the bulb itself gets a small halo (bulb_y, see style25_emissive_pass).
+        var _pool_y = _ay - min(_l[1], 6) * S25;
+        var _bulb_y = _ay - _l[1] * S25;
+        if (look.hang > 0) {
+            _pool_y = _ay + 6 * S25;
+            _bulb_y = art_y1 + 3 * S25;
+        }
+        my_light_full = look.light_k;
+        my_light = instance_create_depth(_lx, _pool_y, 0, o_light25,
+            { radius: _l[2], colour: _l[3], flicker: _l[4], intensity: look.light_k, mains: _electric, bulb_y: _bulb_y });
     }
 }
 
 /// Run in the Draw event of o_prop25 and o_decor25.
 function style25_prop_draw() {
-    if (!look.flat) {
-        // Soft shadow on the floor around the foot.
+    if (!look.flat && look.hang == 0) {
+        // Soft dark shadow on the floor around the foot.
         var _cx = (art_x1 + art_x2) / 2;
         var _w = (art_x2 - art_x1) * 1.15;
         var _d = max(6, look.foot) * S25 * 1.4;
-        draw_sprite_ext(spr_shadow, 0, _cx, art_y2 - _d * 0.35, _w / 64, _d / 64, 0, c_white, 0.35);
-
+        draw_sprite_ext(spr_shadow, 0, _cx, art_y2 - _d * 0.35, _w / 64, _d / 64, 0, make_color_rgb(10, 6, 10), 0.45);
+    }
+    if (look.hang > 0) {
+        // On a wall: see-through with the wall while the player is behind it.
+        var _base = art_y2 + look.hang * S25;
+        var _target_wall = style25_hides_player(art_x1, art_y1, art_x2, _base, _base) ? 0.45 : 1;
+        fade += (_target_wall - fade) * 0.2;
+    } else if (!look.flat) {
         // Tall furniture turns see-through while the player is behind it.
         var _target = (look.h - look.foot > 20 && style25_hides_player(art_x1, art_y1, art_x2, art_y2, art_y2)) ? 0.5 : 1;
         fade += (_target - fade) * 0.2;
     }
     var _spr = look.spr;
-    if (_spr == -1) _spr = global.s25_made;   // beds: painted at runtime by style25_assets
-    style25_part(_spr, look.sx, look.sy, look.w, look.h, art_x1, art_y1, flip, fade);
+    if (_spr == -1) _spr = global.s25_made;    // beds: painted at runtime by style25_assets
+    if (_spr == -2) _spr = global.s25_decor;   // v0.5 decor: painted at runtime (scr_night25)
+    style25_part(style25_sheet(_spr), look.sx, look.sy, look.w, look.h, art_x1, art_y1, flip, fade);
 }
 
 
@@ -911,7 +1075,7 @@ function style25_draw_player() {
     var _moving = (x != xprevious || y != yprevious);
     var _frame = _first + (_moving ? 1 + ((walk_t div 8) mod 2) : 0);
 
-    draw_sprite_ext(spr_shadow, 0, _cx, _by - 2, 24 / 64, 9 / 64, 0, c_white, 0.45);
+    draw_sprite_ext(spr_shadow, 0, _cx, _by - 2, 24 / 64, 9 / 64, 0, c_white, 0.5);
     draw_sprite_ext(global.s25_burglar, _frame, _cx, _by, _flip * S25, S25, 0, c_white, 1);
 }
 
@@ -951,32 +1115,62 @@ function style25_dust_draw() {
     }
 }
 
-/// Light colours by name.
+/// Light colours by name (ART_DIRECTION G6). Porch and entrance lights use "warm".
 function style25_light_colour(_name) {
     switch (string_lower(_name)) {
-        case "fire":  return make_color_rgb(255, 140, 60);
-        case "cool":  return make_color_rgb(140, 170, 255);
-        case "tv":    return make_color_rgb(120, 160, 255);
-        case "white": return make_color_rgb(255, 245, 230);
+        case "fire":  return make_color_rgb(255, 150, 64);
+        case "cool":  return make_color_rgb(120, 150, 230);
+        case "tv":    return make_color_rgb(110, 150, 255);
+        case "white": return make_color_rgb(255, 236, 200);
     }
-    return make_color_rgb(255, 190, 120);   // "warm"
+    return make_color_rgb(255, 176, 96);   // "warm" (LAMP)
 }
 
 /// How bright the floor is at (_x, _y), from 0 (pitch black) to 1 (fully lit).
-/// Uses the same numbers as the drawn lighting: the room's darkness, plus every o_light25
-/// with the same soft falloff as its pool of light. Daylight rooms are always 1.
+/// Uses the same numbers as the drawn lighting (style25_light_map in scr_night25):
+///   - the base is the brightness of the local ambient: inside the house (on a floor that is
+///     not snow) 0.283, outside 0.177, both times the room's darkness factor (1 at darkness 0.75);
+///   - plus every o_light25: its pool, with the same falloff (style25_falloff), times its power
+///     and the brightness of its colour;
+///   - plus the warm patches under lit outside windows and the moonlight under inner windows.
+/// Daylight rooms are always 1.
 function style25_light_at(_x, _y) {
-    var _light = 1;
+    var _night = false;
+    var _k = 1;
     with (o_world25) {
-        if (night) _light = 1 - clamp(darkness, 0, 1);
+        if (night) {
+            _night = true;
+            _k = style25_ambient_k(darkness);
+        }
     }
-    if (_light >= 1) return 1;
+    if (!_night) return 1;
+    var _light = (style25_is_indoors(_x, _y) ? 0.283 : 0.177) * _k;
     with (o_light25) {
-        var _reach = radius * S25;   // where the light sprite fades to black
+        var _reach = radius * S25;   // where the pool of light fades to black
         var _dist = point_distance(x, y, _x, _y);
         if (_dist < _reach) {
             var _bright = (colour_get_red(col) + colour_get_green(col) + colour_get_blue(col)) / 765;
-            _light += sqr(1 - _dist / _reach) * power_now * _bright;
+            _light += style25_falloff(_dist / _reach) * power_now * _bright;
+        }
+    }
+    var _power = style25_power_on();
+    with (o_wall25) {
+        if (windows > 0) {
+            var _xs = style25_window_xs();
+            for (var _i = 0; _i < array_length(_xs); _i++) {
+                if (outdoor) {
+                    if (_power) {
+                        // the 44 x 20 art px warm patch 10 art px below the foot, (255,170,90) at 0.45
+                        var _ex = (_x - _xs[_i]) / (22 * S25);
+                        var _ey = (_y - (box_y2() + 10 * S25)) / (10 * S25);
+                        _light += style25_falloff(sqrt(_ex * _ex + _ey * _ey)) * 0.45 * 0.67;
+                    }
+                } else {
+                    // moonlight, radius 36 art px, (120,150,230) at 0.18
+                    var _moon = point_distance(_x, _y, _xs[_i], box_y2()) / (36 * S25);
+                    _light += style25_falloff(_moon) * 0.18 * 0.65;
+                }
+            }
         }
     }
     return clamp(_light, 0, 1);

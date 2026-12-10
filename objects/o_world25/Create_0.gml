@@ -6,8 +6,20 @@
 /// See scr_style25 for how the look works.
 depth = -14000;   // drawn after everything in the room, so the lighting covers it all
 
-ambient = merge_color(c_white, S25_NIGHT, night ? clamp(darkness, 0, 1) : 0);
+// The light map's colours: a dark warm brown inside the house, a cold near-black outside
+// (scr_night25). Set again by fusebox_cut when the house gets darker.
+amb_in = c_white;
+amb_out = c_white;
+style25_ambients();
 light_surf = -1;
+snow_surf = -1;   // the falling snow is drawn into this, then wiped off the house (Draw, style25_snow_draw)
+
+// Outside every floor: VOID (40,38,50), the colour of the night beyond the yard.
+var _bg_layer = layer_get_id("Background");
+if (_bg_layer != -1) {
+    var _background = layer_background_get_id(_bg_layer);
+    if (_background != -1) layer_background_blend(_background, S25_VOID);
+}
 sorted = false;
 
 cam_ready = false;
