@@ -81,6 +81,7 @@ function heist_leave() {
 /// Ends the run and moves part of the cash into the permanent stash.
 /// The reputation the houses' ranks earned is kept even when you are caught or give up.
 /// A won run (the boss house escaped) can set a new best time (scr_score).
+/// Counts the run in global.save.runs (First Night: tips and the first route, scr_game / scr_map).
 function run_end(_won) {
     if (global.run.over) return;
     global.run.over = true;
@@ -89,7 +90,8 @@ function run_end(_won) {
     global.save.stash += round(global.run.cash * _keep);
     global.save.rep += global.run.rep_gain;
     if (_won) score_check_best();
-    save_write();
+    global.save.runs += 1;   // the First Night tips and the cottage-only first route stop after a few runs
+    save_write();            // also writes the tips seen (global.save.tips_seen)
 }
 
 // ------------------------------------------------------------ the map

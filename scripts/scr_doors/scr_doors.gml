@@ -217,6 +217,7 @@ function player_find_use() {
             _found = id;
         }
     }
+    if (_found != noone && _found.object_index == o_door25 && _found.locked) tip_try("lock", "E picks the lock (picks left: " + string(global.run.picks) + "). F kicks it in, but it's LOUD.");   // First Night (scr_game)
     return _found;
 }
 

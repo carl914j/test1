@@ -68,7 +68,7 @@ function security_alarm_step() {
     global.alarm_timer -= 1 / game_get_speed(gamespeed_fps);
     if (global.alarm_timer <= 0) {
         global.alarm_timer = 0;
-        stealth_bust("The police arrived");
+        stealth_bust("The police arrived", "police");
     }
 }
 

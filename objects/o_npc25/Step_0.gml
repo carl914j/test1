@@ -1,6 +1,6 @@
 /// Hearing, the routine (sleep / chat / patrol), searching, spotting the burglar, and grabbing them.
 /// Uses: kind, state, heard, heard_x, heard_y, alert_t, look_x, look_y, view_dir, view_target,
-/// seeing, see_rate, was_seeing, seen_pop, search, q_pop, alert_sfx_t (see scr_stealth).
+/// seeing, see_rate, see_close, was_seeing, seen_pop, search, q_pop, alert_sfx_t (see scr_stealth).
 if (stealth_paused()) exit;
 var _fps = game_get_speed(gamespeed_fps);
 q_pop = max(0, q_pop - 0.05);
@@ -27,11 +27,13 @@ view_dir += angle_difference(view_target, view_dir) * 0.15;
 // --- Eyes open: can they see the burglar?
 seeing = false;
 see_rate = 0;
+see_close = 0;
 if (stealth_npc_eyes_open()) {
     var _close = stealth_sees_player(box_cx(), box_cy(), view_dir, stealth_npc_view_half());
     if (_close >= 0) {
         seeing = true;
         see_rate = stealth_see_rate(_close);
+        see_close = _close;   // o_stealth25 remembers it for the BUSTED debrief
         // Keep watching the burglar while they can see them.
         with (o_player) {
             other.look_x = box_cx();
@@ -62,7 +64,7 @@ seen_pop = max(0, seen_pop - 0.1);
 //     A burglar hiding in a wardrobe is not there to bump into.
 if (place_meeting(x, y, o_player) && !stealth_player_hidden()) {
     if (stealth_npc_awake()) {
-        stealth_bust("You walked right into someone");
+        stealth_bust("You walked right into someone", "touch");
     } else if (state == "sleep") {
         heard = 1;
         with (o_player) {

@@ -40,6 +40,67 @@ function hideout_start_run() {
     room_goto(map);
 }
 
+/// The upgrades on sale at the planning board: o_hideout keeps them in `upgrades`, and the
+/// BUSTED screen's "next unlock" bar reads them too (hideout_next_unlock).
+/// "key" is the field in global.save that the upgrade raises. Each level costs more
+/// (price x the new level), and each level after the first also needs reputation
+/// (HIDEOUT_REP_PER_LEVEL per level already bought, see hideout_rep_needed): ranks earn it.
+/// "most" is the highest level: the sweet spot must stay smaller than the bar (see LOCK_ZONE_MAX),
+/// and the fence never pays more than the loot is worth (80% + 4 x 5% = 100%).
+function hideout_upgrades() {
+    return [
+        { name: "Extra lockpick at the start", key: "up_picks", price: 200, most: 5 },
+        { name: "Wider lockpick sweet spot",   key: "up_zone",  price: 300, most: 5 },
+        { name: "Better fence cut",            key: "up_cut",   price: 500, most: 4 },
+    ];
+}
+
+/// The next upgrade the burglar can work towards, for the bar on the BUSTED screen.
+/// Of the upgrades not at their top level whose reputation is high enough, the cheapest one:
+/// "Ready to buy: ..." when the stash covers it, else "$120 more for ...". When the reputation is
+/// too low for all of them, the one that needs the least reputation: "Rep 2/4: ... unlocks".
+/// Returns { text, have, need } (have / need fill the bar) or undefined when everything is bought.
+function hideout_next_unlock() {
+    var _ups = hideout_upgrades();
+    var _stash = global.save.stash;
+    var _rep = global.save.rep;
+    var _buy = undefined;       // the cheapest upgrade the reputation allows
+    var _buy_cost = 0;
+    var _buy_level = 0;
+    var _gate = undefined;      // the upgrade that needs the least reputation
+    var _gate_rep = 0;
+    var _gate_level = 0;
+    for (var _i = 0; _i < array_length(_ups); _i++) {
+        var _up = _ups[_i];
+        var _level = variable_struct_get(global.save, _up.key);
+        if (_level < _up.most) {
+            var _cost = _up.price * (_level + 1);
+            var _need_rep = hideout_rep_needed(_level);
+            if (_rep >= _need_rep) {
+                if (!is_struct(_buy) || _cost < _buy_cost) {
+                    _buy = _up;
+                    _buy_cost = _cost;
+                    _buy_level = _level;
+                }
+            } else if (!is_struct(_gate) || _need_rep < _gate_rep) {
+                _gate = _up;
+                _gate_rep = _need_rep;
+                _gate_level = _level;
+            }
+        }
+    }
+    if (is_struct(_buy)) {
+        var _name = _buy.name + " (" + string(_buy_level + 1) + ")";
+        if (_stash >= _buy_cost) return { text: "Ready to buy: " + _name, have: 1, need: 1 };
+        return { text: money_string(_buy_cost - _stash) + " more for " + _name, have: _stash, need: _buy_cost };
+    }
+    if (is_struct(_gate)) {
+        return { text: "Rep " + string(_rep) + "/" + string(_gate_rep) + ": " + _gate.name + " unlocks",
+            have: _rep, need: _gate_rep };
+    }
+    return undefined;
+}
+
 /// The reputation needed to buy the next level of an upgrade that is at level _level now.
 /// The first level needs none; every level after it needs HIDEOUT_REP_PER_LEVEL more.
 /// Reputation is never spent: it only unlocks the higher levels.

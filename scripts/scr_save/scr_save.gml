@@ -6,8 +6,10 @@ function save_load() {
     // Defaults. Add a new field here when you add a new upgrade.
     // best_time: the quickest won run in seconds (0 = none yet, see scr_score).
     // vol_master, vol_music, vol_sfx: volumes 0..1 (scr_audio).
+    // runs: runs finished so far (run_end); tips_seen: the First Night tips already shown,
+    // { tip id: true } (tip_try in scr_game). Tips only show while runs < 3.
     global.save = { stash: 0, rep: 0, up_picks: 0, up_zone: 0, up_cut: 0, best_time: 0,
-        vol_master: 1, vol_music: 0.8, vol_sfx: 1 };
+        vol_master: 1, vol_music: 0.8, vol_sfx: 1, runs: 0, tips_seen: {} };
     if (!file_exists(SAVE_FILE)) return;
     try {
         // Read and close the file first: if json_parse fails on a broken file, the file is

@@ -237,6 +237,8 @@ function map_roll_kinds(_cols) {
     var _easy_a = choose(tutorial, h_cottage);
     var _easy_b = (_easy_a == tutorial) ? h_cottage : tutorial;
     var _easy = [_easy_a, _easy_b, choose(tutorial, h_cottage)];   // 2 stops: one of each
+    // The very first run: every first stop is the cottage, a real stealth house (no flat tutorial).
+    if (variable_global_exists("save") && global.save.runs == 0) _easy = [h_cottage, h_cottage, h_cottage];
     var _first = _cols[1];
     for (var _i = 0; _i < array_length(_first); _i++) {
         global.map[_first[_i]].kind = "house";
@@ -1037,6 +1039,8 @@ function map_draw_header() {
     ui_text(48, 58, _head, 34, UI_TEXT, 1);
 
     var _foot = "Click a lit house to go there";
+    // The first runs (First Night) also say what the whole run is for.
+    if (global.save.runs < 3) _foot = "Goal: reach the Mansion and steal the Diamonds      " + _foot;
     if (global.run.scouted) _foot += "      Town map: every twist is shown";
     draw_panel_ui(24, 1000, 24 + ui_text_width(_foot, 26) + 40, 1056, 1, UI_BORDER);
     ui_text(44, 1028, _foot, 26, UI_TEXT_DIM, 1);
