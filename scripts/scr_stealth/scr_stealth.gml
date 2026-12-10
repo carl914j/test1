@@ -196,6 +196,33 @@ function stealth_line_blocked(_x1, _y1, _x2, _y2) {
     return false;
 }
 
+// The four light bands of the shadow gem (the HUD, o_stealth25 Draw GUI). The same thresholds
+// are meant for any later code that talks about light (the bust debrief will use them too).
+// Spotting speed is x (0.35 + 0.65 x light) (stealth_see_rate), so per band:
+//   DARK  < 0.22  -> x0.35 .. x0.49    DIM    < 0.35 -> up to x0.58
+//   LIT   < 0.55  -> up to x0.71       BRIGHT        -> up to x1.0
+#macro LIGHT_BAND_DARK 0.22   // below this: DARK
+#macro LIGHT_BAND_DIM  0.35   // below this: DIM
+#macro LIGHT_BAND_LIT  0.55   // below this: LIT, from here on: BRIGHT
+
+/// How lit is a light value (0..1, from style25_light_at)? 0 DARK, 1 DIM, 2 LIT, 3 BRIGHT.
+function stealth_light_band(_l) {
+    if (_l < LIGHT_BAND_DARK) return 0;
+    if (_l < LIGHT_BAND_DIM) return 1;
+    if (_l < LIGHT_BAND_LIT) return 2;
+    return 3;
+}
+
+/// The name of a light band (0..3, see stealth_light_band): "DARK", "DIM", "LIT" or "BRIGHT".
+function stealth_light_band_name(_band) {
+    switch (_band) {
+        case 0: return "DARK";
+        case 1: return "DIM";
+        case 2: return "LIT";
+    }
+    return "BRIGHT";
+}
+
 /// Can someone at (_x, _y), looking towards _dir, see the burglar? _half: half the cone's width.
 /// Returns -1 if not, otherwise how close the burglar is: 0 at the far end of the cone, 1 right in front.
 /// A burglar hiding in a wardrobe cannot be seen at all.

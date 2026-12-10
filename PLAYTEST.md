@@ -112,6 +112,64 @@ play, and tell us whatever breaks.
   bought coins are no longer used up by a flat room (only 2.5D houses take them); doors and
   other sounds in the hideout no longer draw sound rings there.
 
+### New in 0.6 (HUD: shadow gem and live badges)
+
+- **Shadow gem** (left of the eye meter): a small pixel diamond that shows how lit the burglar is
+  right now (`style25_light_at` under his feet, eased so it does not jump). Near-black in the dark,
+  dull mauve in a dim room, warm lamp yellow in full light, with the band's name under it. It pops
+  a little bigger when the band changes. In a wardrobe it goes dark and reads **HIDDEN**. Not shown
+  in the hideout or in daylight rooms. Light decides how fast people fill the eye meter
+  (x (0.35 + 0.65 x light), see section 8), so the bands mean:
+
+  | Band | light | people spot you at |
+  |---|---|---|
+  | DARK | below 0.22 | x0.35 .. x0.49 of full speed |
+  | DIM | 0.22 .. 0.35 | up to x0.58 |
+  | LIT | 0.35 .. 0.55 | up to x0.71 |
+  | BRIGHT | 0.55 and up | up to x1.0 |
+
+  The thresholds are `LIGHT_BAND_DARK / _DIM / _LIT` in `scr_stealth` (`stealth_light_band`).
+- **Live badges** (top left, under the loot total): a **loot bar** for this house (gold fill, white
+  ticks at 25% = what GHOST and SILENT need and 50% = what SPEEDY needs; the "$taken / $total"
+  under it turns gold past 25%), and four **chips** GH SI CL SP. Gold frame = still possible;
+  grey with a red slash = lost for this house (GHOST: seen, alarm, a kick or someone woken;
+  SILENT: alarm or a kick; SPEEDY: over par). CL has a dim frame until everything is taken, then
+  it turns solid gold. When a chip is lost it pops and shakes and a message shows under the chips
+  ("GHOST lost: someone saw you"), one at a time for 2 s. In the last 30 s of the par time the
+  SPEEDY countdown shows under SP (red and blinking under 10 s). The chips use the same rules as
+  the results panel (`house_badges_now` in `scr_score`, which `house_rate` now calls too); the
+  loot shares and "left empty-handed" are only decided at the exit, the bar shows those.
+- **Measured light** (`python3 tools/light_bands.py`, walkable floor on an 8 px grid, power on):
+
+  | Room | DARK | DIM | LIT | BRIGHT | median |
+  |---|---|---|---|---|---|
+  | test25 | 56.6% | 39.5% | 3.3% | 0.7% | 0.177 |
+  | h_cottage | 54.4% | 40.7% | 4.4% | 0.5% | 0.177 |
+  | h_townhouse | 38.7% | 56.4% | 4.1% | 0.9% | 0.283 |
+  | h_apartment | 7.6% | 87.1% | 4.6% | 0.7% | 0.283 |
+  | h_mansion | 30.5% | 63.7% | 4.9% | 0.9% | 0.283 |
+
+  Indoors without a lamp is DIM (0.283), outside on the snow DARK (0.177), lamp pools LIT and
+  their cores BRIGHT (up to about 0.9). So the gem mostly says "inside / outside" and lights up
+  in lamp pools: about 5% of the floor. `--png out.png` draws the bands over the room.
+- **Badge check**: `python3 tools/badge_sim.py` runs the old and new badge rules over 768 cases
+  (seen, alarm, kicks, wakes, flat room, empty-handed, loot share, time) and fails if the results
+  panel would rate anything differently, or if a chip shown as lost could still be earned.
+- **Check these first**: does the gem flicker between two bands at the edge of a lamp pool or next
+  to a flickering fire (it pops on every change)? Do the "lost" messages feel spammy (an alarm
+  loses GHOST and SILENT at once: two messages, 4 s)?
+- **Known overlap (needs a fix in `o_game`)**: with a full bag in a night house on 1920x1080 the
+  last bag slot (or the "+N" slot) is drawn under the shadow gem panel (gem panel x 694..758; the
+  bag limit `_gw * 0.5 - 190` in `o_game/Draw_64.gml` lets the last slot end anywhere in x 698..762).
+  The bag is only emptied by `game_reset`, so it fills across houses and this shows up in a normal
+  run (from about the 7th item). Fix to apply AT MERGE (in `o_game`, owned by the 'lessons' track,
+  so not done here; the gem's position is fixed by the spec): in the `_max_slots` line use
+  `_gw * 0.5 - 278` instead of `_gw * 0.5 - 190` while the gem is on screen, e.g.
+  `var _bag_lim = (instance_exists(o_stealth25) && room != hideout) ? 278 : 190;`
+  `var _max_slots = max(1, floor((_gw * 0.5 - _bag_lim - _bag_x) / (_slot + _gap)));`
+  The last slot then ends at x <= 674, well before the gem; day rooms keep the full bag, night
+  houses show "+N" one or two slots sooner.
+
 ## 2. Controls
 
 | Key | What it does |

@@ -1,5 +1,10 @@
 /// HUD: the eye meter (top middle), lockpicks and coins left (next to it), "SNEAKING" while Shift is held,
 /// and while the alarm rings a red flashing screen edge and "ALARM  9.4" (see scr_security).
+/// Left of the eye meter the shadow gem shows how lit the burglar is (DARK / DIM / LIT / BRIGHT,
+/// HIDDEN in a wardrobe). In a house, under the loot panel (top left): a bar of the house's loot
+/// taken, four badge chips (GH SI CL SP, greyed and slashed once lost), the SPEEDY par countdown
+/// and a short message when a badge is lost.
+/// Uses: gem_light, gem_band, gem_pop, toasts, badge_prev, badge_house, chip_pop (Create).
 /// Hidden once the end screen is up. Everything here is in HUD pixels (1920 x 1080).
 if (stealth_paused()) exit;
 
@@ -49,6 +54,83 @@ var _fill = _a;
 if (_seen) _fill = _a * (0.75 + 0.25 * sin(current_time / 60));   // flickers while you are seen
 draw_box(_bx1, 47, _bx1 + (_bx2 - _bx1) * global.detect, 65, _col, _fill);
 
+// --- The shadow gem: how lit the burglar is, left of the eye meter (stealth_light_band).
+//     Light makes people spot you quicker (stealth_see_rate). Not in daylight rooms.
+var _night = false;
+with (o_world25) {
+    if (night) _night = true;
+}
+if (_night && room != hideout) {
+    var _hidden = stealth_player_hidden();
+    var _lx_p = 0;
+    var _ly_p = 0;
+    with (o_player) {
+        _lx_p = box_cx();
+        _ly_p = box_cy();
+    }
+    var _target = 0;
+    if (!_hidden) _target = style25_light_at(_lx_p, _ly_p);
+    gem_light = lerp(gem_light, _target, 0.2);
+    var _band = stealth_light_band(gem_light);
+    if (_band != gem_band) {
+        gem_band = _band;
+        gem_pop = 1;
+    }
+    gem_pop = max(0, gem_pop - 0.1);
+
+    draw_panel(_cx - 266, 24, _cx - 202, 88, 14, HUD_DARK, 0.82 * _a);
+
+    // The gem's colour: near-black in the dark, dull mauve at 0.45, warm lamp yellow in full light
+    var _gem_col = make_color_rgb(22, 18, 23);   // #161217
+    var _mauve = make_color_rgb(110, 84, 110);
+    var _warm = make_color_rgb(251, 190, 84);    // #fbbe54
+    if (!_hidden) {
+        if (gem_light < 0.45) {
+            _gem_col = merge_colour(_gem_col, _mauve, gem_light / 0.45);
+        } else {
+            _gem_col = merge_colour(_mauve, _warm, (gem_light - 0.45) / 0.55);
+        }
+    }
+
+    // A diamond from 7 rows of boxes (4 px tall, widths 4 ... 28 ... 4), a bit bigger right
+    // after the band changed (widths stay whole 4 px steps, heights whole pixels)
+    var _gx = floor(_cx - 234);
+    var _gy = 52;
+    var _gem_s = 1 + 0.25 * gem_pop;
+    var _row_h = round(4 * _gem_s);
+    var _widths = [4, 12, 20, 28, 20, 12, 4];
+    var _top = _gy - round(3.5 * _row_h);
+    var _ink = make_color_rgb(28, 18, 21);   // INK (ART_DIRECTION.md)
+    for (var _r = 0; _r < 7; _r++) {          // first the 2 px outline: each row 4 px wider and taller
+        var _hw = round(_widths[_r] * _gem_s / 4) * 2;   // half the width: a multiple of 2
+        var _ry = _top + _r * _row_h;
+        draw_box(_gx - _hw - 2, _ry - 2, _gx + _hw + 2, _ry + _row_h + 2, _ink, _a);
+    }
+    for (var _f = 0; _f < 7; _f++) {          // then the fill on top
+        var _fw = round(_widths[_f] * _gem_s / 4) * 2;
+        var _fy = _top + _f * _row_h;
+        draw_box(_gx - _fw, _fy, _gx + _fw, _fy + _row_h, _gem_col, _a);
+    }
+    var _shine = 0.15 + 0.6 * gem_light;
+    if (_hidden) _shine = 0.15;
+    draw_box(_gx - 6, _top + _row_h + 2, _gx - 2, _top + _row_h + 6, c_white, _shine * _a);   // highlight, upper left
+
+    // The band's name under it ("HIDDEN" while in a wardrobe)
+    var _band_name = stealth_light_band_name(gem_band);
+    var _band_col = make_color_rgb(150, 160, 200);   // DARK and DIM: cool
+    if (gem_band == 2) _band_col = HUD_GOLD;
+    if (gem_band == 3) _band_col = STEALTH_ORANGE;
+    if (_hidden) {
+        _band_name = "HIDDEN";
+        _band_col = make_color_rgb(150, 160, 200);
+    }
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_middle);
+    ui_text(_gx, 78, _band_name, 16, _band_col, _a);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+}
+
 // --- Lockpicks left: a small panel right of the eye meter, with a pick icon and the number
 var _lx = _cx + 202;
 var _picks = global.run.picks;
@@ -95,6 +177,140 @@ if (_sneak) {
     draw_set_halign(fa_center);
     draw_set_valign(fa_middle);
     ui_text(_cx, _below + 19, "SNEAKING", 22, c_white, 0.9 * _a);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+}
+
+// --- Live badges (top left, under o_game's loot panel): which rank badges can still be earned
+//     in this house (house_badges_now in scr_score), a bar of the house's loot taken, and a short
+//     message when a badge is lost. Only in a house (not the hideout or the route screens).
+if (house_active() && house_is_room(room) && room != hideout) {
+    var _h = global.house;
+    var _badges = house_badges_now(false);
+
+    // A new house: forget the last house's chips (the first frame only records, never toasts)
+    if (_h.start_time != badge_house) {
+        badge_house = _h.start_time;
+        badge_prev = undefined;
+        toasts = [];
+        chip_pop = [0, 0, 0, 0];
+    }
+
+    // Which chips were lost this very frame? They pop and shake, and a message is queued.
+    if (is_array(badge_prev)) {
+        for (var _i = 0; _i < 4; _i++) {
+            if (_badges[_i].lost && !badge_prev[_i]) {
+                chip_pop[_i] = 12;
+                array_push(toasts, { text: house_badge_lost_text(_badges[_i]), t: 120 });
+            }
+        }
+    }
+    badge_prev = [_badges[0].lost, _badges[1].lost, _badges[2].lost, _badges[3].lost];
+
+    // a) The loot bar: how much of the house's loot is taken, with ticks at the shares
+    //    GHOST / SILENT (a quarter) and SPEEDY (half) need
+    var _taken = global.loot_value - _h.loot_start;
+    var _total = _h.loot_total;
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_middle);
+    if (_total > 0) {
+        var _bar_x1 = 24;
+        var _bar_x2 = 284;
+        var _bar_y1 = 104;
+        var _bar_y2 = 116;
+        var _bar_w = _bar_x2 - _bar_x1;
+        var _share = clamp(_taken / _total, 0, 1);
+        draw_box(_bar_x1 - 2, _bar_y1 - 2, _bar_x2 + 2, _bar_y1, UI_BORDER, _a);   // 2 px frame
+        draw_box(_bar_x1 - 2, _bar_y2, _bar_x2 + 2, _bar_y2 + 2, UI_BORDER, _a);
+        draw_box(_bar_x1 - 2, _bar_y1, _bar_x1, _bar_y2, UI_BORDER, _a);
+        draw_box(_bar_x2, _bar_y1, _bar_x2 + 2, _bar_y2, UI_BORDER, _a);
+        draw_box(_bar_x1, _bar_y1, _bar_x2, _bar_y2, c_black, 0.55 * _a);
+        draw_box(_bar_x1, _bar_y1, _bar_x1 + round(_bar_w * _share), _bar_y2, HUD_GOLD, _a);
+        var _tick1 = _bar_x1 + round(_bar_w * SCORE_QUIET_SHARE);
+        var _tick2 = _bar_x1 + round(_bar_w * SCORE_SPEEDY_SHARE);
+        draw_box(_tick1 - 1, _bar_y1, _tick1 + 1, _bar_y2, c_white, 0.9 * _a);
+        draw_box(_tick2 - 1, _bar_y1, _tick2 + 1, _bar_y2, c_white, 0.9 * _a);
+        var _loot_col = UI_TEXT_DIM;
+        if (_share >= SCORE_QUIET_SHARE) _loot_col = HUD_GOLD;
+        ui_text(_bar_x1, 132, money_string(_taken) + " / " + money_string(_total), 18, _loot_col, _a);
+    }
+
+    // b) The four chips: GH SI CL SP
+    var _labels = ["GH", "SI", "CL", "SP"];
+    var _grey = make_color_rgb(110, 110, 120);
+    for (var _c = 0; _c < 4; _c++) {
+        var _b = _badges[_c];
+        // the "just lost" pop: 1.4x big and shaking, back to normal in 12 frames
+        var _pop_k = chip_pop[_c] / 12;
+        var _scale = 1 + 0.4 * _pop_k;
+        var _shake = 0;
+        if (chip_pop[_c] > 0) {
+            _shake = round(3 * _pop_k) * ((chip_pop[_c] mod 2 == 0) ? 1 : -1);
+            chip_pop[_c] -= 1;
+        }
+        var _mx = 24 + _c * 48 + 20 + _shake;   // the chip's middle
+        var _my = 166;
+        var _half = round(20 * _scale);
+        var _x1 = _mx - _half;
+        var _y1 = _my - _half;
+        var _x2 = _mx + _half;
+        var _y2 = _my + _half;
+        var _label_col = HUD_GOLD;
+        if (_b.lost) {
+            draw_panel(_x1, _y1, _x2, _y2, 10, HUD_DARK, 0.82 * 0.5 * _a);
+            _label_col = _grey;
+        } else if (_c == 2 && _b.got) {
+            // CLEAN, and everything is taken: a filled gold chip
+            draw_panel(_x1, _y1, _x2, _y2, 10, HUD_DARK, 0.82 * _a);
+            draw_box(_x1 + 2, _y1 + 2, _x2 - 2, _y2 - 2, HUD_GOLD, _a);
+            _label_col = HUD_DARK;
+        } else {
+            draw_panel(_x1, _y1, _x2, _y2, 10, HUD_DARK, 0.82 * _a);
+            if (_c != 2) {
+                // still possible: a 2 px gold frame (CLEAN keeps the dim frame until all is taken)
+                draw_box(_x1, _y1, _x2, _y1 + 2, HUD_GOLD, _a);
+                draw_box(_x1, _y2 - 2, _x2, _y2, HUD_GOLD, _a);
+                draw_box(_x1, _y1 + 2, _x1 + 2, _y2 - 2, HUD_GOLD, _a);
+                draw_box(_x2 - 2, _y1 + 2, _x2, _y2 - 2, HUD_GOLD, _a);
+            }
+        }
+        draw_set_halign(fa_center);
+        ui_text(_mx, _my + 1, _labels[_c], 18 * _scale, _label_col, _a);
+        if (_b.lost) {
+            // a 2 px slash from the lower left to the upper right corner (a staircase of boxes)
+            for (var _k = 0; _k < 14; _k++) {
+                var _sx = _x1 + 6 + _k * 2;
+                var _sy = _y2 - 8 - _k * 2;
+                draw_box(_sx, _sy, _sx + 4, _sy + 2, SCORE_RED, 0.8 * _a);
+            }
+        }
+    }
+
+    // d) SPEEDY: the par countdown under its chip in the last 30 seconds (red and blinking
+    //    in the last 10)
+    var _left = _h.par - (global.time_frames - _h.start_time) / game_get_speed(gamespeed_fps);
+    if (!_badges[3].lost && _left < 30) {
+        var _count_col = UI_TEXT_DIM;
+        var _count_a = _a;
+        if (_left < 10) {
+            _count_col = STEALTH_RED;
+            if ((current_time div 250) mod 2 == 1) _count_a = 0.35 * _a;
+        }
+        draw_set_halign(fa_center);
+        ui_text(24 + 3 * 48 + 20, 198, score_time_text(_left, false), 14, _count_col, _count_a);
+    }
+
+    // c) The "badge lost" messages, one at a time (the next one waits), fading out at the end
+    if (array_length(toasts) > 0) {
+        var _toast = toasts[0];
+        var _toast_a = min(1, _toast.t / 20) * _a;
+        var _tw = ui_text_width(_toast.text, 20);
+        draw_panel(24, 214, 24 + _tw + 28, 248, 10, HUD_DARK, 0.82 * _toast_a);
+        draw_set_halign(fa_left);
+        ui_text(38, 232, _toast.text, 20, c_white, _toast_a);
+        _toast.t -= 1;
+        if (_toast.t <= 0) array_delete(toasts, 0, 1);
+    }
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
 }

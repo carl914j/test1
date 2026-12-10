@@ -223,46 +223,61 @@ function house_note_wake() {
     global.house.wakes += 1;
 }
 
-/// A badge for the results panel: its name, whether you got it, and a one-line reason.
-function house_badge(_name, _got, _why) {
-    return { name: _name, got: _got, why: _why };
+/// A badge for the results panel and the HUD chips: its name, whether you got it, a one-line
+/// reason, and (_lost, only used on the HUD) whether it can no longer be earned in this house.
+function house_badge(_name, _got, _why, _lost = false) {
+    return { name: _name, got: _got, lost: _lost, why: _why };
 }
 
-/// Run by heist_complete: rates the house that was just finished.
-/// _cash is what the house's loot sold for (the bonus is a share of it).
-/// Pays the bonus cash and adds the reputation to global.run, and returns the results
-/// for the panel (stored in global.results by heist_complete).
-function house_rate(_cash) {
-    if (!house_active()) house_start();   // should not happen, but never crash
+/// The four badges of the house going on right now: GHOST, SILENT, CLEAN, SPEEDY (in that order),
+/// each a struct { name, got, lost, why } (house_badge). Changes nothing, it only reads
+/// global.house, global.run_alarm, global.run_kicks, global.loot_value, global.time_frames and
+/// whether the room is 2.5D.
+///   _final true  - the rating at the exit (house_rate): every rule, the loot shares and the
+///                  empty-handed rule included. "lost" is simply "not got".
+///   _final false - live, for the HUD chips (o_stealth25 Draw GUI): "lost" means it can no longer
+///                  be earned in this house (seen, alarm, kicks, someone woken, over par).
+///                  The loot shares are NOT a loss yet (more loot can still be taken: the loot
+///                  bar on the HUD shows them). CLEAN is never lost live: "got" once all is taken.
+/// The "why" lines are the same in both.
+function house_badges_now(_final) {
+    if (!house_active()) {
+        return [
+            house_badge("GHOST", false, ""),
+            house_badge("SILENT", false, ""),
+            house_badge("CLEAN", false, ""),
+            house_badge("SPEEDY", false, ""),
+        ];
+    }
     var _h = global.house;
-    _h.alarm = global.run_alarm;
-    _h.kicks = global.run_kicks;
-    _h.loot_taken = global.loot_value - _h.loot_start;
+    var _alarm = global.run_alarm;
+    var _kicks = global.run_kicks;
+    var _taken = global.loot_value - _h.loot_start;
     var _time = (global.time_frames - _h.start_time) / game_get_speed(gamespeed_fps);
 
     // Walked in and straight out again without stealing anything? Then no badges at all:
     // a rank is a reward for a real robbery, not for opening the door and leaving.
-    var _empty = (_h.loot_taken <= 0 && _h.loot_total > 0);
+    var _empty = (_taken <= 0 && _h.loot_total > 0);
 
     // --- GHOST: nobody saw or heard you
     var _ghost_why = "Nobody saw or heard you";
     if (_h.wakes > 0) _ghost_why = "You woke someone up";
-    if (_h.kicks > 0) _ghost_why = "You kicked a door in";
-    if (_h.alarm) _ghost_why = "The alarm went off";
+    if (_kicks > 0) _ghost_why = "You kicked a door in";
+    if (_alarm) _ghost_why = "The alarm went off";
     if (_h.seen) _ghost_why = "Someone saw you";
-    var _ghost = !_h.seen && !_h.alarm && _h.kicks == 0 && _h.wakes == 0;
+    var _ghost = !_h.seen && !_alarm && _kicks == 0 && _h.wakes == 0;
 
     // --- SILENT: no alarm, no kicks
     var _silent_why = "No alarm, no doors kicked in";
-    if (_h.kicks == 1) _silent_why = "You kicked a door in";
-    if (_h.kicks > 1) _silent_why = "You kicked " + string(_h.kicks) + " doors in";
-    if (_h.alarm) _silent_why = "The alarm went off";
-    var _silent = !_h.alarm && _h.kicks == 0;
+    if (_kicks == 1) _silent_why = "You kicked a door in";
+    if (_kicks > 1) _silent_why = "You kicked " + string(_kicks) + " doors in";
+    if (_alarm) _silent_why = "The alarm went off";
+    var _silent = !_alarm && _kicks == 0;
 
     // --- CLEAN: everything stolen
-    var _clean = (_h.loot_taken >= _h.loot_total);
+    var _clean = (_taken >= _h.loot_total);
     var _clean_why = "You took every last thing";
-    if (!_clean) _clean_why = "You left " + money_string(_h.loot_total - _h.loot_taken) + " behind";
+    if (!_clean) _clean_why = "You left " + money_string(_h.loot_total - _taken) + " behind";
 
     // --- SPEEDY: out within the par time
     var _speedy = (_time <= _h.par);
@@ -279,10 +294,21 @@ function house_rate(_cash) {
         _silent_why = "No alarm here to beat";
     }
 
+    // Live (the HUD): what can no longer be earned. Stop here: the loot rules below can still
+    // change while you are in the house.
+    if (!_final) {
+        return [
+            house_badge("GHOST", _ghost, _ghost_why, !_ghost),
+            house_badge("SILENT", _silent, _silent_why, !_silent),
+            house_badge("CLEAN", _clean, _clean_why, false),
+            house_badge("SPEEDY", _speedy, _speedy_why, !_speedy),
+        ];
+    }
+
     // A quick grab by the door is not a robbery: SPEEDY needs half of the loot, GHOST and
     // SILENT a quarter of it (so a dash in and out can't earn rank A).
     var _share = 1;
-    if (_h.loot_total > 0) _share = _h.loot_taken / _h.loot_total;
+    if (_h.loot_total > 0) _share = _taken / _h.loot_total;
     if (_speedy && _share < SCORE_SPEEDY_SHARE) {
         _speedy = false;
         _speedy_why = "Fast, but less than half the loot";
@@ -308,12 +334,39 @@ function house_rate(_cash) {
         _speedy_why = "You left empty-handed";
     }
 
-    var _badges = [
-        house_badge("GHOST", _ghost, _ghost_why),
-        house_badge("SILENT", _silent, _silent_why),
-        house_badge("CLEAN", _clean, _clean_why),
-        house_badge("SPEEDY", _speedy, _speedy_why),
+    return [
+        house_badge("GHOST", _ghost, _ghost_why, !_ghost),
+        house_badge("SILENT", _silent, _silent_why, !_silent),
+        house_badge("CLEAN", _clean, _clean_why, !_clean),
+        house_badge("SPEEDY", _speedy, _speedy_why, !_speedy),
     ];
+}
+
+/// The line of a toast when a HUD chip is lost: "GHOST lost: someone saw you".
+/// _b is a badge struct from house_badges_now.
+function house_badge_lost_text(_b) {
+    var _why = _b.why;
+    if (string_length(_why) > 0) {
+        _why = string_lower(string_char_at(_why, 1)) + string_delete(_why, 1, 1);
+    }
+    return _b.name + " lost: " + _why;
+}
+
+/// Run by heist_complete: rates the house that was just finished.
+/// _cash is what the house's loot sold for (the bonus is a share of it).
+/// Pays the bonus cash and adds the reputation to global.run, and returns the results
+/// for the panel (stored in global.results by heist_complete).
+/// The badges themselves come from house_badges_now(true).
+function house_rate(_cash) {
+    if (!house_active()) house_start();   // should not happen, but never crash
+    var _h = global.house;
+    _h.alarm = global.run_alarm;
+    _h.kicks = global.run_kicks;
+    _h.loot_taken = global.loot_value - _h.loot_start;
+    var _time = (global.time_frames - _h.start_time) / game_get_speed(gamespeed_fps);
+
+    // --- The four badges (GHOST, SILENT, CLEAN, SPEEDY): see house_badges_now
+    var _badges = house_badges_now(true);
 
     // --- Rank: one letter per number of badges, and what it pays
     var _count = 0;
