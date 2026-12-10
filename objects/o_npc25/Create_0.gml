@@ -109,6 +109,7 @@ glance_t = 0;            // frames left of that glance
 listen_prop = noone;     // the wardrobe they listen at (search "listen")
 listen_heard = 0;        // 0..1 what they heard from it (breath_step); 1 = they open it
 listened = false;        // listened once this search already
+listen_near = false;     // "listen": false while still creeping over to the wardrobe (npc_listen_step)
 bark_gap = 0;            // frames before they may bark again (BARK_GAP)
 
 // The last-known-position ghost (npc_ghost_draw in scr_juice, drawing only): an orange burglar

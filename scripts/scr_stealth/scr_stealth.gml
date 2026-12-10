@@ -490,8 +490,8 @@ function stealth_cone_draw(_x, _y, _dir, _col, _alpha, _alpha_end, _edge_alpha, 
 /// Caught. The run is over (you keep 25% of the cash) and the end screen says BUSTED.
 /// R then goes back to the hideout.
 /// _cause says how, for the debrief on the BUSTED screen (bust_debrief_lines in scr_game):
-/// "spotted" (the eye meter filled), "hiding" (seen climbing into a wardrobe), "touch" (walked
-/// into someone awake) or "police" (the alarm ran out). global.bust_info keeps it, with the
+/// "spotted" (the eye meter filled), "hiding" (seen climbing into a wardrobe), "breath" (a listener
+/// heard you breathing in a wardrobe), "touch" (walked into someone awake) or "police" (the alarm ran out). global.bust_info keeps it, with the
 /// watcher who filled the meter last (global.bust_watch, set by o_stealth25 in its End Step).
 function stealth_bust(_reason, _cause = "spotted") {
     if (global.busted || global.escaped) return;
@@ -1001,7 +1001,8 @@ function stealth_search_start(_x, _y, _kind = "noise") {
     // Nerves (end of this file): a search that never sees the burglar is fruitless. A search that
     // starts because they just lost sight of the burglar (kind "sight") already saw them.
     // A redirect during a search (a noise heard while chasing a lost sighting) keeps search_saw.
-    search_saw = (_kind == "sight") || (_was != "" && search_saw);
+    // The walk home ("back") is not a chase: a new noise then is a new, possibly fruitless search.
+    search_saw = (_kind == "sight") || (_was != "" && _was != "back" && search_saw);
     glance_state = 0;     // no glance back over the shoulder yet
     listened = false;     // no listening at a wardrobe yet
     // "Hmm?" - only when it is news (not when an ongoing walk is just redirected, and not
@@ -1263,7 +1264,12 @@ function stealth_search_step() {
                 with (o_player) {
                     if (hidden && hide_prop == _box) _found = true;
                 }
-                if (_found) stealth_bust("Found you hiding in the wardrobe", "hiding");
+                // listened (reset by stealth_search_start) at this wardrobe = the check came from
+                // hearing them breathe, not from seeing them climb in
+                if (_found) {
+                    if (listened && listen_prop == _box) stealth_bust("They heard you breathing in the wardrobe", "breath");
+                    else stealth_bust("Found you hiding in the wardrobe", "hiding");
+                }
             }
             if (search_t >= SEARCH_CHECK_TIME * _fps) {
                 with (search_wardrobe) sfx(snd_wardrobe_close, box_cx(), box_y2());
@@ -1844,8 +1850,9 @@ function knock_aim_draw() {
 //   nights (map_gentle_run) stop at JUMPY_GENTLE_MAX. 1-3 orange pips under the head marks show it.
 // BARKS: short speech bubbles (npc_bark): when a search starts, when a fruitless one ends, when a
 //   lamp is switched back on, and when they stop to listen. One on screen at a time.
-// HOLD YOUR BREATH: a searcher who ends a look right next to the wardrobe the burglar hides in
-//   (without having seen them climb in) stops to LISTEN (npc_listen_try / npc_listen_step). Hold
+// HOLD YOUR BREATH: a searcher who ends a look in the same room as the wardrobe the burglar hides
+//   in, not too far from it (listen_dist, no wall or shut door between), and who did not see them
+//   climb in, creeps over to it and LISTENS (npc_listen_try / npc_listen_step). Hold
 //   Shift to hold your breath (breath_step); breathing (or a gasp when the breath runs out) gets
 //   the wardrobe opened. Holding until they give up pays one close call through the brush rule
 //   (nerve_step in scr_score), never from here.
@@ -1869,7 +1876,13 @@ function knock_aim_draw() {
 #macro BREATH_REFILL      1.5    // seconds to refill an empty breath while not holding
 #macro LISTEN_TIME        1.6    // seconds a searcher listens at a wardrobe (at jumpy 0) ...
 #macro LISTEN_JUMPY       0.2    // ... plus this per jumpy level (level 3: 2.2 s = a full breath)
-#macro LISTEN_DIST        56     // room pixels, person box centre to burglar box centre (= NERVE_HIDE_DIST)
+#macro LISTEN_DIST        240    // room pixels, person box centre to burglar box centre: they come over to listen (jumpy 0) ...
+#macro LISTEN_DIST_JUMPY  15     // ... plus this per jumpy level (level 3: 285)
+#macro LISTEN_STAND       28     // they creep over until their box centre is this close to the burglar's ...
+#macro LISTEN_NEAR        40     // ... or, stuck on the way, listen from where they are if closer than this
+                                 //   (< NERVE_HIDE_DIST in scr_score: a listen is always a hidden brush)
+#macro LISTEN_CREEP_SPEED 1.2    // room pixels per step while creeping over (careful, like walking back)
+#macro LISTEN_CREEP_MAX   4      // seconds of creeping over at most
 #macro BREATH_LEAK        0.012  // what a listener hears per frame while you breathe (1 = they open it)
 #macro GASP_RADIUS        60     // how far a gasp is heard (room pixels)
 #macro GASP_LOUD          1      // a gasp fills the "?" at once
@@ -2055,10 +2068,18 @@ function npc_bark_draw(_cx, _bottom) {
     ui_text(_x1 + _w / 2, _bottom - _h / 2, _text, BARK_PX, HUD_DARK, _alpha);
 }
 
+/// How far (room pixels, box centre to the hidden burglar's box centre) a searcher at nerve level
+/// _lvl comes over to a wardrobe to listen: LISTEN_DIST plus LISTEN_DIST_JUMPY per level.
+function listen_dist(_lvl) {
+    return LISTEN_DIST + LISTEN_DIST_JUMPY * clamp(_lvl, 0, JUMPY_MAX);
+}
+
 /// Run by an o_npc25 whose look-around is over and who has no wardrobe to open: is the burglar
-/// hiding right here (box centres closer than LISTEN_DIST), in a wardrobe they did NOT see them
-/// climb into? Then they stop and listen (search "listen", npc_listen_step) - once per search.
-/// Returns true if they started listening. Uses: listened, search_wardrobe, listen_prop, listen_heard.
+/// hiding nearby (box centres closer than listen_dist, no wall or shut door on the line: the same
+/// room), in a wardrobe they did NOT see them climb into? Then they creep over and listen (search
+/// "listen", npc_listen_step) - once per search. The rooms are big and wardrobes stand by the
+/// walls: a look-around almost never ends right next to one (LISTEN_DIST 56 made this ~0 %).
+/// Returns true if they started. Uses: listened, search_wardrobe, listen_prop, listen_heard, listen_near.
 function npc_listen_try() {
     if (listened || global.alarm_on) return false;
     var _prop = noone;
@@ -2072,30 +2093,70 @@ function npc_listen_try() {
         }
     }
     if (_prop == noone || search_wardrobe == _prop) return false;
-    if (point_distance(box_cx(), box_cy(), _px, _py) >= LISTEN_DIST) return false;
+    if (point_distance(box_cx(), box_cy(), _px, _py) >= listen_dist(jumpy)) return false;
+    if (stealth_wall_on_line(box_cx(), box_cy(), _px, _py)) return false;   // another room
     search = "listen";
     search_t = 0;
+    stuck_t = 0;
     walking = false;
     listen_prop = _prop;
     listen_heard = 0;
+    listen_near = false;   // creeping over first (npc_listen_step)
     listened = true;
     bark_gap = 0;   // the "...hello?" is the warning that matters: the gap since their "Hm?" does not stop it
     npc_bark(bark_line("listen", jumpy, kind));
-    tip_try("breath", "Someone is listening. Hold Shift to hold your breath - but not for too long.");
     return true;
 }
 
-/// Run by an o_npc25 in the "listen" part of a search: facing the wardrobe's front, listening.
-/// What they hear (listen_heard) is filled by breath_step on the burglar's side: breathing leaks
+/// Run by an o_npc25 in the "listen" part of a search. First (listen_near false) they creep over
+/// to the burglar's box (the wardrobe's door) at LISTEN_CREEP_SPEED, dropping breadcrumbs, until
+/// within LISTEN_STAND; stuck or too long (LISTEN_CREEP_MAX) they listen from there if closer than
+/// LISTEN_NEAR, else they give up and walk home. Nothing is heard while creeping (breath_listener
+/// only counts listen_near). Then: facing the wardrobe's front, listening. What they hear (listen_heard) is filled by breath_step on the burglar's side: breathing leaks
 /// a little every frame, a gasp fills it at once. Full: they open it (search "check", which busts
 /// the burglar). The burglar gone from it: back home. Listened long enough (LISTEN_TIME, plus
 /// LISTEN_JUMPY per jumpy level): they shrug and walk back.
-/// Uses: listen_prop, listen_heard, search_t, search_wardrobe, jumpy.
+/// Uses: listen_prop, listen_heard, listen_near, search_t, stuck_t, search_wardrobe, jumpy.
 function npc_listen_step() {
     var _prop = listen_prop;
     walking = false;
     if (!instance_exists(_prop)) {
         stealth_search_back();
+        return;
+    }
+    if (!listen_near) {
+        var _px = 0;
+        var _py = 0;
+        var _there = false;
+        with (o_player) {
+            if (hidden && hide_prop == _prop) {
+                _there = true;
+                _px = box_cx();
+                _py = box_cy();
+            }
+        }
+        if (!_there) {
+            stealth_search_back();   // the burglar left the wardrobe: nothing to listen to
+            return;
+        }
+        var _fps = game_get_speed(gamespeed_fps);
+        search_t += 1;
+        var _left = stealth_npc_walk(_px, _py, LISTEN_CREEP_SPEED);
+        stealth_search_crumb(false);   // the way home passes back through here
+        var _arrived = (_left <= LISTEN_STAND);
+        if (!_arrived && (stuck_t > SEARCH_STUCK_TIME * _fps || search_t > LISTEN_CREEP_MAX * _fps)) {
+            _arrived = (_left < LISTEN_NEAR);
+            if (!_arrived) {
+                stealth_search_back();   // cannot get to it: a shrug, and home
+                return;
+            }
+        }
+        if (_arrived) {
+            listen_near = true;
+            search_t = 0;
+            walking = false;
+            tip_try("breath", "Someone is listening. Hold Shift to hold your breath - but not for too long.");
+        }
         return;
     }
     var _wx = box_cx();
@@ -2123,12 +2184,13 @@ function npc_listen_step() {
     }
 }
 
-/// The o_npc25 listening at wardrobe _prop right now (search "listen"), or noone.
+/// The o_npc25 listening at wardrobe _prop right now (search "listen", there: listen_near), or noone.
+/// Someone still creeping over does not count yet.
 function breath_listener(_prop) {
     if (_prop == noone) return noone;
     var _who = noone;
     with (o_npc25) {
-        if (search == "listen" && listen_prop == _prop) _who = id;
+        if (search == "listen" && listen_near && listen_prop == _prop) _who = id;
     }
     return _who;
 }
@@ -2159,7 +2221,7 @@ function breath_step() {
     } else {
         breath = min(1, breath + 1 / (BREATH_REFILL * _fps));
         with (o_npc25) {
-            if (search == "listen" && listen_prop == _prop) listen_heard += BREATH_LEAK;
+            if (search == "listen" && listen_near && listen_prop == _prop) listen_heard += BREATH_LEAK;
         }
     }
     global.breath_heart = (breath_listener(_prop) != noone) ? 1 : 0;
@@ -2175,7 +2237,7 @@ function breath_gasp() {
     sfx(snd_exhale, undefined, undefined, 0.9, 1.3);
     stealth_noise(box_cx(), box_cy(), GASP_RADIUS, GASP_LOUD);
     with (o_npc25) {
-        if (search == "listen" && listen_prop == _prop) {
+        if (search == "listen" && listen_near && listen_prop == _prop) {
             listen_heard = 1;
             heard = 0;
         }

@@ -130,6 +130,8 @@ function bust_debrief_lines() {
     switch (_info.cause) {
         case "hiding":
             return ["They watched you climb in.", "Hide only when no cone is on you."];
+        case "breath":
+            return ["They heard you breathing in the wardrobe.", "When someone listens, hold SHIFT - and let go before the breath bar runs out."];
         case "touch":
             return ["You walked into someone awake.", "Awake people catch you on touch - sleepers only wake up."];
         case "police":

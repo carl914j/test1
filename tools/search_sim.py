@@ -26,9 +26,14 @@ the GML, and checks every bark table (bark_line) has JUMPY_MAX + 1 lines of <= B
     python3 tools/search_sim.py <room> [<room> ...] --breath
 
 pure timing checks of holding your breath (npc_listen_step / breath_step in scr_stealth), then per
-wardrobe of each room: how many simulated search spots end (look-around over) within LISTEN_DIST of
-a burglar hidden in it (the listen must stay rare), and whether a noise right at the wardrobe would
-bring each person close enough to listen.
+wardrobe of each room (40+ random search spots per person, at the --jumpy level, default 0): of the
+look-arounds that end in the wardrobe's room (its o_floor25), how many come over to listen to a
+burglar hidden in it (npc_listen_try: within listen_dist, no wall or shut door on the line; then
+the creep over, the listen and the walk home are simulated and wall-checked, and every listen must
+start closer than NERVE_HIDE_DIST so it is a brush); and a noise right in front of the wardrobe:
+how many of the people who would hear a coin there, and of searchers sent from anywhere in its
+room, end up listening. Fails if the overall share is 0 (unreachable), above 50 % in the room or
+10 % of all (search, wardrobe) pairs (not rare), or if a noise at the wardrobe brings under half.
 
     python3 tools/search_sim.py <room> [<room> ...] --timeline
 
@@ -57,7 +62,9 @@ JUMPY_VIEW = [10, 13, 16, 20]         # jumpy_view_extra: degrees wider cone (ea
 JUMPY_MAX, JUMPY_GLANCE_LEVEL, JUMPY_GLANCE_TIME = 3, 2, 30
 BARK_MAX_CHARS = 28
 BREATH_HOLD, BREATH_REFILL, BREATH_LEAK = 2.2, 1.5, 0.012
-LISTEN_TIME, LISTEN_JUMPY, LISTEN_DIST = 1.6, 0.2, 56
+LISTEN_TIME, LISTEN_JUMPY, LISTEN_DIST, LISTEN_DIST_JUMPY = 1.6, 0.2, 240, 15
+LISTEN_STAND, LISTEN_NEAR, LISTEN_CREEP_SPEED, LISTEN_CREEP_MAX = 28, 40, 1.2, 4
+COIN_NOISE_RADIUS = 180   # scr_stealth: how far a coin landing is heard (halved through a wall)
 
 
 class World:
@@ -78,6 +85,9 @@ class World:
                 fill_id(self.solid, r, k)
                 self.things[k] = obj
                 k += 1
+        self.walls = np.zeros((self.H, self.W), bool)   # o_wall25 only (stealth_wall_on_line)
+        for i, pr in R.of('o_wall25'):
+            fill_id(self.walls, rect(i), True)
         self.doors = {}
         for i, pr in R.of('o_door25'):
             r = rect(i)
@@ -97,6 +107,21 @@ class World:
 
     def open_door(self, d):
         self.doors[d]['open'] = True
+
+    def wall_on_line(self, x1, y1, x2, y2):
+        """stealth_wall_on_line: an o_wall25 or a SHUT o_door25 on the line (1 px samples)."""
+        n = max(1, int(math.ceil(math.hypot(x2 - x1, y2 - y1))))
+        for k in range(n + 1):
+            x = int(math.floor(x1 + (x2 - x1) * k / n))
+            y = int(math.floor(y1 + (y2 - y1) * k / n))
+            if not (0 <= x < self.W and 0 <= y < self.H):
+                continue
+            if self.walls[y, x]:
+                return True
+            d = int(self.solid[y, x])
+            if d in self.doors and not self.doors[d]['open']:
+                return True
+        return False
 
 
 def fill_id(m, r, v):
@@ -148,11 +173,28 @@ class Npc:
         return dist
 
 
-def search(world, cx, cy, tx, ty, jumpy=0, arrive=SEARCH_ARRIVE, info=None):
+def listen_dist(lvl):
+    """listen_dist (scr_stealth): how far a searcher at nerve level lvl comes over to listen."""
+    return LISTEN_DIST + LISTEN_DIST_JUMPY * lvl
+
+
+def listen_starts(world, n, hx, hy, jumpy=0):
+    """npc_listen_try (scr_stealth): the hidden burglar's box centre (hx, hy) closer than
+    listen_dist(jumpy) to the searcher's, with no wall or shut door on the line (the same room)."""
+    return (math.hypot(n.cx - hx, n.cy - hy) < listen_dist(jumpy)
+            and not world.wall_on_line(n.cx, n.cy, hx, hy))
+
+
+def search(world, cx, cy, tx, ty, jumpy=0, arrive=SEARCH_ARRIVE, info=None, hide=None):
     """One whole search from (cx, cy) to (tx, ty) and back at nerve level jumpy.
     Returns (result, frames, problem). info (a dict) gets 'look_end': where the feet centre was
     when the look-around ended (None if it never looked), and 'glances': frames spent glancing.
-    arrive: SEARCH_ARRIVE, or SEARCH_ARRIVE + 20 when the spot is the hidden burglar's box."""
+    arrive: SEARCH_ARRIVE, or SEARCH_ARRIVE + 20 when the spot is the hidden burglar's box.
+    hide: (hx, hy), a burglar hidden there in a wardrobe the searcher did not see them climb
+    into: at the end of the look npc_listen_try / npc_listen_step run (creep over, listen the
+    full time - you hold your breath - and walk home). info then gets 'listen': None (no listen),
+    'listened' or 'gave up' (stuck on the way further than LISTEN_NEAR), and 'listen_d': the
+    distance to the burglar's box when the listening started."""
     n = Npc(world, cx, cy)
     trail = [(n.cx, n.cy)]
     phase, t, go_t, result = 'turn', int(SEARCH_REACT * FPS), 0, None
@@ -160,6 +202,7 @@ def search(world, cx, cy, tx, ty, jumpy=0, arrive=SEARCH_ARRIVE, info=None):
     glance_state, glance_t, trail_start_len, glance_frames = 0, 0, 0, 0
     if info is not None:
         info['look_end'] = None
+        info['listen'] = None
     for frame in range(60 * FPS):
         bad = world.ids_at(n.x, n.y) - n.ignore
         if bad:
@@ -186,10 +229,39 @@ def search(world, cx, cy, tx, ty, jumpy=0, arrive=SEARCH_ARRIVE, info=None):
         elif phase == 'look':
             t += 1
             if t >= look_time * FPS:
-                phase, n.stuck = 'back', 0
-                trail_start_len = len(trail)      # stealth_search_back
                 if info is not None:
                     info['look_end'] = (n.cx, n.cy)
+                if hide is not None and listen_starts(world, n, hide[0], hide[1], jumpy):
+                    phase, t, n.stuck = 'creep', 0, 0          # npc_listen_try
+                else:
+                    phase, n.stuck = 'back', 0
+                    trail_start_len = len(trail)      # stealth_search_back
+        elif phase == 'creep':
+            # npc_listen_step before listen_near: creeping over to the burglar's box
+            t += 1
+            left = n.walk(hide[0], hide[1], LISTEN_CREEP_SPEED)
+            lx, ly = trail[-1]
+            if math.hypot(lx - n.cx, ly - n.cy) >= SEARCH_TRAIL_STEP:
+                trail.append((n.cx, n.cy))
+            near = left <= LISTEN_STAND
+            if not near and (n.stuck > SEARCH_STUCK_TIME * FPS or t > LISTEN_CREEP_MAX * FPS):
+                near = left < LISTEN_NEAR
+                if not near:
+                    phase, n.stuck = 'back', 0
+                    trail_start_len = len(trail)
+                    if info is not None:
+                        info['listen'] = 'gave up'
+            if near:
+                phase, t = 'listen', 0
+                if info is not None:
+                    info['listen_d'] = math.hypot(n.cx - hide[0], n.cy - hide[1])
+        elif phase == 'listen':
+            t += 1
+            if t >= listen_frames(jumpy):      # held your breath: a shrug, and home
+                phase, n.stuck = 'back', 0
+                trail_start_len = len(trail)
+                if info is not None:
+                    info['listen'] = 'listened'
         elif phase == 'back':
             if not trail:
                 d = math.hypot(n.cx - cx, n.cy - cy)
@@ -470,6 +542,9 @@ def nerves_static_check(P):
                        ('BREATH_HOLD', BREATH_HOLD), ('BREATH_REFILL', BREATH_REFILL),
                        ('BREATH_LEAK', BREATH_LEAK), ('LISTEN_TIME', LISTEN_TIME),
                        ('LISTEN_JUMPY', LISTEN_JUMPY), ('LISTEN_DIST', LISTEN_DIST),
+                       ('LISTEN_DIST_JUMPY', LISTEN_DIST_JUMPY), ('LISTEN_STAND', LISTEN_STAND),
+                       ('LISTEN_NEAR', LISTEN_NEAR), ('LISTEN_CREEP_SPEED', LISTEN_CREEP_SPEED),
+                       ('LISTEN_CREEP_MAX', LISTEN_CREEP_MAX), ('COIN_NOISE_RADIUS', COIN_NOISE_RADIUS),
                        ('SEARCH_LOOK_TIME', JUMPY_LOOK[0]), ('SEARCH_VIEW_EXTRA', JUMPY_VIEW[0])):
         if M.get(name) != want:
             probs.append(f'{name} is {M.get(name)} in scr_stealth, the sim copies {want}')
@@ -581,7 +656,26 @@ def hide_spots(world):
     return out
 
 
-def breath_checks(P, rooms, n_targets, rng):
+def noise_starts(R, step=32):
+    """Where people can be when a noise comes: talkers / sleepers at home, patrols every step px
+    along their route (a closed loop, like stealth_patrol_step)."""
+    out = []
+    for i, pr in R.of('o_npc25'):
+        x1, y1, x2, y2 = rect(i)
+        kind = pr.get('kind', 'sleeper').strip().lower()
+        if kind == 'patrol' and pr.get('route'):
+            pts = [tuple(float(v) for v in p.split(',')[:2]) for p in pr['route'].split(';') if p.strip()]
+            for k, (ax, ay) in enumerate(pts):
+                bx, by = pts[(k + 1) % len(pts)]
+                n = max(1, int(math.hypot(bx - ax, by - ay) // step))
+                for j in range(n):
+                    out.append((kind, ax + (bx - ax) * j / n, ay + (by - ay) * j / n))
+        else:
+            out.append((kind, (x1 + x2) / 2, y2 - 6))
+    return out
+
+
+def breath_checks(P, rooms, n_targets, rng, jumpy=0):
     probs = []
     print('== breath timing (npc_listen_step / breath_step)')
     hold_frames = round(BREATH_HOLD * FPS)
@@ -617,16 +711,26 @@ def breath_checks(P, rooms, n_targets, rng):
     r = breath_listen(1, hold_from=20, hold_until=40)
     print(f'   jumpy 1, holding frames 20-40 then breathing again: {r}')
 
-    print(f'== listen share: search spots ending (look-around over) within {LISTEN_DIST} px of a hidden burglar')
-    total_ends, total_close = 0, 0
+    M = gml_macros(f'{P}/scripts/scr_score/scr_score.gml')
+    hide_near = M.get('NERVE_HIDE_DIST', 56)
+    if not LISTEN_NEAR < hide_near:
+        probs.append(f'LISTEN_NEAR {LISTEN_NEAR} >= NERVE_HIDE_DIST {hide_near}: a listen would not be a brush')
+    print(f'== listen share: searches whose look-around ends in the same room (o_floor25) as a hidden burglar,'
+          f' who then come to listen (jumpy {jumpy}: box within {listen_dist(jumpy)} px, no wall or shut door between)')
+    tot = dict(ends=0, inroom=0, listen_in=0, listen_all=0, noise_heard=0, noise_listen=0)
     for name in rooms:
         world = World(P, name)
+        floors = [rect(i) for i, pr in world.R.of('o_floor25') if pr.get('style', '') != 'snow']
+
+        def room_of(x, y):
+            inside = [f for f in floors if f[0] <= x < f[2] and f[1] <= y < f[3]]
+            return min(inside, key=lambda f: (f[2] - f[0]) * (f[3] - f[1])) if inside else None
         spots = hide_spots(world)
         ppl = people(world.R)
-        ends = []
+        runs = []       # (start, target, look_end, doors opened by then)
         for kind, cx, cy in ppl:
             tries, targets = 0, []
-            while len(targets) < n_targets and tries < 2000:
+            while len(targets) < n_targets and tries < 4000:
                 tries += 1
                 a, r = rng.uniform(0, 2 * math.pi), rng.uniform(40, 300)
                 tx, ty = cx + r * math.cos(a), cy + r * math.sin(a)
@@ -636,36 +740,95 @@ def breath_checks(P, rooms, n_targets, rng):
                 for d in world.doors.values():
                     d['open'] = False
                 info = {}
-                search(world, cx, cy, tx, ty, info=info)
+                search(world, cx, cy, tx, ty, jumpy, info=info)
                 if info.get('look_end'):
-                    ends.append(info['look_end'])
-        print(f'   {name}: {len(ppl)} people, {len(ends)} looks ended')
+                    runs.append(((cx, cy), (tx, ty), info['look_end']))
+        print(f'   {name}: {len(ppl)} people, {len(runs)} looks ended')
         for label, (hx, hy) in spots:
-            close = sum(1 for ex, ey in ends if math.hypot(ex - hx, ey - hy) < LISTEN_DIST)
-            total_ends += len(ends)
-            total_close += close
-            # a noise right where the burglar hides (a footstep just before climbing in)
-            near_noise, in_range = 0, 0
-            for kind, cx, cy in ppl:
-                if math.hypot(hx - cx, hy - cy) > 300:
-                    continue   # the same 300 px as the random spots
-                in_range += 1
+            home = room_of(hx, hy)
+            inroom = listen_in = listen_all = gave_up = 0
+            dmax = 0
+            for (cx, cy), (tx, ty), (ex, ey) in runs:
+                same = room_of(ex, ey) == home
+                inroom += same
+                if math.hypot(ex - hx, ey - hy) >= listen_dist(jumpy):
+                    continue
                 for d in world.doors.values():
                     d['open'] = False
                 info = {}
-                search(world, cx, cy, hx, hy, arrive=SEARCH_ARRIVE + 20, info=info)
-                le = info.get('look_end')
-                if le and math.hypot(le[0] - hx, le[1] - hy) < LISTEN_DIST:
-                    near_noise += 1
-            share = 100 * close / max(1, len(ends))
-            print(f'      {label}: {close}/{len(ends)} random spots ({share:.1f} %) end close enough to listen;'
-                  f' a noise right there brings {near_noise} of the {in_range} person(s) within 300 px to listen')
-    if total_ends == 0:
+                _, _, prob = search(world, cx, cy, tx, ty, jumpy, info=info, hide=(hx, hy))
+                if prob:
+                    probs.append(f'{name} {label}: listening searcher from ({cx:.0f},{cy:.0f}): {prob}')
+                if info['listen'] is None:
+                    continue
+                listen_all += 1
+                listen_in += same
+                if info['listen'] == 'gave up':
+                    gave_up += 1
+                else:
+                    dmax = max(dmax, info['listen_d'])
+                    if info['listen_d'] >= hide_near:
+                        probs.append(f'{name} {label}: listened {info["listen_d"]:.0f} px away (>= NERVE_HIDE_DIST)')
+            # a coin landing right in front of the wardrobe: everyone who hears it comes to look
+            heard = came = 0
+            for kind, cx, cy in noise_starts(world.R):
+                reach = COIN_NOISE_RADIUS * (0.5 if world.wall_on_line(hx, hy, cx, cy) else 1)
+                if math.hypot(hx - cx, hy - cy) >= reach:
+                    continue
+                heard += 1
+                for d in world.doors.values():
+                    d['open'] = False
+                info = {}
+                _, _, prob = search(world, cx, cy, hx, hy, jumpy, arrive=SEARCH_ARRIVE + 20, info=info, hide=(hx, hy))
+                if prob:
+                    probs.append(f'{name} {label}: coin searcher from ({cx:.0f},{cy:.0f}): {prob}')
+                came += info['listen'] == 'listened'
+            # a noise right in front of the wardrobe (a footstep just before climbing in), heard by
+            # someone standing anywhere in its room (every 32 px, within 300 px): do they listen?
+            sent = sent_listen = 0
+            if home is not None:
+                for sy in range(int(home[1]) + 16, int(home[3]) - 8, 32):
+                    for sx in range(int(home[0]) + 16, int(home[2]) - 8, 32):
+                        if math.hypot(hx - sx, hy - sy) > 300 or world.ids_at(sx - NPC_W / 2, sy - NPC_H / 2):
+                            continue
+                        sent += 1
+                        for d in world.doors.values():
+                            d['open'] = False
+                        info = {}
+                        _, _, prob = search(world, sx, sy, hx, hy, jumpy, arrive=SEARCH_ARRIVE + 20, info=info, hide=(hx, hy))
+                        if prob:
+                            probs.append(f'{name} {label}: searcher from ({sx},{sy}) in its room: {prob}')
+                        sent_listen += info['listen'] == 'listened'
+            tot['ends'] += len(runs)
+            tot['inroom'] += inroom
+            tot['listen_in'] += listen_in
+            tot['listen_all'] += listen_all
+            tot['noise_heard'] += heard
+            tot['noise_listen'] += came
+            tot['room_sent'] = tot.get('room_sent', 0) + sent
+            tot['room_listen'] = tot.get('room_listen', 0) + sent_listen
+            share = 100 * listen_in / max(1, inroom)
+            print(f'      {label}: {listen_in}/{inroom} looks in its room ({share:.0f} %) come to listen'
+                  f' ({listen_all}/{len(runs)} of all, {gave_up} stuck on the way, closest listen spot <= {dmax:.0f} px);'
+                  f' a coin right there: {came} of the {heard} who hear it listen'
+                  f'; a noise there brings {sent_listen} of {sent} searchers from its room to listen')
+    if tot['ends'] == 0 or tot['inroom'] == 0:
         probs.append('the listen share report is empty: no (search, wardrobe) pairs were simulated')
-    share = 100 * total_close / max(1, total_ends)
-    print(f'   overall: {share:.1f} % of (search, wardrobe) pairs end close enough to listen')
-    if share > 10:
-        probs.append(f'the listen is not rare: {share:.1f} % of searches end next to a wardrobe')
+    share_in = 100 * tot['listen_in'] / max(1, tot['inroom'])
+    share_all = 100 * tot['listen_all'] / max(1, tot['ends'])
+    share_coin = 100 * tot['noise_listen'] / max(1, tot['noise_heard'])
+    share_room = 100 * tot['room_listen'] / max(1, tot['room_sent'])
+    print(f'   overall: {share_in:.1f} % of looks ending in the wardrobe\'s room come to listen'
+          f' ({tot["listen_in"]}/{tot["inroom"]}); {share_all:.1f} % of all (search, wardrobe) pairs;'
+          f' a coin at the wardrobe: {share_coin:.0f} % of those who hear it ({tot["noise_listen"]}/{tot["noise_heard"]});'
+          f' a noise at the wardrobe: {share_room:.0f} % of searchers from its room ({tot["room_listen"]}/{tot["room_sent"]})')
+    if tot['listen_in'] == 0 or tot['listen_all'] == 0:
+        probs.append('the listen share is 0 %: Hold Your Breath can never happen')
+    if share_in > 50 or share_all > 10:
+        probs.append(f'the listen is not rare: {share_in:.1f} % in the room, {share_all:.1f} % of all pairs')
+    if (tot['noise_heard'] and share_coin < 50) or share_room < 50:
+        probs.append(f'a noise at the wardrobe brings only {share_coin:.0f} % of the coin\'s hearers /'
+                     f' {share_room:.0f} % of searchers from its room to listen')
     return probs
 
 
@@ -698,7 +861,7 @@ if __name__ == '__main__':
     if do_breath:
         # No rooms named: still report every wardrobe of the 4 houses + test25 (never an empty pass)
         breath_rooms = args or ['h_cottage', 'h_townhouse', 'h_apartment', 'h_mansion', 'test25']
-        nprobs += breath_checks(P, breath_rooms, n, np.random.default_rng(11))
+        nprobs += breath_checks(P, breath_rooms, max(n, 40), np.random.default_rng(11), jumpy)
     for p in nprobs:
         print('   PROBLEM', p)
     ok = ok and not nprobs

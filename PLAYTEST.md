@@ -1670,11 +1670,22 @@ but then level 0's "Just the house settling." / "Who turned this off?" could nev
 | lamp relit | Who turned this off? | Off AGAIN? | Off AGAIN? | Off AGAIN? |
 | starts listening | ...hello? | ...hello? | ...hello? | ...hello? |
 
-**Hold your breath.** A searcher whose look-around ends with your box centre under 56 px from
-theirs (`LISTEN_DIST` = `NERVE_HIDE_DIST`), while you hide in a wardrobe they did NOT see you climb
-into, stops to **LISTEN** instead of walking home: their "?" is drawn at 2x, they face the wardrobe
-and say "...hello?". Once per search. While someone listens, the wardrobe prompt always reads
-"Hold Shift: hold your breath" (the "breath" tip only shows on the first runs).
+**Hold your breath.** A searcher whose look-around ends with your box centre closer than
+`listen_dist` (`LISTEN_DIST` 240 px + `LISTEN_DIST_JUMPY` 15 per jumpy level: 240/255/270/285)
+with no wall or shut door on the line (the same room), while you hide in a wardrobe they did NOT
+see you climb into, does not walk home: they say "...hello?" and **creep over** (1.2 px/step,
+dropping breadcrumbs) until their box is within 28 px of yours (`LISTEN_STAND`), then **LISTEN**:
+their "?" is drawn at 2x and they face the wardrobe. Stuck on the way (1 s) or creeping longer than
+4 s (`LISTEN_CREEP_MAX`), they listen from there if closer than 40 px (`LISTEN_NEAR`, below
+`NERVE_HIDE_DIST` 56, so a listen is always a brush), otherwise they give up and walk home.
+Nothing is heard and Shift does nothing while they creep (`listen_near` false: `breath_listener`
+ignores them) - holding Shift as they come is the same as holding from their first listening frame.
+Once per search. While someone listens, the wardrobe prompt always reads "Hold Shift: hold your
+breath" (the "breath" tip shows when they arrive, only on the first runs).
+- Why the creep (0.5 qa8): with the old rule (listen only if the look ended within 56 px of you)
+  the simulated share was **0.0 %** - rooms are 350-900 px across and wardrobes stand against the
+  walls, so a look-around (which ends where the noise was, or stuck short of it) is nearly never
+  right next to one. Only a noise made right at the wardrobe could start it.
 - Hold **Shift** to hold your breath: your eyes squeeze to a slit and a breath bar (12 x 1 art px,
   pale blue, blinking red under 30%) drains over 2.2 s (3.0 s on gentle nights). Holding only
   counts while someone listens at your wardrobe: with nobody listening the bar refills even with
@@ -1703,7 +1714,8 @@ calls nerve_close_call itself.
   Then stay quiet for 25 s and see a pip go.
 - Switch off a lamp a talker can see; let them relight it ("Who turned this off?", then "Off AGAIN?").
 - Hide in a wardrobe right next to a search spot (make a footstep or two in front of it, then E
-  while nobody watches) and hold Shift when the "...hello?" comes. Then try breathing, and try
+  while nobody watches) and hold Shift when the "...hello?" comes. Also: throw a coin somewhere in
+  the middle of a room with a wardrobe, hide, and watch the searcher look, turn and creep over. Then try breathing, and try
   holding too long (the gasp gets you found); keep Shift down after they shrug: no gasp.
 - Check that a talker's barks do not clash with its "...", that two guards barking at once show
   only the nearer one, and that the bubble never covers a "?" or "!".
@@ -1716,10 +1728,17 @@ calls nerve_close_call itself.
 - `... --breath`: listen 96/108/120/132 frames <= a full breath of 132; holding from the first
   frame survives every level (both Step orders), also with Shift kept down 30 frames past the
   shrug (no gasp after they gave up); never holding is found; holding 5-15 frames late
-  at level 0 survives; a gasp always leads to the check. Per wardrobe: how many simulated search
-  spots end close enough to listen (0.3% overall - the listen stays rare; you mostly cause it
-  yourself by making noise right before you hide). With no rooms named it reports the 4 houses
-  + test25; an empty report fails.
+  at level 0 survives; a gasp always leads to the check. Per wardrobe (40 random spots per
+  person): of the looks that end in the wardrobe's room (o_floor25), how many come over to listen
+  (creep, listen and the walk home are simulated and wall-checked; every listen starts closer than
+  NERVE_HIDE_DIST). 4 houses: **23.4 %** at jumpy 0 (36/154; 3.5 % of all search/wardrobe pairs;
+  before the fix 0.0 %); with test25: 25.4 / 30.7 / 36.4 / 39.9 % at jumpy 0 / 1 / 2 / 3
+  (5.1-8.0 % of all pairs). A noise right in front of a wardrobe: 97 % of searchers sent from
+  anywhere in its room listen (945/973), and every person who would hear a coin there (14/14).
+  Wardrobes stay mostly safe: most searches end in another room, and a listen is survived by
+  holding your breath. Fails if the share is 0, above 50 % in the room / 10 % of all pairs, or a
+  noise at the wardrobe brings under half. With no rooms named it reports the 4 houses + test25;
+  an empty report fails. (`--jumpy N` sets the level for this report too.)
 - `python3 tools/nerve_sim.py`: look -> listen -> back pays exactly 1; look -> listen -> gasp ->
   check pays 0; breathing -> check pays 0; two searchers listening twice each inside the cooldown
   pay one each; static checks that nerve_step counts "listen" and the nerves code never calls

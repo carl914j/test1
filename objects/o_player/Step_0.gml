@@ -50,7 +50,8 @@ knock_buffer = false;
 
 // Sneaking (2.5D rooms only): hold Shift to walk at half speed, without a sound.
 // Checked before the lockpick line, so holding Shift while picking still makes you harder to spot.
-sneaking = style25_active() && keyboard_check(vk_shift);
+// Not while hidden: Shift in a wardrobe holds your breath (breath_step reads the key itself).
+sneaking = style25_active() && keyboard_check(vk_shift) && !hidden;
 
 if (instance_exists(o_lockpick)) exit;   // stand still while picking a lock
 
