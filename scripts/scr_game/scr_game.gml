@@ -96,14 +96,12 @@ function player_draw_prompt() {
 // ============================================================== the BUSTED debrief
 
 /// "in the dark", "in dim light", "in lamp light" or "in bright light" for a light value 0..1
-/// (style25_light_at). The bands MUST match stealth_light_band (track "gauges", scr_stealth):
-/// DARK under 0.22, DIM under 0.35, LIT under 0.55, else BRIGHT.
-/// TODO after the merge: use stealth_light_band here instead of these copied numbers.
+/// (style25_light_at), using the shadow gem's bands: DARK under 0.22, DIM under 0.35, LIT under 0.55,
+/// else BRIGHT (stealth_light_band, LIGHT_BAND_* in scr_stealth).
 function bust_light_word(_l) {
-    if (_l < 0.22) return "in the dark";
-    if (_l < 0.35) return "in dim light";
-    if (_l < 0.55) return "in lamp light";
-    return "in bright light";
+    // the shadow gem's bands (stealth_light_band in scr_stealth), so the debrief and the HUD agree
+    static _words = ["in the dark", "in dim light", "in lamp light", "in bright light"];
+    return _words[stealth_light_band(_l)];
 }
 
 /// "guard on patrol", "chatting resident" or "light sleeper" for an o_npc25 kind.

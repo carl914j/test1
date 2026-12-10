@@ -27,7 +27,9 @@ if (!_in_hideout) {
 var _slot = 56;
 var _gap = 8;
 var _bag_x = _loot_x2 + 16;
-var _max_slots = max(1, floor((_gw * 0.5 - 190 - _bag_x) / (_slot + _gap)));
+// (0.6) while the shadow gem can show (o_stealth25 Draw_64, panel from _cx - 266) stop 12 px short of it
+var _bag_lim = (instance_exists(o_stealth25) && room != hideout) ? 278 : 190;
+var _max_slots = max(1, floor((_gw * 0.5 - _bag_lim - _bag_x) / (_slot + _gap)));
 var _shown = _count;
 if (_count > _max_slots) _shown = _max_slots - 1;   // keep one slot for "+3"
 for (var _i = 0; _i < _shown; _i++) {

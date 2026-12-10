@@ -158,17 +158,8 @@ play, and tell us whatever breaks.
 - **Check these first**: does the gem flicker between two bands at the edge of a lamp pool or next
   to a flickering fire (it pops on every change)? Do the "lost" messages feel spammy (an alarm
   loses GHOST and SILENT at once: two messages, 4 s)?
-- **Known overlap (needs a fix in `o_game`)**: with a full bag in a night house on 1920x1080 the
-  last bag slot (or the "+N" slot) is drawn under the shadow gem panel (gem panel x 694..758; the
-  bag limit `_gw * 0.5 - 190` in `o_game/Draw_64.gml` lets the last slot end anywhere in x 698..762).
-  The bag is only emptied by `game_reset`, so it fills across houses and this shows up in a normal
-  run (from about the 7th item). Fix to apply AT MERGE (in `o_game`, owned by the 'lessons' track,
-  so not done here; the gem's position is fixed by the spec): in the `_max_slots` line use
-  `_gw * 0.5 - 278` instead of `_gw * 0.5 - 190` while the gem is on screen, e.g.
-  `var _bag_lim = (instance_exists(o_stealth25) && room != hideout) ? 278 : 190;`
-  `var _max_slots = max(1, floor((_gw * 0.5 - _bag_lim - _bag_x) / (_slot + _gap)));`
-  The last slot then ends at x <= 674, well before the gem; day rooms keep the full bag, night
-  houses show "+N" one or two slots sooner.
+- **Bag next to the gem**: in houses the bag stops 12 px short of the gem panel (`_bag_lim` in
+  `o_game/Draw_64.gml`), so night houses show "+N" one or two slots sooner than day rooms.
 
 ## 2. Controls
 
@@ -448,9 +439,8 @@ a room renderer and a path check (everything reachable, patrols clear of walls).
 20. **Bust debrief seconds (0.6)** are the time to fill an EMPTY eye meter at the moment of the
     bust (same light, distance and stance). If the meter was already half full, you were really
     caught quicker than it says. `tools/bust_sim.py` checks the numbers against section 8.
-21. **Light words on the BUSTED screen (0.6)**: `bust_light_word` in `scr_game` copies the bands of
-    `stealth_light_band` (dark < 0.22, dim < 0.35, lamp < 0.55, bright) until the two tracks are
-    merged; then it should call `stealth_light_band`. If the bands change, change both.
+21. **Light words on the BUSTED screen (0.6)**: `bust_light_word` uses `stealth_light_band`, so
+    the debrief and the shadow gem always use the same bands.
 22. **First Night tips (0.6) were never seen running**: check their timing, that they fade in and
     out, and that the panel fits the longest tip ("They heard something ...").
 
