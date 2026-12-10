@@ -493,6 +493,37 @@ def snd_exhale():
     return normalise(fade_out(x, 0.03), 0.5)
 
 
+# ------------------------------------------------------------ the getaway and the big score (0.9)
+# noise_seeded again, so adding them changed none of the sounds above.
+
+def snd_door_slam():
+    """The getaway's door slam (0.35 s): a dull low-passed thump of noise with a 120 Hz body that
+    starts at full loudness (no attack) and dies in about 60 ms, then a short metallic latch
+    click at 0.18 s (bright noise and a 3.2 kHz ping, a few ms)."""
+    L = 0.35
+    buf = np.zeros(int(L * RATE))
+    ln = 0.2
+    body = tone(np.linspace(140, 110, int(ln * RATE)), ln) * env(ln, 0, 45)
+    thump = lowpass(noise_seeded(ln, 31), 300) * env(ln, 0, 50) * 4
+    place(buf, body + thump, 0.0)
+    cl = 0.05
+    click = highpass(noise_seeded(cl, 32), 3000) * env(cl, 0.0005, 180) * 0.5 + tone(3200, cl) * env(cl, 0.0005, 140) * 0.3
+    place(buf, click, 0.18)
+    return normalise(fade_out(buf, 0.03), 0.85)
+
+
+def snd_big_score():
+    """A big item in the bag (0.6 s): six bell tones falling (G6 E6 D6 B5 A5 G5), 70 ms apart,
+    each a sine with its 2nd harmonic and an exponential decay."""
+    L = 0.6
+    buf = np.zeros(int(L * RATE))
+    for i, f in enumerate([1568, 1319, 1175, 988, 880, 784]):
+        ln = L - i * 0.07
+        ring = (tone(f, ln) + 0.35 * tone(f * 2, ln)) * env(ln, 0.002, 9)
+        place(buf, ring * (1 - 0.06 * i), i * 0.07)
+    return normalise(fade_out(buf, 0.08), 0.6)
+
+
 SOUNDS = [
     # (name, maker, compression: 0 = uncompressed, 1 = compressed (Ogg); music is compressed)
     ('snd_step', snd_step, 0),
@@ -528,6 +559,9 @@ SOUNDS = [
     # Added in 0.8 (the knuckle knock; snd_exhale is played by another feature via asset_get_index)
     ('snd_knock', snd_knock, 0),
     ('snd_exhale', snd_exhale, 0),
+    # Added in 0.9 (the getaway beat and the big-score pickup)
+    ('snd_door_slam', snd_door_slam, 0),
+    ('snd_big_score', snd_big_score, 0),
 ]
 
 

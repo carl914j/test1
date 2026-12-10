@@ -1186,3 +1186,101 @@ N0. Then:
   `map_mod_text` calls (fixed in QA 4).
 
 Have fun, and good luck staying unseen!
+
+## 18. Out the door and the big score (0.9)
+
+Two small feel passes on the two best moments of a heist: getting out, and taking something big.
+Numbers in `scr_run` (`GETAWAY_*`, `BY_A_HAIR_CASH`) and at the end of `scr_juice` (`LOOT_*`).
+`tools/getaway_sim.py` checks the timing, the stamps, the tiers and the HUD layout.
+
+**The getaway beat (frame by frame).** Touching a house's exit (not the hideout's front door) calls
+`heist_getaway_begin` instead of `heist_complete`:
+- frame F (the touch): `global.getaway_t = 40` (`GETAWAY_TIME`, 0.67 s). A small white jolt
+  (`juice_hit` trauma 0.3, flash 0.25, **no** hitstop), the siren is cut dead (`music_stop("alarm", 0)`),
+  `snd_door_slam`, and for BY A HAIR one last heartbeat at `HEART_GAIN_MAX`. The stamp is chosen now.
+- frames F+1 .. F+40: o_game's `getaway_step` counts down (not during a hitstop, and not on the touch
+  frame itself, so the beat is 40 whole frames). The burglar slides 24 room px (`GETAWAY_SLIDE`) the
+  way they faced, easing out, and fades out over the first 20 frames (`GETAWAY_FADE`). The stamp lands
+  1.6x -> 1x in 6 frames at the middle of the screen (y 300, 40 px, dark outline) and fades in the
+  last 8. The night and tension music fade out (the usual 1.2 s fade), so the slam rings in silence.
+- frame F+40: `heist_complete` -> the results panel, the same as before. The Mansion too (then
+  `heist_leave` -> the end screen as before).
+
+**What freezes.** `stealth_paused()` is true during the beat, so nobody can see or bust you: the eye
+meter, the alarm countdown, people, cameras, lasers, coins and fuse boxes all stop, and the heartbeat /
+tension layer stop with it (`audio_tension_allowed`). The o_stealth25 HUD (eye meter, chips, loot bar)
+is hidden like on the results panel, except a HOUSE CLEARED / BIG SCORE stamp that was up at the
+touch: o_game's Draw GUI keeps it on screen, frozen, until the results (`loot_stamp_draw`). `score_timer_running()` is false, so the run timer stops at the
+touch: house_rate's time, par and SPEEDY are judged at the touch (sim: the timer does not move in the
+40 frames). The player cannot move, steal, throw or knock (`if (getaway_active()) exit;` right after
+the results exit in o_player Step). R or Esc during the beat first finish the house (`heist_complete`:
+the loot is sold and banked, the house rated) and then restart / quit as on the results panel, so in the
+Mansion they count as won when the big score was taken (`run_boss_won` reads the results). Touching the
+exit again does nothing (`heist_getaway_begin` returns while a beat or the results are up). The flat
+rooms (`tutorial`, `level1`-`level3`) get no beat: there `heist_getaway_begin` calls `heist_complete`
+at once, as before.
+
+**The stamp table** (`getaway_stamp`; seconds rounded down to one decimal):
+
+| seen | alarm at the exit | alarm left | stamp | pays |
+|---|---|---|---|---|
+| no | no | - | GHOSTED OUT (white) | - |
+| yes | no | - | CLEAN GETAWAY (green) | - |
+| any | yes | under 1.5 s | BY A HAIR  0.8 s (red) | +$40 |
+| any | yes | 1.5 s or more | ESCAPED  4.2 s TO SPARE (red) | - |
+
+1.49 s is BY A HAIR ("1.4 s", +$40), 1.5 s is ESCAPED. "seen" is `global.house.seen` (the GHOST rule).
+The **BY A HAIR pay** (`BY_A_HAIR_CASH` = $40) is added in `house_rate` like the close calls, and the
+results panel's left column shows "Spare 0.8 s" (red) under the Nerve line whenever the alarm rang,
+with "+$40 by a hair" (gold, counting up) when it paid. The Nerve line moved up 12 px (660 -> 648) to
+make room; `results_sim.py` checks the lines against the badges and "Press E".
+
+**Loot tiers** (`loot_pickup_fx`, run by o_player instead of the old popup + `snd_pickup`):
+- small (under $400): `snd_pickup` at pitch 1.12, the usual 16 px popup;
+- mid ($400 - $999): `snd_pickup` at pitch 1.0, a 20 px popup, 3 gold 2x2 art-px sparks;
+- big ($1000 and up): a 4-frame hitstop with trauma 0.2 and a faint gold flash, `snd_big_score`,
+  a 30 px popup that lives 70 frames, 6 sparks;
+- the Fence Order's item: the popup reads "ORDER  +$450" (the bounty), the OR chip slams 1.6x -> 1x
+  in a gold ring, and `snd_stamp_good` plays (on top of its value tier).
+
+Per house (room files, before any twist scales the values; `getaway_sim.py`):
+
+| house | small | mid | big | the big ones |
+|---|---|---|---|---|
+| Cottage | 4 | 2 | 0 | - |
+| Townhouse | 4 | 3 | 1 | Gold coins $1800 (safe) |
+| Penthouse | 6 | 4 | 1 | Cash stash $2000 (safe) |
+| Mansion | 4 | 6 | 4 | Diamonds $10000 (vault), Gold bars $1500, Gold coins $1200, Necklace $1200 |
+| Test House | 0 | 3 | 1 | Jewels $2500 (safe) |
+
+**The loot bar.** The fill eases to the new share (1/20 of the way per frame) with a 2 px white
+leading edge while it moves. When the share passes half (the SPEEDY tick) the bar flashes white for
+8 frames (`LOOT_WIN_FLASH`) with a tally tick at pitch 1.3, once per house. At 100% a gold
+**HOUSE CLEARED** stamp lands under the chip message line (x 24, y 290, 60 frames, trauma 0.1). In the
+Mansion the half tick is the gold **WIN** tick at `BOSS_WIN_SHARE` (a tiny "WIN" inside the bar);
+passing it stamps **BIG SCORE - GET OUT** (gold, 90 frames): from here on getting out is a won run
+(`run_boss_won`). The two stamps share one slot: if one pickup crosses both (the Mansion's Diamonds
+taken last: everything else is only 47.7%), HOUSE CLEARED waits until BIG SCORE has run its 90 frames
+(getaway_sim 5b checks both orders). Its state is in `global.loot_bar`, restarted when the house's start time (or the
+HUD instance) changes, so house_start was not touched. `getaway_sim.py` lists every HUD rectangle
+(loot panel, bar, WIN label, chips, OR slam ring, chip message, SPEEDY countdown, both stamps at 1.6x,
+the getaway stamp) and fails on any overlap.
+
+**Two new sounds** (`tools/make_sounds.py` was rerun; every older wav came out byte-identical):
+- `snd_door_slam` (0.35 s): a low-passed noise thump with a 120-140 Hz body, no attack, gone in
+  about 60 ms, then a short metallic latch click at 0.18 s;
+- `snd_big_score` (0.6 s): six falling bell tones (1568, 1319, 1175, 988, 880, 784 Hz) 70 ms apart,
+  each a sine with its 2nd harmonic and an exponential decay.
+
+**Check these first:**
+- Does the silence land? The siren is cut on the touch, the music fades over 1.2 s, so the slam
+  should be the loudest thing in the room. If the night music's fade feels too slow, the beat may
+  need its own shorter fade.
+- Can anything bust you during the 0.67 s? It should not (stealth_paused); watch a guard who is
+  one frame from a full eye meter, and the alarm at 0.1 s left (BY A HAIR, not BUSTED).
+- The double hitstop: a big pickup (4 frames) right as a chip is lost or someone spots you: does
+  it feel like one hit or a stutter?
+- Is the HUD readable with the stamps: HOUSE CLEARED / BIG SCORE under the chip message, the OR slam
+  next to the SP chip and its countdown, the getaway stamp over the room-name banner area.
+- The burglar slides the way they FACED at the exit: walking into a side exit looks right, backing
+  into one slides the wrong way.

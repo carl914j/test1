@@ -83,6 +83,7 @@ function stealth_paused() {
     if (!instance_exists(o_player)) return true;
     if (!variable_global_exists("busted")) return true;
     if (results_open()) return true;
+    if (getaway_active()) return true;   // out the door: the world stands still for the getaway beat (scr_run)
     return global.busted || global.escaped;
 }
 

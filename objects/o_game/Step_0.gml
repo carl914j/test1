@@ -11,6 +11,11 @@ if (house_pending) {
 // The speedrun timer counts frames while the run is going (scr_score).
 if (score_timer_running()) global.time_frames += 1;
 
+// The getaway beat after touching a house's exit counts down, then the house is finished
+// (heist_complete in scr_run opens the results panel). Not during a hitstop, so a freeze never
+// eats frames of the beat.
+if (!juice_frozen()) getaway_step();
+
 // The results panel after a house: its animation, and E / Space / Enter to go on.
 results_step();
 // The Crew Kit draft after the results (1-3 / click: take a perk, Enter: skip; scr_run).
@@ -37,6 +42,10 @@ banner_t = max(0, banner_t - 1);
 if (keyboard_check_pressed(ord("R"))) {
     // The player must not act again this frame (stand on the exit, steal something)
     // after the run has been reset. The new room creates a fresh one.
+    // R during the getaway beat (0.9): finish the house first, as if the beat had run out, so
+    // its loot is sold and banked before run_end (heist_complete opens the results, so
+    // run_boss_won then judges the Mansion from them as usual).
+    if (getaway_active()) heist_complete();
     with (o_player) instance_destroy();
     // Giving up mid-run still banks a quarter of the cash (does nothing if the run is over).
     // On the boss house's results panel the run is already won if the big score was taken
@@ -60,6 +69,8 @@ if (keyboard_check_pressed(ord("R"))) {
 // reputation earned so far are kept. run_end does nothing if the run is already over.
 if (keyboard_check_pressed(vk_escape) && !hideout_menu_is_open()) {
     if (variable_global_exists("run") && room != hideout) {
+        // Esc during the getaway beat (0.9): finish the house first so its loot is banked.
+        if (getaway_active()) heist_complete();
         // Quitting on the boss house's results panel still counts as a won run
         // when the big score was taken (run_boss_won in scr_run).
         run_end(run_boss_won());

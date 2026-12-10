@@ -200,9 +200,43 @@ if (_sneak) {
 // --- Live badges (top left, under o_game's loot panel): which rank badges can still be earned
 //     in this house (house_badges_now in scr_score), a bar of the house's loot taken, and a short
 //     message when a badge is lost. Only in a house (not the hideout or the route screens).
+//     The big score (0.9): the bar eases to the new share, flashes at half (in the Mansion at
+//     BOSS_WIN_SHARE, the "WIN" tick: the run now counts as won) and stamps HOUSE CLEARED at
+//     100%; the OR chip slams when the order's item is taken (loot_pickup_fx in scr_juice).
+//     Their state is in global.loot_bar (not in Create, so the other HUD parts stay as they were).
 if (house_active() && house_is_room(room) && room != hideout) {
     var _h = global.house;
     var _badges = house_badges_now(false);
+    var _is_boss = variable_global_exists("map") && variable_global_exists("run") && is_struct(global.run)
+        && global.map[global.run.node].kind == "boss";
+    var _half_share = _is_boss ? BOSS_WIN_SHARE : SCORE_SPEEDY_SHARE;   // the tick that flashes
+    // The loot bar's state, started again for every house (and every room: this HUD's id)
+    //   key       - which house it belongs to
+    //   shown     - the share the bar shows, easing towards the real one
+    //   flash     - frames left of the white flash at the half (or WIN) tick
+    //   half_done, full_done - the half tick / HOUSE CLEARED have happened in this house
+    //   stamp, stamp_col, stamp_t, stamp_len - the stamp under the chips and its frames left
+    //   pending   - HOUSE CLEARED waits for a BIG SCORE stamp that is still up (the Mansion's
+    //               Diamonds taken last cross the WIN share and 100% with one pickup)
+    var _bar_key = string(id) + ":" + string(_h.start_time);
+    var _bar_now = 0;
+    if (_h.loot_total > 0) _bar_now = clamp((global.loot_value - _h.loot_start) / _h.loot_total, 0, 1);
+    if (!variable_global_exists("loot_bar") || !is_struct(global.loot_bar) || global.loot_bar.key != _bar_key) {
+        global.loot_bar = {
+            key: _bar_key,
+            shown: _bar_now,
+            flash: 0,
+            half_done: (_bar_now >= _half_share),   // never flash for a share the house began with
+            full_done: (_bar_now >= 1),
+            stamp: "",
+            stamp_col: HUD_GOLD,
+            stamp_t: 0,
+            stamp_len: 1,
+            pending: false,
+        };
+    }
+    if (!variable_global_exists("or_slam_t")) global.or_slam_t = 0;
+    var _lb = global.loot_bar;
 
     // A new house: forget the last house's chips (the first frame only records, never toasts)
     if (_h.start_time != badge_house) {
@@ -224,7 +258,8 @@ if (house_active() && house_is_room(room) && room != hideout) {
     badge_prev = [_badges[0].lost, _badges[1].lost, _badges[2].lost, _badges[3].lost];
 
     // a) The loot bar: how much of the house's loot is taken, with ticks at the shares
-    //    GHOST / SILENT (a quarter) and SPEEDY (half) need
+    //    GHOST / SILENT (a quarter) and SPEEDY (half) need. The fill eases to the new share
+    //    (1/20 of the way per frame) with a bright 2 px leading edge while it moves.
     var _taken = global.loot_value - _h.loot_start;
     var _total = _h.loot_total;
     draw_set_halign(fa_left);
@@ -236,16 +271,67 @@ if (house_active() && house_is_room(room) && room != hideout) {
         var _bar_y2 = 116;
         var _bar_w = _bar_x2 - _bar_x1;
         var _share = clamp(_taken / _total, 0, 1);
+
+        // The half (or WIN) tick and 100%: a flash and a tick sound, the stamps (once per house)
+        if (!_lb.half_done && _taken >= _half_share * _total) {
+            _lb.half_done = true;
+            _lb.flash = LOOT_WIN_FLASH;
+            sfx(snd_tally_tick, undefined, undefined, 0.6, 1.3);
+            if (_is_boss) {
+                _lb.stamp = "BIG SCORE - GET OUT";   // the run now counts as won (run_boss_won)
+                _lb.stamp_col = HUD_GOLD;
+                _lb.stamp_t = 90;
+                _lb.stamp_len = 90;
+            }
+        }
+        if (!_lb.full_done && _taken >= _total) {
+            _lb.full_done = true;
+            if (_lb.stamp == "BIG SCORE - GET OUT" && _lb.stamp_t > 0) {
+                _lb.pending = true;   // after the BIG SCORE stamp (see f below), never over it
+            } else {
+                _lb.stamp = "HOUSE CLEARED";
+                _lb.stamp_col = HUD_GOLD;
+                _lb.stamp_t = 60;
+                _lb.stamp_len = 60;
+            }
+            var _jx = 0;
+            var _jy = 0;
+            with (o_player) {
+                _jx = box_cx();
+                _jy = box_cy();
+            }
+            juice_hit(0.1, _jx, _jy);   // a small jolt (scr_juice)
+        }
+
+        // The shown share eases towards the real one
+        _lb.shown += (_share - _lb.shown) / 20;
+        var _moving = abs(_share - _lb.shown) > 0.002;
+        if (!_moving) _lb.shown = _share;
+        var _fill_x = _bar_x1 + round(_bar_w * _lb.shown);
+
         draw_box(_bar_x1 - 2, _bar_y1 - 2, _bar_x2 + 2, _bar_y1, UI_BORDER, _a);   // 2 px frame
         draw_box(_bar_x1 - 2, _bar_y2, _bar_x2 + 2, _bar_y2 + 2, UI_BORDER, _a);
         draw_box(_bar_x1 - 2, _bar_y1, _bar_x1, _bar_y2, UI_BORDER, _a);
         draw_box(_bar_x2, _bar_y1, _bar_x2 + 2, _bar_y2, UI_BORDER, _a);
         draw_box(_bar_x1, _bar_y1, _bar_x2, _bar_y2, c_black, 0.55 * _a);
-        draw_box(_bar_x1, _bar_y1, _bar_x1 + round(_bar_w * _share), _bar_y2, HUD_GOLD, _a);
+        draw_box(_bar_x1, _bar_y1, _fill_x, _bar_y2, HUD_GOLD, _a);
+        if (_moving && _fill_x > _bar_x1 + 2) draw_box(_fill_x - 2, _bar_y1, _fill_x, _bar_y2, c_white, _a);   // the leading edge
         var _tick1 = _bar_x1 + round(_bar_w * SCORE_QUIET_SHARE);
         var _tick2 = _bar_x1 + round(_bar_w * SCORE_SPEEDY_SHARE);
         draw_box(_tick1 - 1, _bar_y1, _tick1 + 1, _bar_y2, c_white, 0.9 * _a);
         draw_box(_tick2 - 1, _bar_y1, _tick2 + 1, _bar_y2, c_white, 0.9 * _a);
+        if (_is_boss) {
+            // The Mansion: the WIN tick (gold, a bit taller) with a small "WIN" inside the bar,
+            // right of it (gold on the empty bar, dark once the fill has passed it)
+            var _tick_win = _bar_x1 + round(_bar_w * BOSS_WIN_SHARE);
+            draw_box(_tick_win - 1, _bar_y1 - 2, _tick_win + 1, _bar_y2 + 2, HUD_GOLD, _a);
+            var _win_col = (_fill_x > _tick_win + 30) ? HUD_DARK : HUD_GOLD;
+            ui_text(_tick_win + 5, (_bar_y1 + _bar_y2) / 2 + 1, "WIN", 10, _win_col, _a);
+        }
+        if (_lb.flash > 0) {
+            draw_box(_bar_x1, _bar_y1, _bar_x2, _bar_y2, c_white, _a * _lb.flash / LOOT_WIN_FLASH);
+            _lb.flash -= 1;
+        }
         var _loot_col = UI_TEXT_DIM;
         if (_share >= SCORE_QUIET_SHARE) _loot_col = HUD_GOLD;
         ui_text(_bar_x1, 132, money_string(_taken) + " / " + money_string(_total), 18, _loot_col, _a);
@@ -304,22 +390,42 @@ if (house_active() && house_is_room(room) && room != hideout) {
 
     // e) A 5th chip "OR" when the house has a Fence Order (scr_map): a gold frame while it is
     //    open, filled gold (like CLEAN) once the ordered item is in the bag. Never lost.
+    //    When the item is taken (global.or_slam_t, loot_pickup_fx in scr_juice) it slams down
+    //    from 1.6x to 1x over 6 frames inside a gold ring.
     if (house_order_name() != "") {
         var _or_x = 24 + 4 * 48 + 20;   // the chip's middle, right of SP
         var _or_y = 166;
-        draw_panel(_or_x - 20, _or_y - 20, _or_x + 20, _or_y + 20, 10, HUD_DARK, 0.82 * _a);
+        var _or_scale = 1;
+        if (global.or_slam_t > 0) {
+            var _slam_k = 1 - global.or_slam_t / 6;
+            _or_scale = 1.6 - 0.6 * _slam_k * _slam_k;   // like a results badge stamp (results_pop_scale)
+            global.or_slam_t -= 1;
+        }
+        var _oh = round(20 * _or_scale);   // half the chip's size
+        var _oi = _oh - 2;                 // inside the 2 px frame
+        draw_panel(_or_x - _oh, _or_y - _oh, _or_x + _oh, _or_y + _oh, 10, HUD_DARK, 0.82 * _a);
         var _or_col = HUD_GOLD;
         if (house_order_filled()) {
-            draw_box(_or_x - 18, _or_y - 18, _or_x + 18, _or_y + 18, HUD_GOLD, _a);
+            draw_box(_or_x - _oi, _or_y - _oi, _or_x + _oi, _or_y + _oi, HUD_GOLD, _a);
             _or_col = HUD_DARK;
         } else {
-            draw_box(_or_x - 20, _or_y - 20, _or_x + 20, _or_y - 18, HUD_GOLD, _a);
-            draw_box(_or_x - 20, _or_y + 18, _or_x + 20, _or_y + 20, HUD_GOLD, _a);
-            draw_box(_or_x - 20, _or_y - 18, _or_x - 18, _or_y + 18, HUD_GOLD, _a);
-            draw_box(_or_x + 18, _or_y - 18, _or_x + 20, _or_y + 18, HUD_GOLD, _a);
+            draw_box(_or_x - _oh, _or_y - _oh, _or_x + _oh, _or_y - _oi, HUD_GOLD, _a);
+            draw_box(_or_x - _oh, _or_y + _oi, _or_x + _oh, _or_y + _oh, HUD_GOLD, _a);
+            draw_box(_or_x - _oh, _or_y - _oi, _or_x - _oi, _or_y + _oi, HUD_GOLD, _a);
+            draw_box(_or_x + _oi, _or_y - _oi, _or_x + _oh, _or_y + _oi, HUD_GOLD, _a);
+        }
+        if (_or_scale > 1) {
+            // the gold ring round the slamming chip: 2 px squares on a circle
+            var _ring_r = _oh + 6;
+            for (var _ri = 0; _ri < 32; _ri++) {
+                var _ang = _ri * 360 / 32;
+                var _ring_x = round(_or_x + lengthdir_x(_ring_r, _ang));
+                var _ring_y = round(_or_y + lengthdir_y(_ring_r, _ang));
+                draw_box(_ring_x - 1, _ring_y - 1, _ring_x + 1, _ring_y + 1, HUD_GOLD, _a);
+            }
         }
         draw_set_halign(fa_center);
-        ui_text(_or_x, _or_y + 1, "OR", 18, _or_col, _a);
+        ui_text(_or_x, _or_y + 1, "OR", 18 * _or_scale, _or_col, _a);
     }
 
     // d) SPEEDY: the par countdown under its chip in the last 30 seconds (red and blinking
@@ -346,6 +452,24 @@ if (house_active() && house_is_room(room) && room != hideout) {
         ui_text(38, 232, _toast.text, 20, c_white, _toast_a);
         _toast.t -= 1;
         if (_toast.t <= 0) array_delete(toasts, 0, 1);
+    }
+
+    // f) The big-score stamp under the chips and the message line: "HOUSE CLEARED" (all the loot,
+    //    60 frames) or, in the Mansion, "BIG SCORE - GET OUT" (the WIN share, 90 frames). It
+    //    lands from 1.6x to 1x over 6 frames (results_pop_scale) and fades in its last 15 frames.
+    //    Left aligned at x 24, middle at y 290 (tools/getaway_sim.py checks it overlaps nothing).
+    //    A HOUSE CLEARED that came while BIG SCORE was up (pending) starts when BIG SCORE ends.
+    //    loot_stamp_draw (scr_juice) draws it; o_game draws it too, frozen, during the getaway.
+    if (_lb.stamp_t <= 0 && _lb.pending) {
+        _lb.pending = false;
+        _lb.stamp = "HOUSE CLEARED";
+        _lb.stamp_col = HUD_GOLD;
+        _lb.stamp_t = 60;
+        _lb.stamp_len = 60;
+    }
+    if (_lb.stamp_t > 0) {
+        loot_stamp_draw(_lb, _a);
+        _lb.stamp_t -= 1;
     }
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);

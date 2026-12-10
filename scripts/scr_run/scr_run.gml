@@ -2,6 +2,15 @@
 
 #macro BOSS_WIN_SHARE 0.5   // share of the boss house's loot you must take for the run to count as won
 
+// Out the door (0.9): touching a house's exit starts a short getaway beat before the results
+// (heist_getaway_begin below). The world and the run timer stand still, the music cuts out, a
+// door slams, the burglar slides out and fades, and a stamp names how you got out.
+#macro GETAWAY_TIME   40    // frames the beat lasts (0.67 s), then heist_complete
+#macro GETAWAY_HAIR   1.5   // seconds of alarm left below which you got out BY A HAIR
+#macro BY_A_HAIR_CASH 40    // $ a BY A HAIR getaway pays (house_rate in scr_score)
+#macro GETAWAY_SLIDE  24    // room px the burglar slides out through the door
+#macro GETAWAY_FADE   20    // frames the burglar takes to fade out
+
 // Crew Kit (0.7): after each house a draft panel offers 2-3 perks for the rest of the run
 // (perk_list below). Stealth perks are kept weak and capped (PLAYTEST.md section 10).
 #macro PERK_STEALTH_MAX 2      // stealth-tagged perks you can own per run (then they leave the pool)
@@ -73,6 +82,7 @@ function run_start() {
     global.run.picks = notoriety_picks(global.run.notoriety); // 3 + upgrades, N2: one less
     global.house_mod_next = "";  // the twist of the next house (map_enter), see scr_map
     global.house_mod = "";
+    getaway_reset();             // no getaway beat left over (R during the beat comes here)
     map_build();                 // a new route (scr_map)
 }
 
@@ -96,9 +106,9 @@ function run_start_cut(_n) {
 /// house is up and at least BOSS_WIN_SHARE of its loot was stolen (in the mansion that means
 /// the vault). Walking in and straight out again is not a won run.
 function run_boss_won() {
-    if (!results_open()) return false;
     if (!variable_global_exists("map")) return false;
     if (global.map[global.run.node].kind != "boss") return false;
+    if (!results_open()) return false;
     return global.results.loot_taken >= BOSS_WIN_SHARE * global.results.loot_total;
 }
 
@@ -106,6 +116,7 @@ function run_boss_won() {
 /// Sells the loot. In a house, the house is rated (scr_score) and the results panel opens:
 /// o_game leaves the house (heist_leave) when the player presses a key.
 function heist_complete() {
+    global.getaway_t = 0;         // the getaway beat (if any) is over
     if (results_open()) return;   // already finished: the results panel is up
     var _gain = global.loot_value - global.run.banked;
     global.run.banked = global.loot_value;
@@ -119,6 +130,124 @@ function heist_complete() {
         return;
     }
     heist_leave();
+}
+
+// ------------------------------------------------------------ the getaway beat (0.9)
+
+/// Sets the getaway globals to "no beat going on". Run by run_start and heist_getaway_begin.
+///   getaway_t     - frames left of the beat (0 = none)
+///   getaway_fresh - true on the frame the beat started (getaway_step does not count it)
+///   getaway_line  - the stamp's text ("CLEAN GETAWAY", ...)
+///   getaway_col   - the stamp's colour
+///   getaway_spare - seconds of alarm left when you touched the exit, or -1 without an alarm
+///   getaway_dir   - the way the burglar faced at the exit (degrees): they slide out that way
+function getaway_reset() {
+    global.getaway_t = 0;
+    global.getaway_fresh = false;
+    global.getaway_line = "";
+    global.getaway_col = c_white;
+    global.getaway_spare = -1;
+    global.getaway_dir = 0;
+}
+
+/// Is the getaway beat going on (the burglar touched a house's exit, the results are not up yet)?
+function getaway_active() {
+    return variable_global_exists("getaway_t") && global.getaway_t > 0;
+}
+
+/// The stamp of a getaway: [text, colour] for whether you were seen (_seen), the alarm rang at
+/// the exit (_alarm) and the seconds of alarm left (_spare). tools/getaway_sim.py copies it.
+function getaway_stamp(_seen, _alarm, _spare) {
+    if (!_alarm && !_seen) return ["GHOSTED OUT", c_white];
+    if (!_alarm) return ["CLEAN GETAWAY", HUD_GREEN];
+    // one decimal, rounded down: 1.49 s shows as 1.4 (never more time than you had)
+    var _secs = string_format(floor(max(0, _spare) * 10) / 10, 1, 1);
+    if (_spare < GETAWAY_HAIR) return ["BY A HAIR  " + _secs + " s", STEALTH_RED];
+    return ["ESCAPED  " + _secs + " s TO SPARE", STEALTH_RED];
+}
+
+/// Called by o_player when it touches the exit of a house (not the hideout's front door).
+/// Starts the GETAWAY_TIME-frame getaway beat: the world and the run timer stand still
+/// (stealth_paused, score_timer_running), the siren cuts out at once and the music fades
+/// (audio_music_wanted, audio_step), a door slams, and o_game's Draw GUI shows the stamp.
+/// getaway_step (o_game) then calls heist_complete. Does nothing while a beat or the results
+/// are already going on, so touching the exit again never finishes the house twice.
+function heist_getaway_begin() {
+    if (getaway_active() || results_open()) return;
+    // Flat rooms (the tutorial, level1-3) keep finishing on the touch frame, as before 0.9:
+    // the slide and fade only exist in the 2.5D draw, and they have no watchers to stamp.
+    if (!style25_active()) {
+        heist_complete();
+        return;
+    }
+    getaway_reset();
+    global.getaway_t = GETAWAY_TIME;
+    global.getaway_fresh = true;
+
+    // Where the burglar is and which way they face (they slide out that way)
+    var _x = 0;
+    var _y = 0;
+    var _dir = 270;
+    with (o_player) {
+        _x = box_cx();
+        _y = box_cy();
+        _dir = facing;
+    }
+    global.getaway_dir = _dir;
+
+    // How you got out: seen or not, the alarm, and how much of it was left
+    var _alarm = variable_global_exists("alarm_on") && global.alarm_on;
+    global.getaway_spare = _alarm ? global.alarm_timer : -1;
+    var _seen = house_active() && global.house.seen;
+    var _stamp = getaway_stamp(_seen, _alarm, global.getaway_spare);
+    global.getaway_line = _stamp[0];
+    global.getaway_col = _stamp[1];
+
+    // The feel: a small white jolt (no freeze), the siren cut dead, a door slam
+    juice_hit(0.3, _x, _y, 0, 0.25, c_white);   // scr_juice
+    music_stop("alarm", 0);                      // scr_audio: audio_step will not start it again
+    sfx(snd_door_slam);
+    if (_alarm && global.getaway_spare < GETAWAY_HAIR) {
+        sfx(snd_heartbeat, undefined, undefined, HEART_GAIN_MAX);   // one last thump: that was close
+    }
+}
+
+/// Run by o_game every Step (not during a hitstop): the getaway beat counts down, and when it
+/// is over the house is finished (heist_complete: the results panel).
+function getaway_step() {
+    if (!getaway_active()) return;
+    if (global.getaway_fresh) {
+        // The frame the exit was touched: o_player (made first) has already run this frame, so
+        // the beat starts counting on the next one (GETAWAY_TIME whole frames, like a hitstop).
+        global.getaway_fresh = false;
+        return;
+    }
+    global.getaway_t -= 1;
+    if (global.getaway_t <= 0) heist_complete();
+}
+
+/// Run by o_game in Draw GUI: the getaway stamp in the middle of the screen (y 300, 40 px, with
+/// a dark outline). It lands from 1.6x to 1x over 6 frames (results_pop_scale) and fades out in
+/// its last 8 frames.
+function getaway_draw() {
+    if (!getaway_active()) return;
+    if (global.getaway_line == "") return;
+    var _t = GETAWAY_TIME - global.getaway_t;   // frames since the exit was touched
+    var _scale = results_pop_scale(_t, 0);       // scr_score: 1.6x -> 1x over RESULTS_STAMP_TIME
+    var _alpha = clamp(global.getaway_t / 8, 0, 1);
+    var _px = 40 * _scale;
+    var _x = display_get_gui_width() * 0.5;
+    var _y = 300;
+    draw_set_halign(fa_center);
+    draw_set_valign(fa_middle);
+    // the dark outline: the text four times in black, 2 px around, then the shadowed text
+    ui_text(_x - 2, _y, global.getaway_line, _px, c_black, 0.8 * _alpha);
+    ui_text(_x + 2, _y, global.getaway_line, _px, c_black, 0.8 * _alpha);
+    ui_text(_x, _y - 2, global.getaway_line, _px, c_black, 0.8 * _alpha);
+    ui_text(_x, _y + 2, global.getaway_line, _px, c_black, 0.8 * _alpha);
+    ui_text_shadow(_x, _y, global.getaway_line, _px, global.getaway_col, _alpha);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
 }
 
 /// Leaves a finished house: back to the map, or the end screen after the boss house.

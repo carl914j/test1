@@ -375,3 +375,87 @@ function npc_intent_draw() {
         }
     }
 }
+
+
+// ============================================================== big score: value-scaled loot (0.9)
+// A pickup feels as big as the item is worth (loot_pickup_fx, run by o_player when it steals):
+//   small (under LOOT_TIER_MID)   - the pickup sound a bit higher, a normal "+$150" popup
+//   mid   (LOOT_TIER_MID and up)  - the pickup sound, a bigger popup and 3 gold sparks
+//   big   (LOOT_TIER_BIG and up)  - a 4-frame hitstop with a small gold flash, the bell cascade
+//                                   (snd_big_score), a big popup that stays longer, 6 sparks
+//   the Fence Order's item        - the popup says "ORDER  +$450" (the bounty), the OR chip on the
+//                                   HUD slams (global.or_slam_t, o_stealth25 Draw GUI) and a stamp
+//                                   sound plays, on top of its value tier
+// The HUD's loot bar also flashes when half the house is taken and stamps HOUSE CLEARED at 100%
+// (LOOT_WIN_FLASH, o_stealth25 Draw GUI). tools/getaway_sim.py counts the items in each tier.
+
+#macro LOOT_TIER_MID  400   // $ from which an item is "mid"
+#macro LOOT_TIER_BIG  1000  // $ from which an item is "big"
+#macro LOOT_WIN_FLASH 8     // frames the loot bar flashes white when half the house is taken
+
+/// The tier of an item worth _value: 0 small, 1 mid, 2 big.
+function loot_tier(_value) {
+    if (_value >= LOOT_TIER_BIG) return 2;
+    if (_value >= LOOT_TIER_MID) return 1;
+    return 0;
+}
+
+/// Run by o_player when it steals _name (worth _value) at (_x, _y) in the room: the popup,
+/// sound, sparks and hitstop for its value tier (see above). _is_order: it is the house's Fence
+/// Order item and the order was not filled before (o_player works that out from _name with
+/// house_order_name / house_order_filled before the item goes in the bag).
+function loot_pickup_fx(_name, _value, _x, _y, _is_order) {
+    var _popup = instance_create_depth(_x, _y - 14, -30, o_popup);
+    _popup.text = "+" + money_string(_value);
+    var _tier = loot_tier(_value);
+    var _sparks = 0;
+    if (_tier == 2) {
+        juice_hit(0.2, _x, _y, 4, 0.12, HUD_GOLD);   // a short hitstop and a gold flash
+        sfx(snd_big_score);
+        _popup.size = 30;
+        _popup.life_max = 70;
+        _sparks = 6;
+    } else if (_tier == 1) {
+        sfx(snd_pickup, _x, _y, 1, 1.0);
+        _popup.size = 20;
+        _sparks = 3;
+    } else {
+        sfx(snd_pickup, _x, _y, 1, 1.12);
+    }
+    // Gold sparks flying up and out from the item (the popup draws them)
+    for (var _i = 0; _i < _sparks; _i++) {
+        var _dir = 50 + 80 * (_i + 0.5) / _sparks + random_range(-10, 10);   // a fan, upwards
+        var _speed = random_range(2, 3.5);
+        array_push(_popup.sparks, {
+            x: _x,
+            y: _y - 6,
+            vx: lengthdir_x(_speed, _dir),
+            vy: lengthdir_y(_speed, _dir),
+        });
+    }
+    // The Fence Order's item: the bounty on the popup, and the OR chip on the HUD slams down
+    if (_is_order) {
+        var _bounty = 0;
+        if (house_active() && variable_struct_exists(global.house, "order_bounty")) _bounty = global.house.order_bounty;
+        _popup.text = "ORDER  +" + money_string(_bounty);
+        global.or_slam_t = 6;
+        var _stamp = asset_get_index("snd_stamp_good");   // by name: nothing if the sound is missing
+        if (_stamp != -1 && audio_exists(_stamp)) sfx(_stamp, _x, _y);
+    }
+}
+
+/// Draws the loot bar's stamp (_lb is global.loot_bar: "HOUSE CLEARED" / "BIG SCORE - GET OUT")
+/// under the HUD chips at alpha _a: it lands from 1.6x to 1x (results_pop_scale) and fades in
+/// its last 15 frames. Only draws: o_stealth25 Draw GUI counts _lb.stamp_t down, and o_game
+/// Draw GUI draws it, frozen, while the burglar slips out (the stealth HUD is hidden then).
+function loot_stamp_draw(_lb, _a) {
+    if (_lb.stamp_t <= 0) return;
+    var _st = _lb.stamp_len - _lb.stamp_t;   // frames since it appeared
+    var _st_scale = results_pop_scale(_st, 0);
+    var _st_a = clamp(_lb.stamp_t / 15, 0, 1) * _a;
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_middle);
+    ui_text(26, 292, _lb.stamp, 28 * _st_scale, c_black, 0.6 * _st_a);   // a dark outline under it
+    ui_text(22, 288, _lb.stamp, 28 * _st_scale, c_black, 0.6 * _st_a);
+    ui_text_shadow(24, 290, _lb.stamp, 28 * _st_scale, _lb.stamp_col, _st_a);
+}
