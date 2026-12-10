@@ -11,12 +11,22 @@
 ///     each star in its own band of rows: so roads never cross or run into each other.
 ///   - Every way through has a shop, 3 or 4 houses before the mansion, and never the same kind of
 ///     stop twice in a row (no shop after a shop, no townhouse after a townhouse).
-///   - About half the 2.5D houses get a TWIST (node.modifier, see house_mod_start below):
-///       "power" Power cut:      the fuse box is already off (only houses that have one)
-///       "big"   Big score:      everything in the house is worth 1.5x
-///       "light" Light sleepers: sleepers hear you from 1.5x as far
-///     You see the twist of the stops you can go to; the shop's Town map shows them all.
+///   - About half the 2.5D houses (cottage, townhouse, penthouse) get a TWIST (map_roll_mods, and
+///     house_mod_start below). BOONS help you (gold diamond), BANES make it harder (red diamond):
+///       boon "power"   Power cut:      the fuse box is already off (townhouse, penthouse)
+///       boon "big"     Big score:      everything in the house is worth 1.5x
+///       boon "key"     Spare key:      one locked door was left unlocked (houses with a locked door)
+///       bane "light"   Light sleepers: sleepers hear you from 1.5x as far
+///       bane "trigger" Hair trigger:   the alarm gives 6 s, cameras spot you 25% faster
+///                                      (houses with a camera or a laser: townhouse, penthouse)
+///       bane "bolts"   Deadbolts:      locked doors have +1 pin and need 2 kicks
+///     A bane house pays more: +30% cash and +1 REP at rank B or better (house_rate in scr_score).
+///     From column 3 on a house can have a DOUBLE twist: one boon and one bane (never power +
+///     trigger, never key + bolts in the cottage: each would leave the bane with nothing to do).
+///     You see the twists of the stops you can go to; the shop's Town map shows them all.
 ///   A node: { x, y (GUI px on the 1920x1080 map), kind, room, next (node numbers), done, modifier, col }.
+///   node.modifier is "" (no twist) or an array of twist ids, the boon first: ["big"], ["key", "bolts"].
+///   Read it (and global.house_mod_next) only through map_mods_of.
 ///   tools/render_map.py is a Python copy of this file: it tests thousands of maps and draws them.
 ///
 /// THE PICTURE: a snowy town at night, in the game's pixel scale (ART_DIRECTION.md 3.1).
@@ -41,6 +51,17 @@
 #macro MAP_LAMP      make_color_rgb(255, 176, 96)
 #macro MAP_LIT       make_color_rgb(255, 196, 106)
 #macro MAP_HOVER     make_color_rgb(255, 233, 168)
+
+// The house twists (map_roll_mods, house_mod_start)
+#macro TWIST_CHANCE        0.55   // share of the 2.5D houses (not the mansion) that get a twist
+#macro TWIST_DOUBLE_CHANCE 0.15   // share of them, from column TWIST_DOUBLE_COL on, with a boon AND a bane
+#macro TWIST_DOUBLE_COL    3      // the first column that can have a double twist
+#macro TWIST_BANE_CASH     0.3    // a bane house pays this much more cash (share of the house's cash) ...
+#macro TWIST_BANE_REP      1      // ... and this much more REP ...
+#macro TWIST_BANE_RANK     2      // ... with at least this many badges (2 = rank B)
+#macro TWIST_TRIGGER_ALARM 6      // Hair trigger: seconds from the alarm to the police (ALARM_TIME is 10)
+#macro TWIST_TRIGGER_SEE   1.25   // Hair trigger: cameras fill the eye meter this much faster
+#macro TWIST_BANE_COLOUR   make_color_rgb(235, 64, 52)   // red diamond and title of a bane
 
 
 // ============================================================== making the route
@@ -96,16 +117,19 @@ function map_build() {
 /// Logs the map for tools/render_map.py --json ("MAP JSON: {...}" in the Output window):
 /// o_map's Create calls it, so it shows where you are now (node), the roads walked (trail) and
 /// the map seed. Rooms are written as their names: json_stringify would write a room as a
-/// number or "@ref room(N)", which the tool can't read.
+/// number or "@ref room(N)", which the tool can't read. A stop's twists are written as the
+/// array of ids (["key", "bolts"]), or "" when it has none.
 function map_debug_dump() {
     /// @type {Array<Struct>}
     var _nodes = global.map;
     var _out = [];
     for (var _i = 0; _i < array_length(_nodes); _i++) {
         var _n = _nodes[_i];
+        var _mods = map_mods_of(_n.modifier);
+        var _mod_out = (array_length(_mods) == 0) ? "" : _mods;
         array_push(_out, {
             x: _n.x, y: _n.y, kind: _n.kind, next: _n.next, done: _n.done, col: _n.col,
-            modifier: _n.modifier, room: (_n.room == noone) ? "" : room_get_name(_n.room)
+            modifier: _mod_out, room: (_n.room == noone) ? "" : room_get_name(_n.room)
         });
     }
     show_debug_message("MAP JSON: " + json_stringify({
@@ -326,20 +350,105 @@ function map_kinds_ok() {
     return _fewest[0] >= 3 && _most[0] <= 4 && !_no_shop[0];
 }
 
-/// About half of the 2.5D houses (not the tutorial, not the mansion) get a twist.
-/// "power" only for houses that have a fuse box.
+/// Gives the 2.5D houses their twists (node.modifier, see the top of this file). Per house
+/// (cottage, townhouse, penthouse - never the tutorial or the mansion) one roll r:
+///   from column TWIST_DOUBLE_COL on, r < TWIST_DOUBLE_CHANCE: a DOUBLE twist, one boon + one bane
+///     (never power + trigger, never key + bolts in the cottage: map_roll_double);
+///   else r < TWIST_CHANCE: one twist, a boon or a bane (half and half);
+///   else no twist (node.modifier stays "").
+/// Only twists that work in that house are picked (map_mod_valid). The very first run
+/// (global.save.runs == 0) has no bane in column 1: a new player's first house is never harder.
 function map_roll_mods() {
+    var _first_run = variable_global_exists("save") && global.save.runs == 0;
     for (var _i = 0; _i < map_count(); _i++) {
         var _node = global.map[_i];
-        if (_node.kind != "house" || _node.room == tutorial) continue;
-        if (random(1) < 0.5) {
-            if (_node.room == h_cottage) {
-                _node.modifier = choose("big", "light");
-            } else {
-                _node.modifier = choose("power", "big", "light");
-            }
+        if (_node.kind != "house" || !map_mod_room_ok(_node.room)) continue;
+        var _r = random(1);
+        if (_node.col >= TWIST_DOUBLE_COL && _r < TWIST_DOUBLE_CHANCE) {
+            _node.modifier = map_roll_double(_node.room);
+        } else if (_r < TWIST_CHANCE) {
+            var _bane = (random(1) < 0.5);
+            if (_first_run && _node.col == 1) _bane = false;
+            _node.modifier = [ map_roll_twist(_bane, _node.room, "") ];
         }
     }
+}
+
+/// A double twist for a house in room _room: [boon, bane]. The bane must never be empty:
+///   never "power" with "trigger" (the power cut switches the cameras and lasers off, so the Hair
+///   trigger would do nothing), and never "key" with "bolts" in the cottage (its only locked door
+///   is the one the Spare key opens, so no door would be left to bolt). The other houses have
+///   2+ locked doors, so key + bolts is a real bane there. Rooms cannot be looked into at map
+///   time, so the cottage is named here (tools/render_map.py and reach.py check the door count).
+function map_roll_double(_room) {
+    var _boon = map_roll_twist(false, _room, "");
+    var _skip = "";
+    if (_boon == "power") _skip = "trigger";
+    else if (_boon == "key" && _room == h_cottage) _skip = "bolts";
+    var _bane = map_roll_twist(true, _room, _skip);
+    return [_boon, _bane];
+}
+
+/// One random twist for room _room: a bane if _bane is true, else a boon. Only the twists that
+/// work in that room (map_mod_valid), and never _skip ("" = skip nothing).
+function map_roll_twist(_bane, _room, _skip) {
+    var _all = _bane ? ["light", "trigger", "bolts"] : ["power", "big", "key"];
+    var _ok = [];
+    for (var _k = 0; _k < array_length(_all); _k++) {
+        if (_all[_k] != _skip && map_mod_valid(_all[_k], _room)) array_push(_ok, _all[_k]);
+    }
+    return _ok[irandom(array_length(_ok) - 1)];   // never empty: "big" and "light" work everywhere
+}
+
+/// Can a house in room _room have a twist at all? The three 2.5D houses of the route
+/// (not the tutorial, not the mansion: the boss house is always the same).
+function map_mod_room_ok(_room) {
+    return _room == h_cottage || _room == h_townhouse || _room == h_apartment;
+}
+
+/// Does twist _id work in room _room? (What the house needs for it.)
+///   "power"           a fuse box (and not the mansion): the townhouse and the penthouse
+///   "trigger"         a camera or a laser: the townhouse and the penthouse
+///   "key", "bolts"    a locked door: the cottage, the townhouse and the penthouse
+///   "big", "light"    any of the three
+function map_mod_valid(_id, _room) {
+    if (!map_mod_room_ok(_room)) return false;
+    switch (_id) {
+        case "power":
+        case "trigger":
+            return _room == h_townhouse || _room == h_apartment;
+        case "big":
+        case "light":
+        case "key":
+        case "bolts":
+            return true;
+    }
+    return false;
+}
+
+/// Is twist _id a bane (makes the house harder, pays more)? The others are boons.
+function map_mod_is_bane(_id) {
+    return _id == "light" || _id == "trigger" || _id == "bolts";
+}
+
+/// Does the list of twists _mods (an array of ids) have a bane in it?
+function map_mods_bane(_mods) {
+    for (var _k = 0; _k < array_length(_mods); _k++) {
+        if (map_mod_is_bane(_mods[_k])) return true;
+    }
+    return false;
+}
+
+/// The twists in _value as a new array of ids: "" -> [], "big" -> ["big"],
+/// ["key", "bolts"] -> a copy of it. node.modifier and global.house_mod_next are read with this.
+function map_mods_of(_value) {
+    if (is_array(_value)) {
+        var _copy = [];
+        for (var _k = 0; _k < array_length(_value); _k++) array_push(_copy, _value[_k]);
+        return _copy;
+    }
+    if (is_string(_value) && _value != "") return [_value];
+    return [];
 }
 
 /// The old fixed route, only used if map_build could not make a new one.
@@ -363,31 +472,72 @@ function map_build_fixed() {
 
 // ============================================================== the house twists
 
-/// Run by house_start (scr_score) when a house starts: global.house_mod becomes the twist of
-/// the map stop you came in by ("" when there is none, or the room was started on its own),
-/// and the twists that change the house at the start are done here:
+/// Run by house_start (scr_score) when a house starts: global.house_mods becomes the list of
+/// twists of the map stop you came in by ([] when there is none, or the room was started on
+/// its own), and the twists that change the house at the start are done here, in this order:
 ///   "big"   every item and safe is worth 1.5x (before house_start counts the loot)
 ///   "power" the fuse box is cut, without the click that awake people would hear
-/// "light" is read by stealth_noise (scr_stealth) with house_mod_is.
+///   "key"   one locked door is unlocked (house_mod_spare_key)
+///   "bolts" every door still locked gets +1 pin and a bolt (house_mod_deadbolts)
+/// "light" is read by stealth_noise (scr_stealth), "trigger" by security_alarm_time and
+/// camera_see_rate (scr_security), all with house_mod_is.
+/// global.house_mod (the first twist, or "") is only kept for old code: read house_mods.
 /// Only in 2.5D houses (the flat rooms have no sleepers or fuse boxes).
 function house_mod_start() {
-    global.house_mod = "";
+    global.house_mods = [];
     if (variable_global_exists("house_mod_next")) {
-        if (style25_active()) global.house_mod = global.house_mod_next;
+        if (style25_active()) global.house_mods = map_mods_of(global.house_mod_next);
         global.house_mod_next = "";   // used up: a restarted room has no twist
     }
-    if (global.house_mod == "big") {
+    global.house_mod = (array_length(global.house_mods) > 0) ? global.house_mods[0] : "";
+    if (house_mod_is("big")) {
         with (o_item) item_value = round(item_value * 1.5);
         with (o_safe) item_value = round(item_value * 1.5);
     }
-    if (global.house_mod == "power") {
+    if (house_mod_is("power")) {
         with (o_fusebox25) fusebox_cut(true);   // scr_security; quiet: it was cut before you came
+    }
+    if (house_mod_is("key")) house_mod_spare_key();
+    if (house_mod_is("bolts")) house_mod_deadbolts();
+}
+
+/// "Spare key": the easiest locked door of the house is unlocked. It stays shut (E opens it
+/// with the normal creak) and has no padlock mark any more (door_draw_lock_mark reads locked).
+/// The easiest = the fewest pins; a tie goes to the door most to the left, then the highest.
+/// Cottage: the bedroom. Townhouse: the bedroom (x 832). Penthouse: the closet (x 560).
+function house_mod_spare_key() {
+    var _best = noone;
+    with (o_door25) {
+        if (locked && !is_open) {
+            if (_best == noone || house_mod_door_first(id, _best)) _best = id;
+        }
+    }
+    if (_best != noone) _best.locked = false;
+}
+
+/// Is door _a picked before door _b by the Spare key? Fewer pins, then smaller door_x1,
+/// then smaller door_y1.
+function house_mod_door_first(_a, _b) {
+    if (_a.pins != _b.pins) return _a.pins < _b.pins;
+    if (_a.door_x1 != _b.door_x1) return _a.door_x1 < _b.door_x1;
+    return _a.door_y1 < _b.door_y1;
+}
+
+/// "Deadbolts": every door that is still locked gets one more pin to pick and a bolt: the
+/// first kick only knocks the bolt off (door_kick_try in scr_doors), the second one opens it.
+function house_mod_deadbolts() {
+    with (o_door25) {
+        if (locked && !is_open) {
+            pins += 1;
+            bolt = 1;
+        }
     }
 }
 
-/// Is the twist of the house being robbed _mod? ("power", "big", "light")
+/// Does the house being robbed have twist _mod? ("power", "big", "key", "light", "trigger", "bolts")
 function house_mod_is(_mod) {
-    return variable_global_exists("house_mod") && global.house_mod == _mod;
+    if (!variable_global_exists("house_mods")) return false;
+    return array_contains(global.house_mods, _mod);
 }
 
 /// The name of a twist, as shown on the map and under the house's name when it starts.
@@ -395,7 +545,10 @@ function map_mod_title(_mod) {
     switch (_mod) {
         case "power": return "Power cut";
         case "big":   return "Big score";
+        case "key":   return "Spare key";
         case "light": return "Light sleepers";
+        case "trigger": return "Hair trigger";
+        case "bolts": return "Deadbolts";
     }
     return "";
 }
@@ -405,7 +558,11 @@ function map_mod_text(_mod) {
     switch (_mod) {
         case "power": return "Fuse already off: cameras and lasers dead, darker";
         case "big":   return "Everything here is worth 1.5x";
+        case "key":   return "One locked door was left open";
         case "light": return "Sleepers hear you from 1.5x as far";
+        case "trigger": return "Alarm gives " + string(TWIST_TRIGGER_ALARM) + " s; cameras spot you "
+            + string(round((TWIST_TRIGGER_SEE - 1) * 100)) + "% faster";
+        case "bolts": return "Locked doors: +1 pin, kicks need 2 hits";
     }
     return "";
 }
@@ -434,10 +591,10 @@ function map_node_name(_node) {
     return house_title(_node.room);
 }
 
-/// Is the twist of node _i shown? Always for the stops you can go to and where you are;
+/// Are the twists of node _i shown (it has at least one)? Always for the stops you can go to and where you are;
 /// for all of them once the shop's Town map was bought (global.run.scouted).
 function map_mod_shown(_i) {
-    if (global.map[_i].modifier == "") return false;
+    if (array_length(map_mods_of(global.map[_i].modifier)) == 0) return false;
     if (global.run.scouted) return true;
     var _state = map_node_state(_i);
     return _state == "go" || _state == "current";
@@ -961,8 +1118,9 @@ function map_draw_ring(_i, _hover) {
     }
 }
 
-/// The name of every stop on a small panel under it (gold border under the mouse), with a gold
-/// diamond when its twist is shown. Green where you are, white where you can go, grey otherwise.
+/// The name of every stop on a small panel under it (gold border under the mouse), with one
+/// diamond per twist when its twists are shown (18 px each): gold for a boon, red for a bane.
+/// Green where you are, white where you can go, grey otherwise.
 function map_draw_labels(_hover) {
     draw_set_valign(fa_middle);
     draw_set_halign(fa_left);
@@ -974,37 +1132,65 @@ function map_draw_labels(_hover) {
         if (_state == "go") _col = UI_TEXT;
         if (_state == "current") _col = UI_GREEN;
         var _w = ui_text_width(_text, 26);
-        var _extra = map_mod_shown(_i) ? 18 : 0;
+        var _mods = map_mod_shown(_i) ? map_mods_of(_node.modifier) : [];
+        var _extra = 18 * array_length(_mods);
         var _x1 = _node.x - _w * 0.5 - 14;
         var _y = _node.y + 56 + 14;   // 14 art px below the node, middle of the panel
         draw_panel_ui(_x1, _y - 18, _node.x + _w * 0.5 + 14 + _extra, _y + 18, 1, (_i == _hover) ? HUD_GOLD : UI_BORDER);
         ui_text(_x1 + 14, _y, _text, 26, _col, 1);
-        if (_extra > 0) map_draw_diamond(_node.x + _w * 0.5 + 16, _y);
+        for (var _k = 0; _k < array_length(_mods); _k++) {
+            var _dcol = map_mod_is_bane(_mods[_k]) ? TWIST_BANE_COLOUR : HUD_GOLD;
+            map_draw_diamond(_node.x + _w * 0.5 + 16 + _k * 18, _y, _dcol);
+        }
     }
 }
 
-/// A small gold diamond: "this house has a twist".
-function map_draw_diamond(_x, _y) {
-    draw_box(_x - 2, _y - 6, _x + 2, _y + 6, HUD_GOLD, 1);
-    draw_box(_x - 6, _y - 2, _x + 6, _y + 2, HUD_GOLD, 1);
-    draw_box(_x - 4, _y - 4, _x + 4, _y + 4, HUD_GOLD, 1);
+/// A small diamond: "this house has a twist" (gold: a boon, TWIST_BANE_COLOUR: a bane).
+function map_draw_diamond(_x, _y, _col = HUD_GOLD) {
+    draw_box(_x - 2, _y - 6, _x + 2, _y + 6, _col, 1);
+    draw_box(_x - 6, _y - 2, _x + 6, _y + 2, _col, 1);
+    draw_box(_x - 4, _y - 4, _x + 4, _y + 4, _col, 1);
 }
 
-/// The twist of the stop under the mouse (_i, any stop) on a panel next to it, if it is shown.
+/// The twists of the stop under the mouse (_i, any stop) on a panel next to it, if they are
+/// shown: one "Title: text" line per twist (a bane's title in red, a boon's in gold), and for
+/// a bane house a gold line saying what it pays. The panel grows with its lines and always
+/// stays on the 1920x1080 screen.
 function map_draw_mod_panel(_i) {
     if (_i < 0 || _i >= map_count() || !map_mod_shown(_i)) return;
     var _node = global.map[_i];
-    var _title = map_mod_title(_node.modifier);
-    var _text = map_mod_text(_node.modifier);
-    var _w = max(ui_text_width(_title, 26), ui_text_width(_text, 22)) + 32;
+    var _mods = map_mods_of(_node.modifier);
+    var _risky = map_mods_bane(_mods);
+    var _risky_text = "Risky: +" + string(round(TWIST_BANE_CASH * 100)) + "% cash, +" + string(TWIST_BANE_REP)
+        + " REP at rank B or better";
+    // How wide: the longest line
+    var _w = 0;
+    for (var _k = 0; _k < array_length(_mods); _k++) {
+        var _title = map_mod_title(_mods[_k]) + ": ";
+        _w = max(_w, ui_text_width(_title, 26) + ui_text_width(map_mod_text(_mods[_k]), 22));
+    }
+    if (_risky) _w = max(_w, ui_text_width(_risky_text, 22));
+    _w += 32;
+    var _lines = array_length(_mods) + (_risky ? 1 : 0);
+    var _h = 16 + 36 * _lines;
+    // Right of the stop; no room there: above it instead. Then kept on the screen.
     var _x1 = min(_node.x + 100, 1896 - _w);
     var _y1 = _node.y - 40;
-    if (_x1 < _node.x + 100) _y1 = _node.y - 150;   // no room on the right: above it instead
-    draw_panel_ui(_x1, _y1, _x1 + _w, _y1 + 80, 1, HUD_GOLD);
+    if (_x1 < _node.x + 100) _y1 = _node.y - 70 - _h;
+    _x1 = clamp(_x1, 24, max(24, 1896 - _w));
+    _y1 = clamp(_y1, 24, 1056 - _h);
+    draw_panel_ui(_x1, _y1, _x1 + _w, _y1 + _h, 1, HUD_GOLD);
     draw_set_halign(fa_left);
     draw_set_valign(fa_middle);
-    ui_text(_x1 + 16, _y1 + 24, _title, 26, HUD_GOLD, 1);
-    ui_text(_x1 + 16, _y1 + 56, _text, 22, UI_TEXT_DIM, 1);
+    var _y = _y1 + 26;
+    for (var _k = 0; _k < array_length(_mods); _k++) {
+        var _title = map_mod_title(_mods[_k]) + ": ";
+        var _col = map_mod_is_bane(_mods[_k]) ? TWIST_BANE_COLOUR : HUD_GOLD;
+        ui_text(_x1 + 16, _y, _title, 26, _col, 1);
+        ui_text(_x1 + 16 + ui_text_width(_title, 26), _y + 1, map_mod_text(_mods[_k]), 22, UI_TEXT_DIM, 1);
+        _y += 36;
+    }
+    if (_risky) ui_text(_x1 + 16, _y, _risky_text, 22, HUD_GOLD, 1);
 }
 
 /// Falling snow over the map: flakes of 1 art px (4 GUI px). _flakes: o_map's [x, y, speed] list.

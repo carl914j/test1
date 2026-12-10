@@ -381,6 +381,18 @@ function house_rate(_cash) {
 
     global.run.cash += _bonus;
     global.run.rep_gain += _rep;
+
+    // --- A bane house (a red twist on the map, scr_map) pays more at rank B or better
+    var _bane = map_mods_bane(variable_global_exists("house_mods") ? global.house_mods : []);
+    var _bane_bonus = 0;
+    var _bane_rep = 0;
+    if (_bane && _count >= TWIST_BANE_RANK) {
+        _bane_bonus = round(_cash * TWIST_BANE_CASH);
+        _bane_rep = TWIST_BANE_REP;
+    }
+    global.run.cash += _bane_bonus;
+    global.run.rep_gain += _bane_rep;
+
     // Only count the house as robbed when something was actually stolen
     if (_h.loot_taken > 0) global.run.houses += 1;
 
@@ -393,6 +405,9 @@ function house_rate(_cash) {
         rank: _ranks[_count],
         rep: _rep,
         bonus: _bonus,
+        bane: _bane,               // the house had a bane twist (scr_map)
+        bane_bonus: _bane_bonus,   // extra cash it paid (0 below rank B)
+        bane_rep: _bane_rep,       // extra REP it paid (0 below rank B)
         t: 0,          // frames since the panel opened (for the badges popping in)
         done: false,   // true once the player pressed a key to leave
     };

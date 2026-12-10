@@ -14,6 +14,10 @@ with seed 3 - but every map it makes follows the same rules, so the tests and pi
 Options for --render: --at N (stand on node N; default the hideout, 0), --scouted (Town map
 bought: every twist shown), --hover N (mouse over node N).
 
+Twists (map_roll_mods): a node's 'mod' is a list of twist ids, boon first (['big'], ['light'],
+['key', 'bolts']); [] (or '' in an old dump) = no twist. --test also prints the share of houses
+with a twist, the bane share of single twists and the double share from column 3 on.
+
 Keep it in step with scr_map.gml when you change the map there.
 """
 import sys, os, math, json, random, argparse
@@ -29,6 +33,40 @@ EASY = ['tutorial', 'h_cottage']
 MIDDLE = ['h_townhouse', 'h_apartment']
 FUSE_HOUSES = ['h_townhouse', 'h_apartment', 'h_mansion']
 
+# The house twists (macros at the top of scr_map.gml)
+TWIST_CHANCE = 0.55
+TWIST_DOUBLE_CHANCE = 0.15
+TWIST_DOUBLE_COL = 3
+BOONS = ['power', 'big', 'key']
+BANES = ['light', 'trigger', 'bolts']
+TWIST_ROOMS = ['h_cottage', 'h_townhouse', 'h_apartment']        # map_mod_room_ok
+SECURITY_HOUSES = ['h_townhouse', 'h_apartment']                 # a camera or a laser (and a fuse box)
+LOCKED_DOOR_HOUSES = ['h_cottage', 'h_townhouse', 'h_apartment']  # a locked o_door25
+# Locked o_door25 per house (python3 tools/reach.py <room> --mod bolts counts them). The Spare key
+# opens one, so a key + bolts double needs 2 or more, or the Deadbolts bane is empty: map_roll_double
+# skips "bolts" after "key" in the cottage (its only one-lock house).
+LOCKED_DOORS = {'h_cottage': 1, 'h_townhouse': 2, 'h_apartment': 2}
+
+
+def mod_valid(t, room):
+    """map_mod_valid: does twist t work in room?"""
+    if room not in TWIST_ROOMS:
+        return False
+    if t in ('power', 'trigger'):
+        return room in SECURITY_HOUSES
+    if t in ('key', 'bolts'):
+        return room in LOCKED_DOOR_HOUSES
+    return t in ('big', 'light')
+
+
+def mods_of(v):
+    """map_mods_of: '' -> [], 'big' -> ['big'], a list -> a copy."""
+    if isinstance(v, list):
+        return list(v)
+    if isinstance(v, str) and v != '':
+        return [v]
+    return []
+
 
 def col_x(c, last):
     """map_col_x: columns spread from x 160 (start) to 1760 (boss), on whole art pixels."""
@@ -37,7 +75,7 @@ def col_x(c, last):
 
 def node(x, y, kind, room, col):
     # 'mod' here is node.modifier in GML ('mod' is a GML word)
-    return dict(x=x, y=y, kind=kind, room=room, next=[], done=False, mod='', col=col)
+    return dict(x=x, y=y, kind=kind, room=room, next=[], done=False, mod=[], col=col)
 
 
 def pick_lanes(count, rnd):
@@ -170,16 +208,34 @@ def kinds_ok(nodes):
     return lo[0] >= 3 and hi[0] <= 4 and not free[0]
 
 
-def roll_mods(nodes, rnd):
-    """map_roll_mods: half the 2.5D houses (not the boss) get a twist."""
+def roll_twist(bane, room, skip, rnd):
+    """map_roll_twist: a random bane (or boon) that works in room, never skip."""
+    ok = [t for t in (BANES if bane else BOONS) if t != skip and mod_valid(t, room)]
+    return ok[rnd.randrange(len(ok))]
+
+
+def roll_mods(nodes, rnd, first_run=False):
+    """map_roll_mods: per 2.5D house one roll r: from column 3 r < 0.15 = a double (boon + bane,
+    never power + trigger, never key + bolts in the cottage); else r < 0.55 = one twist, boon or bane 50/50; first run: no bane in
+    column 1."""
     for n in nodes:
-        if n['kind'] != 'house' or n['room'] == 'tutorial':
+        if n['kind'] != 'house' or n['room'] not in TWIST_ROOMS:
             continue
-        if rnd.random() < 0.5:
-            if n['room'] in FUSE_HOUSES:
-                n['mod'] = rnd.choice(['power', 'big', 'light'])
-            else:
-                n['mod'] = rnd.choice(['big', 'light'])
+        r = rnd.random()
+        if n['col'] >= TWIST_DOUBLE_COL and r < TWIST_DOUBLE_CHANCE:
+            boon = roll_twist(False, n['room'], '', rnd)
+            skip = ''
+            if boon == 'power':
+                skip = 'trigger'
+            elif boon == 'key' and n['room'] == 'h_cottage':
+                skip = 'bolts'
+            bane = roll_twist(True, n['room'], skip, rnd)
+            n['mod'] = [boon, bane]
+        elif r < TWIST_CHANCE:
+            bane = rnd.random() < 0.5
+            if first_run and n['col'] == 1:
+                bane = False
+            n['mod'] = [roll_twist(bane, n['room'], '', rnd)]
 
 
 def try_build(rnd, first_run=False):
@@ -198,7 +254,7 @@ def try_build(rnd, first_run=False):
     for _ in range(100):
         roll_kinds(nodes, cols, rnd, first_run)
         if kinds_ok(nodes):
-            roll_mods(nodes, rnd)
+            roll_mods(nodes, rnd, first_run)
             nodes[0]['done'] = True
             return nodes
     return None
@@ -281,10 +337,26 @@ def check(nodes, first_run=False):
     else:
         assert set(first_col) == set(EASY), 'column 1 must have the tutorial and the cottage'
     for x in nodes:
-        if x['mod'] == 'power':
-            assert x['room'] in FUSE_HOUSES
-        if x['mod']:
-            assert x['kind'] == 'house' and x['room'] != 'tutorial'
+        mods = mods_of(x['mod'])
+        if not mods:
+            continue
+        assert x['kind'] == 'house' and x['room'] in TWIST_ROOMS, 'twist on %s' % x['room']
+        for t in mods:
+            assert t in BOONS + BANES, 'unknown twist %s' % t
+            assert mod_valid(t, x['room']), '%s on %s' % (t, x['room'])
+            if t in ('power', 'trigger'):
+                assert x['room'] in SECURITY_HOUSES
+            if t in ('key', 'bolts'):
+                assert x['room'] in LOCKED_DOOR_HOUSES
+        assert len(mods) in (1, 2)
+        if len(mods) == 2:
+            assert x['col'] >= TWIST_DOUBLE_COL, 'double twist in column %d' % x['col']
+            assert mods[0] in BOONS and mods[1] in BANES, 'double must be boon + bane: %s' % mods
+            assert set(mods) != {'power', 'trigger'}, 'power + trigger'
+            if set(mods) == {'key', 'bolts'}:
+                assert LOCKED_DOORS[x['room']] >= 2, 'key + bolts in %s (no door left to bolt)' % x['room']
+        if first_run and x['col'] == 1:
+            assert not any(t in BANES for t in mods), 'first run: bane in column 1'
     # no two nodes too close (icons and labels must not overlap)
     for a in nodes:
         for b in nodes:
@@ -608,7 +680,12 @@ def node_state(nodes, i, here):
 
 MOD_TEXT = {'power': ('Power cut', 'Fuse already off: cameras and lasers dead, darker'),
             'big': ('Big score', 'Everything here is worth 1.5x'),
-            'light': ('Light sleepers', 'Sleepers hear you from 1.5x as far')}
+            'key': ('Spare key', 'One locked door was left open'),
+            'light': ('Light sleepers', 'Sleepers hear you from 1.5x as far'),
+            'trigger': ('Hair trigger', 'Alarm gives 6 s; cameras spot you 25% faster'),
+            'bolts': ('Deadbolts', 'Locked doors: +1 pin, kicks need 2 hits')}
+BANE_RED = (235, 64, 52)        # TWIST_BANE_COLOUR
+RISKY_TEXT = "Risky: +30% cash, +1 REP at rank B or better"
 
 
 def node_name(n):
@@ -691,22 +768,40 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
         col = {'go': UI_TEXT, 'current': GREEN}.get(st, UI_DIM)
         w = d.textlength(t, font=F26)
         cx, ty = n['x'], n['y'] + 56
-        shown = n['mod'] and (scouted or st in ('go', 'current'))
-        extra = 16 if shown else 0
+        mods = mods_of(n['mod']) if (scouted or st in ('go', 'current')) else []
+        extra = 18 * len(mods)
         panel(cx - w / 2 - 14, ty - 4, cx + w / 2 + 14 + extra, ty + 32, GOLD if i == hover else UI_BORDER)
         d.text((cx - w / 2, ty - 1), t, font=F26, fill=col)
-        if shown:     # the twist marker: a small gold diamond
-            mx, my = cx + w / 2 + 12, ty + 14
-            d.polygon([(mx, my - 6), (mx + 6, my), (mx, my + 6), (mx - 6, my)], fill=GOLD)
-    if hover >= 0 and nodes[hover]['mod']:
+        for k, t in enumerate(mods):     # one diamond per twist: gold boon, red bane
+            mx, my = cx + w / 2 + 16 + k * 18, ty + 14
+            d.polygon([(mx, my - 6), (mx + 6, my), (mx, my + 6), (mx - 6, my)],
+                      fill=BANE_RED if t in BANES else GOLD)
+    hmods = mods_of(nodes[hover]['mod']) if hover >= 0 else []
+    if hmods and (scouted or node_state(nodes, hover, here) in ('go', 'current')):
+        # map_draw_mod_panel: one "Title: text" line per twist, + the Risky line for a bane house
         n = nodes[hover]
-        title, text = MOD_TEXT[n['mod']]
-        w = max(d.textlength(title, font=F26), d.textlength(text, font=F22)) + 32
+        risky = any(t in BANES for t in hmods)
+        w = 0
+        for t in hmods:
+            title, text = MOD_TEXT[t]
+            w = max(w, d.textlength(title + ': ', font=F26) + d.textlength(text, font=F22))
+        if risky:
+            w = max(w, d.textlength(RISKY_TEXT, font=F22))
+        w += 32
+        h = 16 + 36 * (len(hmods) + (1 if risky else 0))
         x1 = min(n['x'] + 100, 1896 - w); y1 = n['y'] - 40
-        if x1 < n['x'] + 100: y1 = n['y'] - 150      # no room on the right: above it
-        panel(x1, y1, x1 + w, y1 + 80, GOLD)
-        d.text((x1 + 16, y1 + 8), title, font=F26, fill=GOLD)
-        d.text((x1 + 16, y1 + 44), text, font=F22, fill=UI_DIM)
+        if x1 < n['x'] + 100: y1 = n['y'] - 70 - h    # no room on the right: above it
+        x1 = max(24, min(x1, max(24, 1896 - w)))
+        y1 = max(24, min(y1, 1056 - h))
+        panel(x1, y1, x1 + w, y1 + h, GOLD)
+        y = y1 + 26
+        for t in hmods:
+            title, text = MOD_TEXT[t]
+            d.text((x1 + 16, y), title + ': ', font=F26, fill=BANE_RED if t in BANES else GOLD, anchor='lm')
+            d.text((x1 + 16 + d.textlength(title + ': ', font=F26), y + 1), text, font=F22, fill=UI_DIM, anchor='lm')
+            y += 36
+        if risky:
+            d.text((x1 + 16, y), RISKY_TEXT, font=F22, fill=GOLD, anchor='lm')
     head = f'Cash ${cash:,}      Lockpicks {picks}      Coins {coins}'
     panel(24, 24, 24 + d.textlength(head, font=F34) + 48, 92)
     d.text((48, 36), head, font=F34, fill=UI_TEXT)
@@ -771,7 +866,7 @@ def load_dump(path):
         kind = n.get('kind', 'house')
         nodes.append(dict(x=int(n['x']), y=int(n['y']), kind=kind, room=room_name(n.get('room'), kind),
                           next=[int(j) for j in n.get('next', [])], done=bool(n.get('done', False)),
-                          mod=n.get('modifier', n.get('mod', '')) or '', col=int(n.get('col', 0))))
+                          mod=mods_of(n.get('modifier', n.get('mod', ''))), col=int(n.get('col', 0))))
     here = int(data.get('node', 0))
     trail = [(int(t[0]), int(t[1])) for t in data.get('trail', [])]
     seed = int(data.get('seed', 1))
@@ -791,6 +886,7 @@ def main():
     a = ap.parse_args()
     if a.test:
         tries = []; stats = {'cols5': 0, 'cols6': 0, 'mods': 0, 'paths': 0}
+        tw = dict(houses=0, twisted=0, singles=0, single_banes=0, late=0, late_doubles=0, bane_houses=0)
         for s in range(a.test):
             m, t = build(s, a.first_run)
             assert m, 'seed %d: no map after 50 tries (the game would use the fixed map)' % s
@@ -798,10 +894,29 @@ def main():
             tries.append(t)
             stats['cols%d' % (m[-1]['col'] - 1)] += 1
             stats['mods'] += sum(1 for n in m if n['mod'])
+            for n in m:
+                if n['kind'] != 'house' or n['room'] not in TWIST_ROOMS:
+                    continue
+                mods = mods_of(n['mod'])
+                tw['houses'] += 1
+                tw['twisted'] += 1 if mods else 0
+                tw['bane_houses'] += 1 if any(t in BANES for t in mods) else 0
+                if len(mods) == 1:
+                    tw['singles'] += 1
+                    tw['single_banes'] += 1 if mods[0] in BANES else 0
+                if n['col'] >= TWIST_DOUBLE_COL:
+                    tw['late'] += 1
+                    tw['late_doubles'] += 1 if len(mods) == 2 else 0
             stats['paths'] += len(paths(m))
         print('OK: %d maps checked. build tries avg %.2f max %d; %s; avg twists %.2f, avg paths %.1f' % (
             a.test, sum(tries) / len(tries), max(tries), {k: v for k, v in stats.items() if k.startswith('cols')},
             stats['mods'] / a.test, stats['paths'] / a.test))
+        pc = lambda x, y: 100.0 * x / max(1, y)
+        print('twists: %.1f%% of %d eligible houses have one (expect ~55%%); banes %.1f%% of singles (~50%%%s); '
+              'doubles %.1f%% of houses at col >= %d (~15%%); bane houses %.1f%%' % (
+                  pc(tw['twisted'], tw['houses']), tw['houses'], pc(tw['single_banes'], tw['singles']),
+                  '; fewer on the first run: none in column 1' if a.first_run else '',
+                  pc(tw['late_doubles'], tw['late']), TWIST_DOUBLE_COL, pc(tw['bane_houses'], tw['houses'])))
     for s in a.render:
         m, _ = build(s, a.first_run)
         check(m, a.first_run)
@@ -814,7 +929,7 @@ def main():
             while k != 0:
                 trail.append((prev[k], k)); m[k]['done'] = True; k = prev[k]
         render(m, out, here=here, trail=trail, scouted=a.scouted, hover=a.hover, seed=s, goal=a.first_run)
-        print('saved', out, ' '.join('%d:%s%s' % (i, n['room'] or n['kind'], ('/' + n['mod']) if n['mod'] else '') for i, n in enumerate(m)))
+        print('saved', out, ' '.join('%d:%s%s' % (i, n['room'] or n['kind'], ('/' + '+'.join(n['mod'])) if n['mod'] else '') for i, n in enumerate(m)))
     if a.json:
         data, here, trail, seed = load_dump(a.json)
         out = os.path.join(a.out, 'map_json.png')

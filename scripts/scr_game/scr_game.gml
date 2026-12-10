@@ -132,7 +132,7 @@ function bust_debrief_lines() {
         case "touch":
             return ["You walked into someone awake.", "Awake people catch you on touch - sleepers only wake up."];
         case "police":
-            return ["The police arrived.", "After the alarm you have " + string(ALARM_TIME) + " s to reach the green EXIT."];
+            return ["The police arrived.", "After the alarm you have " + string(security_alarm_time()) + " s to reach the green EXIT."];
     }
     // Spotted: the eye meter filled.
     var _w = _info.watch;

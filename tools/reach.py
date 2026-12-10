@@ -1,6 +1,15 @@
 """Reachability check for a 2.5D room (one built with o_world25), reusable for every house.
 
-    python3 tools/reach.py <room> [<room> ...] [--project P] [--png out.png] [--step 8]
+    python3 tools/reach.py <room> [<room> ...] [--project P] [--png out.png] [--step 8] [--mod key|bolts|key+bolts]
+
+--mod applies a house twist (scr_map) to every room given, as house_mod_start does:
+  key   - "Spare key": the locked door with the fewest pins (ties: smallest x, then y) is unlocked
+          (house_mod_spare_key). Prints which door; the mansion never has a twist, so it is skipped
+          there (and asserted never to be picked).
+  bolts - "Deadbolts": every locked door +1 pin (house_mod_deadbolts). Reachability is unchanged.
+  key+bolts - the double twist, in house_mod_start's order (key first). A problem when no locked
+          door is left to bolt (the bane would be empty): map_roll_double never rolls this pair
+          there (the cottage, with its single locked door).
 
 What it does (all numbers follow the GML code, see the notes in each function):
   * Rasterises what blocks the burglar's FEET (22 x 12 px box, o_player + style25_player_setup):
@@ -107,7 +116,57 @@ def fill(mask, r, val=True):
     mask[max(0, y1):max(0, y2), max(0, x1):max(0, x2)] = val
 
 
-def check(P, name, png=None, step=8, quiet=False):
+def spare_key_door(doors):
+    """house_mod_spare_key: among the locked doors the fewest pins, then smallest x1, then y1.
+    Returns its index in doors, or -1."""
+    best = -1
+    for k, d in enumerate(doors):
+        if not d['locked']:
+            continue
+        if best < 0 or (d['pins'], d['rect'][0], d['rect'][1]) < (doors[best]['pins'], doors[best]['rect'][0], doors[best]['rect'][1]):
+            best = k
+    return best
+
+
+def apply_mod(name, doors, mod, infos, problems):
+    """Applies the twist `mod` ('key' / 'bolts' / None) to the doors list, like house_mod_start."""
+    if mod == 'key+bolts':
+        apply_mod(name, doors, 'key', infos, problems)
+        if name != 'h_mansion' and not any(d['locked'] for d in doors):
+            problems.append('--mod key+bolts: no locked door is left for the Deadbolts '
+                            '(map_roll_double must not roll key + bolts here)')
+            return
+        apply_mod(name, doors, 'bolts', infos, problems)
+    elif mod == 'key':
+        if name == 'h_mansion':
+            infos.append('--mod key: skipped (the mansion never has a twist)')
+            return
+        k = spare_key_door(doors)
+        if k < 0:
+            problems.append('--mod key: no locked door to unlock (the Spare key twist must not roll here)')
+            return
+        d = doors[k]
+        d['locked'] = False
+        infos.append(f'--mod key: unlocked the door at x {d["rect"][0]:g}, y {d["rect"][1]:g} ({d["pins"]} pins)')
+    elif mod == 'bolts':
+        n = 0
+        for d in doors:
+            if d['locked']:
+                d['pins'] += 1
+                n += 1
+        infos.append(f'--mod bolts: {n} locked door(s) now have '
+                     + ', '.join(str(d['pins']) for d in doors if d['locked']) + ' pins (and a bolt)')
+
+
+def check(P, name, png=None, step=8, quiet=False, mod=None):
+    if mod in ('key', 'key+bolts') and name != 'h_mansion':
+        # The Spare key makes the area behind one lock free. An item that can be grabbed through
+        # a wall from that area was already grabbable that way once the lock was picked (the
+        # base check skips it as "harder"): that is the room's layout, not the twist. So a
+        # through-wall finding that only appears with the key is printed as a NOTE.
+        base = set(p.split(':')[0] for p in check(P, name, None, step, quiet=True))
+    else:
+        base = None
     R = RoomData(P, name)
     W, H = int(R.W), int(R.H)
     walls = np.zeros((H, W), bool)       # walls only (o_wall25): block reach lines
@@ -175,6 +234,7 @@ def check(P, name, png=None, step=8, quiet=False):
                 dcell[gy, gx] = cell_door(X, Y)
     g0 = ((sy - oy) // step, (sx - ox) // step)
     problems, infos = [], []
+    apply_mod(name, doors, mod, infos, problems)   # --mod key / bolts (a house twist, scr_map)
     if not free[g0]:
         problems.append(f'spawn feet box at ({sx},{sy}) is inside something')
     cost[g0] = 0
@@ -416,6 +476,11 @@ def check(P, name, png=None, step=8, quiet=False):
             dr.ellipse([cx - PICKUP, cy - PICKUP, cx + PICKUP, cy + PICKUP], outline=(255, 214, 74))
         im.save(png)
 
+    if base is not None:
+        for p in list(problems):
+            if 'THROUGH a wall from' in p and p.split(':')[0] not in base:
+                problems.remove(p)
+                infos.append('NOTE (room layout, not the twist: also true once this lock is picked) ' + p)
     if not quiet:
         print(f'== {name} ({W}x{H}, step {step}px): {int(reached.sum())} feet positions reached')
         for s in infos:
@@ -436,8 +501,13 @@ if __name__ == '__main__':
         k = args.index('--png'); png = args[k + 1]; del args[k:k + 2]
     if '--step' in args:
         k = args.index('--step'); step = int(args[k + 1]); del args[k:k + 2]
+    mod = None
+    if '--mod' in args:
+        k = args.index('--mod'); mod = args[k + 1]; del args[k:k + 2]
+        if mod not in ('key', 'bolts', 'key+bolts'):
+            sys.exit('--mod must be key, bolts or key+bolts')
     bad = 0
     for n in args:
         out = png if (png and len(args) == 1) else (png.replace('.png', f'_{n}.png') if png else None)
-        bad += len(check(P, n, out, step))
+        bad += len(check(P, n, out, step, mod=mod))
     sys.exit(1 if bad else 0)
