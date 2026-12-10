@@ -47,6 +47,12 @@ def noise(length):
     return RNG.uniform(-1, 1, int(length * RATE))
 
 
+def noise_seeded(length, seed):
+    """Noise from its own fixed seed: a sound made with it never changes the noise of the others
+    (they all share RNG, in the order of SOUNDS)."""
+    return np.random.default_rng(seed).uniform(-1, 1, int(length * RATE))
+
+
 def lowpass(x, cutoff):
     """One-pole low-pass filter: removes the hiss above `cutoff` Hz (softer, duller sound)."""
     a = np.exp(-2 * np.pi * cutoff / RATE)
@@ -249,14 +255,16 @@ def snd_busted():
 
 
 def snd_results():
-    """The results panel: a short happy jingle (an arpeggio up and a chord)."""
-    L = 1.8
+    """The results panel opens: a short cash-drawer "ching" (about 0.4 s), over before the first
+    badge stamp lands. A quick metal rattle (its own noise, so the other sounds stay the same)
+    and two bright bell notes."""
+    L = 0.4
     buf = np.zeros(int(L * RATE))
-    for i, n in enumerate(['C5', 'E5', 'G5', 'C6']):
-        place(buf, bell(note(n), 0.6, 5), i * 0.11)
-    for n in ['C5', 'E5', 'G5', 'C6']:
-        place(buf, bell(note(n), 1.2, 2.5, 0.3) * 0.6, 0.5)
-    return normalise(fade_out(buf, 0.3), 0.55)
+    rattle = highpass(noise_seeded(0.08, 71), 3000) * env(0.08, 0.001, 50) * 0.5
+    place(buf, rattle, 0)
+    place(buf, bell(note('E6'), 0.36, 9, 0.9), 0.03)
+    place(buf, bell(note('A6'), 0.33, 10, 0.9) * 0.9, 0.07)
+    return normalise(fade_out(buf, 0.06), 0.55)
 
 
 def snd_fuse_cut():
@@ -399,6 +407,65 @@ def snd_heartbeat():
     return normalise(fade_out(buf, 0.05), 0.8)
 
 
+# ------------------------------------------------------------ the results panel (0.7)
+# Each uses noise_seeded, so adding them changed none of the sounds above.
+
+def snd_tally_tick():
+    """One tick of the results tally: a very short bright click (about 30 ms). The game plays it
+    at rising pitches (sfx's _pitch), 12 times in 0.6 s."""
+    L = 0.03
+    x = highpass(noise_seeded(L, 11), 3000) * env(L, 0.0005, 220) * 0.6 + tone(2600, L) * env(L, 0.0005, 160)
+    return normalise(fade_out(x, 0.005), 0.45)
+
+
+def snd_stamp_good():
+    """A badge you got stamps down: a wooden thump with a bright click on top (about 0.18 s)."""
+    L = 0.18
+    thump = lowpass(noise_seeded(L, 12), 450) * env(L, 0.002, 30) * 4 + tone(np.linspace(170, 95, int(L * RATE)), L) * env(L, 0.002, 28) * 0.8
+    click = highpass(noise_seeded(L, 13), 2500) * env(L, 0.0005, 120) * 0.6 + tone(1900, L) * env(L, 0.0005, 70) * 0.35
+    return normalise(fade_out(thump + click, 0.03), 0.7)
+
+
+def snd_stamp_bad():
+    """A missed badge: a dull, low thud (about 0.15 s), no click."""
+    L = 0.15
+    x = lowpass(noise_seeded(L, 14), 250) * env(L, 0.003, 32) * 4 + tone(np.linspace(110, 70, int(L * RATE)), L) * env(L, 0.003, 30) * 0.7
+    return normalise(fade_out(x, 0.03), 0.55)
+
+
+def snd_rank_slam():
+    """The rank letter slams onto the panel: a low boom and a crash of noise (about 0.5 s)."""
+    L = 0.5
+    boom = tone(np.linspace(90, 38, int(L * RATE)), L) * env(L, 0.002, 7)
+    crash = lowpass(highpass(noise_seeded(L, 15), 1200), 7000) * env(L, 0.001, 11) * 0.6
+    thud = lowpass(noise_seeded(L, 16), 300) * env(L, 0.001, 18) * 2.5
+    return normalise(fade_out(boom + crash + thud, 0.08), 0.9)
+
+
+def snd_rank_s():
+    """Rank S: a quick rising four-note arpeggio, bright and happy (about 0.6 s)."""
+    L = 0.6
+    buf = np.zeros(int(L * RATE))
+    for i, n in enumerate(['G5', 'C6', 'E6', 'G6']):
+        place(buf, bell(note(n), 0.6 - i * 0.07, 7, 0.8), i * 0.07)
+    return normalise(fade_out(buf, 0.1), 0.6)
+
+
+def snd_rank_d():
+    """Rank D: a sad trombone - two falling square-wave notes, the second one wobbling down
+    (about 0.7 s)."""
+    L = 0.7
+    buf = np.zeros(int(L * RATE))
+    a = lowpass(tone(note('D4'), 0.25, 'square'), 1400) * env(0.25, 0.02, 4)
+    place(buf, a, 0)
+    ln = 0.45
+    t = seconds(ln)
+    f = note('C#4') * (1 - 0.06 * t / ln) * (1 + 0.012 * np.sin(2 * np.pi * 6 * t))
+    b = lowpass(tone(f, ln, 'square'), 1200) * np.clip(t / 0.02, 0, 1) * np.clip((ln - t) / 0.2, 0, 1)
+    place(buf, b, 0.25)
+    return normalise(fade_out(buf, 0.05), 0.5)
+
+
 SOUNDS = [
     # (name, maker, compression: 0 = uncompressed, 1 = compressed (Ogg); music is compressed)
     ('snd_step', snd_step, 0),
@@ -424,6 +491,13 @@ SOUNDS = [
     # Added in 0.5 (after the others, so the random noise of the earlier sounds stays the same)
     ('mus_tense', mus_tense, 1),
     ('snd_heartbeat', snd_heartbeat, 0),
+    # Added in 0.7 (the results drama; they use noise_seeded, so the order above does not matter)
+    ('snd_tally_tick', snd_tally_tick, 0),
+    ('snd_stamp_good', snd_stamp_good, 0),
+    ('snd_stamp_bad', snd_stamp_bad, 0),
+    ('snd_rank_slam', snd_rank_slam, 0),
+    ('snd_rank_s', snd_rank_s, 0),
+    ('snd_rank_d', snd_rank_d, 0),
 ]
 
 

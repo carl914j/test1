@@ -67,6 +67,7 @@ wait_t = 0;           // frames left of waiting at a point
 walk_speed = 1.2;     // room pixels per step
 walking = false;
 walk_t = 0;           // for the walking animation
+step_ring_t = 0;      // frames since their last footfall ring (npc_footfall_step in scr_juice)
 if (kind == "patrol") {
     points = stealth_read_route(route);
     if (array_length(points) > 0) {

@@ -29,7 +29,9 @@ cam_y = 0;
 snow_sys = -1;
 snow_type = -1;
 
-shake = 0;   // screen shake, in room pixels (a door kicked in sets it, see scr_doors)
+shake = 0;   // old-style screen shake in room pixels: anything written here becomes trauma (juice_step, scr_juice)
+spotted_once = false;   // has anyone spotted the burglar in this house yet? (the first "!" gets a hitstop)
+juice_reset();   // no shake, hitstop or flash left over from the last house (scr_juice)
 
 // Doors kicked in, in this house (for the house's rating). Counted from 0 in every house.
 global.run_kicks = 0;

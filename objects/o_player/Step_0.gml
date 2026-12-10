@@ -7,6 +7,7 @@ if (global.escaped || global.busted || results_open() || hideout_menu_is_open() 
 if (global.escaped || global.busted) exit;   // the run is over: stand still
 if (results_open()) exit;   // the house is done: stand still while its results are shown (scr_score)
 if (hideout_menu_is_open()) exit;   // the hideout's planning panel is up (scr_hideout)
+if (juice_frozen()) exit;   // a hitstop after a kick or being spotted: stand still a few frames (scr_juice)
 
 // Sneaking (2.5D rooms only): hold Shift to walk at half speed, without a sound.
 // Checked before the lockpick line, so holding Shift while picking still makes you harder to spot.

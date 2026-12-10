@@ -60,7 +60,7 @@ function door_kick() {
     sfx(snd_kick, (door_x1 + door_x2) / 2, (door_y1 + door_y2) / 2);
     if (!variable_global_exists("run_kicks")) global.run_kicks = 0;
     global.run_kicks += 1;   // kicks spoil the house's rating
-    with (o_world25) shake = 10;
+    juice_hit(0.7, (door_x1 + door_x2) / 2, (door_y1 + door_y2) / 2, 4);   // a big jolt and a short hitstop (scr_juice)
     // Kicked in right in front of a security camera: that sets the alarm off (scr_security).
     if (security_camera_sees_player()) security_alarm_start();
 }
@@ -125,8 +125,10 @@ function lock_open(_lock) {
         if (object_index == o_door25) {
             door_open();
             sfx(snd_lock_open, (door_x1 + door_x2) / 2, (door_y1 + door_y2) / 2);
+            juice_hit(0.12, (door_x1 + door_x2) / 2, (door_y1 + door_y2) / 2);   // a small nudge (scr_juice)
         } else {
             sfx(snd_safe_open, box_cx(), box_cy());
+            juice_hit(0.25, box_cx(), box_cy(), 0, 0.15, HUD_GOLD);   // a jolt and a gold glint (scr_juice)
             var _item = instance_create_depth(box_cx() - 16, box_cy() - 16, -10, o_item, { item_name: item_name, item_value: item_value });
             if (style25_active()) {
                 // 2.5D rooms: loot is a bit smaller, and sorted like everything else on the floor.

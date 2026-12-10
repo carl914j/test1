@@ -36,9 +36,32 @@
 #macro SCORE_SEEN_MIN    0.02   // eye meter added in total before "seen" counts (a few frames of being seen)
 #macro SCORE_SPEEDY_SHARE 0.5   // SPEEDY needs at least this share of the house's loot stolen
 #macro SCORE_QUIET_SHARE  0.25  // GHOST and SILENT need at least this share of the house's loot stolen
-#macro RESULTS_POP_FIRST 30     // frames before the first badge pops in
-#macro RESULTS_POP_EVERY 18     // frames between two badges popping in
-#macro RESULTS_MIN_WAIT  20     // frames before a key press counts (the key that was down at the exit)
+// The results panel's sequence (0.7): tally -> badge stamps -> rank slam -> count, about 2.1 s.
+// Frames of the panel's own clock (_r.t), unless the comment says real frames.
+#macro RESULTS_TALLY_TIME  36   // frames the TIME and LOOT numbers take to count up from 0
+#macro RESULTS_POP_FIRST   40   // frame the first badge starts to stamp down
+#macro RESULTS_POP_EVERY   14   // frames between two badge stamps (the rank slam is the 5th: 96)
+#macro RESULTS_STAMP_TIME  6    // frames a badge stamp takes to land (1.6x -> 1x)
+#macro RESULTS_SLAM_TIME   8    // frames the rank letter takes to fall onto the panel (3x -> 1x)
+#macro RESULTS_SLAM_HOLD   6    // real frames the panel's clock stands still when the rank lands
+#macro RESULTS_COUNT_TIME  15   // frames the +REP and the bonus cash take to count up after the slam
+#macro RESULTS_FLASH_TIME  12   // real frames the white flash of the slam takes to fade
+#macro RESULTS_FLASH_ALPHA 0.35 // how strong that white flash starts
+#macro RESULTS_MIN_WAIT    20   // frames before a key press counts (the key that was down at the exit)
+#macro RESULTS_TICK_EVERY  3    // frames between two tally ticks (12 ticks)
+#macro RESULTS_TICK_LOW    0.9  // pitch of the first tally tick
+#macro RESULTS_TICK_HIGH   1.3  // pitch of the last tally tick
+#macro RESULTS_TICK_PAR    1.6  // pitch of the extra tick when the time is within par
+#macro RESULTS_SHAKE_GOT   6    // panel shake (GUI px) when a badge you got lands
+#macro RESULTS_SHAKE_MISS  2    // panel shake when a missed badge lands
+#macro RESULTS_SHAKE_SLAM  14   // panel shake when the rank lands
+#macro RESULTS_SHAKE_DECAY 0.6  // panel shake lost per frame
+#macro RESULTS_CROSS_SLIDE 60   // GUI px a missed badge's red cross slides in from (from the right)
+#macro RESULTS_CONFETTI    70   // confetti squares for an S rank
+#macro RESULTS_CONFETTI_LIFE 90 // frames a confetti square lives
+#macro RESULTS_CONFETTI_GRAVITY 0.25   // GUI px per frame added to a confetti square's fall speed
+#macro RESULTS_SKIP_SLAM_GAIN 0.6      // volume of the slam when a skip jumps over it
+#macro RESULTS_BANE_COLOUR make_color_rgb(235, 64, 52)   // "Bane" on the bane bonus line (TWISTS)
 #macro SCORE_S_COLOUR    make_color_rgb(255, 214, 74)
 #macro SCORE_A_COLOUR    make_color_rgb(46, 204, 113)
 #macro SCORE_B_COLOUR    make_color_rgb(90, 200, 255)
@@ -421,24 +444,38 @@ function results_open() {
     return variable_global_exists("results") && is_struct(global.results);
 }
 
-/// The frame (of the panel's own clock) at which badge _i pops in. The rank letter is _i = 4.
+/// The frame (of the panel's own clock) at which badge _i starts to stamp down. The rank
+/// letter is _i = 4: its slam starts there (results_slam_time).
 function results_pop_time(_i) {
     return RESULTS_POP_FIRST + _i * RESULTS_POP_EVERY;
 }
 
-/// Run by o_game every Step: the panel's clock, and E / Space / Enter.
-/// The first press shows everything at once; the next one leaves the house.
+/// Run by o_game every Step: the panel's clock with the sounds and kicks of the sequence
+/// (tally -> badge stamps -> rank slam -> count, see results_events), the shake, flash and
+/// confetti, and E / Space / Enter. The first press skips to the end (everything shown at
+/// once); the next one leaves the house.
+/// The clock _r.t stands still for RESULTS_SLAM_HOLD frames when the rank lands (_r.fx.hold).
+/// The animation state _r.fx is added here, on the panel's first frame (results_fx_make).
 function results_step() {
     if (!results_open()) return;
     var _r = global.results;
     if (_r.done) return;
-    _r.t += 1;
+    var _fx = results_fx_make(_r);
+
+    // The panel's clock: it holds for a moment when the rank slams down
+    if (_fx.hold > 0) {
+        _fx.hold -= 1;
+    } else {
+        _r.t += 1;
+        results_events(_r, _fx);   // whatever happens at this frame of the clock
+    }
+    results_fx_step(_fx);          // shake, flash and confetti run in real frames
+
     if (_r.t < RESULTS_MIN_WAIT) return;
     var _pressed = keyboard_check_pressed(ord("E")) || keyboard_check_pressed(vk_space) || keyboard_check_pressed(vk_enter);
     if (!_pressed) return;
-    var _all_shown = results_pop_time(4) + 10;
-    if (_r.t < _all_shown) {
-        _r.t = _all_shown;   // skip the animation
+    if (_r.t < results_all_shown()) {
+        results_skip(_r, _fx);   // show everything at once
         return;
     }
     // Leave: the panel stays "open" (done) until the next room, so the burglar, who is still
@@ -447,15 +484,16 @@ function results_step() {
     heist_leave();
 }
 
-/// How big something that pops in at frame _start is drawn: 0 before, a bounce, then 1.
+/// How big a badge stamp that starts at frame _start is drawn: 0 before, then it lands from
+/// 1.6x to 1x over RESULTS_STAMP_TIME frames (speeding up, like a stamp coming down), then 1.
 function results_pop_scale(_t, _start) {
     if (_t < _start) return 0;
-    var _k = (_t - _start) / 10;
+    var _k = (_t - _start) / RESULTS_STAMP_TIME;
     if (_k >= 1) return 1;
-    return 1 + 0.4 * sin(_k * pi);
+    return 1.6 - 0.6 * _k * _k;
 }
 
-/// A green tick or a red cross in a round badge, at (_x, _y), _scale 0..1.4.
+/// A green tick or a red cross in a round badge, at (_x, _y), _scale 0..1.6.
 function results_draw_mark(_x, _y, _got, _scale) {
     var _r = 22 * _scale;
     var _col = _got ? HUD_GREEN : SCORE_RED;
@@ -485,77 +523,317 @@ function results_rank_colour(_rank) {
 }
 
 /// Run by o_game in Draw GUI End: the results panel of the house that was just finished.
-/// Time vs par, loot taken vs total, the four badges popping in one by one, then the big
-/// rank letter with the reputation and bonus cash it pays.
+/// The TIME and LOOT numbers tally up, the four badges stamp down one by one, the big rank
+/// letter slams onto the panel, then the reputation and bonus cash it pays count up.
+/// Everything inside the panel moves with the panel's shake (_r.fx.ox, oy); the dim
+/// background does not. Nothing is drawn once the panel is closed (done).
 function results_draw() {
     if (!results_open()) return;
     var _r = global.results;
     if (_r.done) return;
     if (global.escaped || global.busted) return;
 
+    // The animation state (results_step adds it on its first frame: maybe not yet)
+    var _fx = undefined;
+    if (variable_struct_exists(_r, "fx")) _fx = variable_struct_get(_r, "fx");
+    var _ox = 0;
+    var _oy = 0;
+    if (!is_undefined(_fx)) {
+        _ox = _fx.ox;
+        _oy = _fx.oy;
+    }
+
     var _gw = display_get_gui_width();
     var _gh = display_get_gui_height();
     draw_box(0, 0, _gw, _gh, c_black, 0.6);
 
-    var _px1 = _gw * 0.5 - 520;
-    var _px2 = _gw * 0.5 + 520;
-    var _py1 = _gh * 0.5 - 380;
-    var _py2 = _gh * 0.5 + 380;
+    // The panel, moved by the shake (whole GUI pixels)
+    var _cx = _gw * 0.5 + _ox;
+    var _px1 = _gw * 0.5 - 520 + _ox;
+    var _px2 = _gw * 0.5 + 520 + _ox;
+    var _py1 = _gh * 0.5 - 380 + _oy;
+    var _py2 = _gh * 0.5 + 380 + _oy;
     draw_panel(_px1, _py1, _px2, _py2, 28, HUD_DARK, 0.96);
 
     draw_set_valign(fa_middle);
     draw_set_halign(fa_center);
-    ui_text_shadow(_gw * 0.5, _py1 + 70, "HOUSE CLEARED", 64, HUD_GREEN, 1);
-    ui_text(_gw * 0.5, _py1 + 118, house_title(room), 26, c_white, 0.7);
+    ui_text_shadow(_cx, _py1 + 70, "HOUSE CLEARED", 64, HUD_GREEN, 1);
+    ui_text(_cx, _py1 + 118, house_title(room), 26, c_white, 0.7);
 
-    // --- Time and loot (left column)
+    // --- 1 Time and loot (left column): counting up from 0 (the tally)
     var _lx = _px1 + 60;
     var _vx = _px1 + 620;   // right edge of the values
-    var _time_col = (_r.time <= _r.par) ? HUD_GREEN : c_white;
+    var _tally = results_ease_out(min(1, _r.t / RESULTS_TALLY_TIME));
+    var _time_col = c_white;
+    if (_r.t >= RESULTS_TALLY_TIME && _r.time <= _r.par) _time_col = HUD_GREEN;   // within par: green once counted
     draw_set_halign(fa_left);
     ui_text(_lx, _py1 + 160, "TIME", 28, c_white, 0.7);
     ui_text(_lx, _py1 + 210, "LOOT", 28, c_white, 0.7);
     draw_set_halign(fa_right);
-    ui_text(_vx, _py1 + 160, score_time_text(_r.time) + "   par " + score_time_text(_r.par, false), 30, _time_col, 1);
-    ui_text(_vx, _py1 + 210, money_string(_r.loot_taken) + " / " + money_string(_r.loot_total), 30, HUD_GOLD, 1);
+    ui_text(_vx, _py1 + 160, score_time_text(_r.time * _tally) + "   par " + score_time_text(_r.par, false), 30, _time_col, 1);
+    ui_text(_vx, _py1 + 210, money_string(round(_r.loot_taken * _tally)) + " / " + money_string(_r.loot_total), 30, HUD_GOLD, 1);
     draw_box(_lx, _py1 + 250, _vx, _py1 + 252, c_white, 0.2);
 
-    // --- The four badges, popping in one by one
+    // --- 2 The four badges, stamped down one by one. A missed one's cross slides in from the right.
     for (var _i = 0; _i < array_length(_r.badges); _i++) {
         var _badge = _r.badges[_i];
-        var _scale = results_pop_scale(_r.t, results_pop_time(_i));
-        if (_scale <= 0) continue;
+        var _start = results_pop_time(_i);
+        if (_r.t < _start) continue;
+        var _scale = results_pop_scale(_r.t, _start);
+        var _k = min(1, (_r.t - _start) / RESULTS_STAMP_TIME);
+        var _slide = 0;
+        if (!_badge.got) _slide = round(RESULTS_CROSS_SLIDE * (1 - results_ease_out(_k)));
         var _by = _py1 + 310 + _i * 92;
-        results_draw_mark(_lx + 24, _by, _badge.got, _scale);
+        results_draw_mark(_lx + 24 + _slide, _by, _badge.got, _scale);
         draw_set_halign(fa_left);
         var _name_col = _badge.got ? c_white : make_color_rgb(150, 150, 160);
-        ui_text(_lx + 66, _by - 14, _badge.name, 32 * min(1.15, _scale), _name_col, 1);
-        ui_text(_lx + 66, _by + 20, _badge.why, 22, c_white, 0.65);
+        ui_text(_lx + 66, _by - 14, _badge.name, 32 * _scale, _name_col, 1);
+        ui_text(_lx + 66, _by + 20, _badge.why, 22, c_white, 0.65 * _k);
     }
 
-    // --- The rank letter, with what it pays (right column)
+    // --- 3 The rank letter falls onto the panel (3x -> 1x), 4 then what it pays counts up
     var _rx = _px2 - 210;
-    var _rank_scale = results_pop_scale(_r.t, results_pop_time(4));
-    if (_rank_scale > 0) {
+    var _ry = _py1 + 340;
+    var _slam = results_slam_time();
+    var _impact = results_impact_time();
+    if (_r.t >= _slam) {
         draw_set_halign(fa_center);
         ui_text(_rx, _py1 + 170, "RANK", 30, c_white, 0.7);
-        ui_text_shadow(_rx, _py1 + 340, _r.rank, 230 * _rank_scale, results_rank_colour(_r.rank), 1);
-        ui_text(_rx, _py1 + 500, "+" + string(_r.rep) + " REP", 36, c_white, 1);
+        var _rank_scale = results_slam_scale(_r.t);
+        ui_text_shadow(_rx, _ry, _r.rank, 230 * _rank_scale, results_rank_colour(_r.rank), 1);
+    }
+    if (_r.t >= _impact) {
+        var _count = results_ease_out(min(1, (_r.t - _impact) / RESULTS_COUNT_TIME));
+        draw_set_halign(fa_center);
+        ui_text(_rx, _py1 + 500, "+" + string(round(_r.rep * _count)) + " REP", 36, c_white, 1);
         var _bonus_text = "No bonus";
-        if (_r.bonus > 0) _bonus_text = "Bonus +" + money_string(_r.bonus);
+        if (_r.bonus > 0) _bonus_text = "Bonus +" + money_string(round(_r.bonus * _count));
         ui_text(_rx, _py1 + 550, _bonus_text, 30, HUD_GOLD, (_r.bonus > 0) ? 1 : 0.5);
+        results_draw_bane(_r, _rx, _py1 + 596, _count);   // the TWISTS bane bonus, if this house had one
     }
 
     // --- How to go on (once everything is shown)
-    if (_r.t >= results_pop_time(4) + 10) {
+    if (_r.t >= results_all_shown()) {
         draw_set_halign(fa_center);
-        ui_text(_gw * 0.5, _py2 - 50, "Press E, Space or Enter to continue", 26, c_white, 0.6 + 0.3 * sin(current_time / 350));
+        ui_text(_cx, _py2 - 50, "Press E, Space or Enter to continue", 26, c_white, 0.6 + 0.3 * sin(current_time / 350));
+    }
+
+    // --- The white flash of the slam, and the S rank's confetti (not moved by the shake)
+    if (!is_undefined(_fx)) {
+        if (_fx.flash > 0) draw_box(0, 0, _gw, _gh, c_white, RESULTS_FLASH_ALPHA * _fx.flash / RESULTS_FLASH_TIME);
+        results_draw_confetti(_fx);
     }
 
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
     draw_set_colour(c_white);
     draw_set_alpha(1);
+}
+
+/// The frame of the panel's clock where the rank letter starts to fall (96).
+function results_slam_time() {
+    return results_pop_time(4);
+}
+
+/// The frame of the panel's clock where the rank letter lands (104): the slam, the hold,
+/// the flash, the confetti. The +REP and the bonus count up from here.
+function results_impact_time() {
+    return results_slam_time() + RESULTS_SLAM_TIME;
+}
+
+/// The frame of the panel's clock where everything is shown (120): the count is done and
+/// "Press E ..." appears. A skip jumps straight here.
+function results_all_shown() {
+    return results_impact_time() + RESULTS_COUNT_TIME + 1;
+}
+
+/// 0..1 that starts fast and slows down at the end (a number counting up and settling).
+function results_ease_out(_k) {
+    return 1 - power(1 - _k, 3);
+}
+
+/// Which part of the sequence the panel's clock _t is in, and how far into it (0..1):
+/// { step: "tally" | "badges" | "slam" | "count" | "done", k }. tools/results_sim.py mirrors it.
+function results_phase(_t) {
+    if (_t < RESULTS_POP_FIRST) return { step: "tally", k: min(1, _t / RESULTS_TALLY_TIME) };
+    var _slam = results_slam_time();
+    if (_t < _slam) return { step: "badges", k: (_t - RESULTS_POP_FIRST) / (_slam - RESULTS_POP_FIRST) };
+    var _impact = results_impact_time();
+    if (_t < _impact) return { step: "slam", k: (_t - _slam) / RESULTS_SLAM_TIME };
+    if (_t < results_all_shown()) return { step: "count", k: min(1, (_t - _impact) / RESULTS_COUNT_TIME) };
+    return { step: "done", k: 1 };
+}
+
+/// How big the rank letter is drawn at clock _t: 3x when it starts to fall, 1x when it lands
+/// (speeding up as it falls), 1 after.
+function results_slam_scale(_t) {
+    var _k = clamp((_t - results_slam_time()) / RESULTS_SLAM_TIME, 0, 1);
+    return 3 - 2 * _k * _k;
+}
+
+/// The pitch of the tally tick at clock _t (ticks at 1, 4, 7 ... 34): rising from
+/// RESULTS_TICK_LOW to RESULTS_TICK_HIGH over the 12 ticks.
+function results_tick_pitch(_t) {
+    var _last = (RESULTS_TALLY_TIME - 2) div RESULTS_TICK_EVERY;   // index of the last tick (11)
+    var _index = (_t - 1) div RESULTS_TICK_EVERY;
+    return lerp(RESULTS_TICK_LOW, RESULTS_TICK_HIGH, _index / _last);
+}
+
+/// The panel's animation state, added to the results struct on the panel's first frame
+/// (never in house_rate). Returns it.
+///   hold      - real frames left that the panel's clock stands still (the slam)
+///   shake     - how hard the panel shakes (GUI px), ox / oy this frame's shake
+///   flash     - real frames left of the white flash
+///   confetti  - the S rank's confetti: { x, y, vx, vy, size, col, life }
+///   slam_played, confetti_made - so a skip never plays or makes them twice
+///   skipped   - true once the player skipped the sequence
+function results_fx_make(_r) {
+    if (!variable_struct_exists(_r, "fx")) {
+        _r.fx = {
+            hold: 0,
+            shake: 0,
+            ox: 0,
+            oy: 0,
+            flash: 0,
+            confetti: [],
+            slam_played: false,
+            confetti_made: false,
+            skipped: false,
+        };
+    }
+    return _r.fx;
+}
+
+/// Run by results_step when the panel's clock moves on to a new frame: the sounds and kicks
+/// that belong to that frame. Only ever run once per frame of the clock (a skip jumps over
+/// the rest, so no tick or stamp is played twice).
+function results_events(_r, _fx) {
+    var _t = _r.t;
+
+    // 1 The tally: a tick every RESULTS_TICK_EVERY frames, rising in pitch. Done: one high
+    //   tick if the time is within par (it turns green).
+    if (_t >= 1 && _t < RESULTS_TALLY_TIME && (_t - 1) mod RESULTS_TICK_EVERY == 0) {
+        sfx(snd_tally_tick, undefined, undefined, 0.5, results_tick_pitch(_t));
+    }
+    if (_t == RESULTS_TALLY_TIME && _r.time <= _r.par) {
+        sfx(snd_tally_tick, undefined, undefined, 0.6, RESULTS_TICK_PAR);
+    }
+
+    // 2 A badge stamp lands
+    for (var _i = 0; _i < array_length(_r.badges); _i++) {
+        if (_t == results_pop_time(_i) + RESULTS_STAMP_TIME) {
+            if (_r.badges[_i].got) {
+                sfx(snd_stamp_good);
+                _fx.shake = max(_fx.shake, RESULTS_SHAKE_GOT);
+            } else {
+                sfx(snd_stamp_bad);
+                _fx.shake = max(_fx.shake, RESULTS_SHAKE_MISS);
+            }
+        }
+    }
+
+    // 3 The rank letter lands: the clock holds, a boom, a big shake and a white flash.
+    //   S: confetti and a fanfare. D: a sad trombone.
+    if (_t == results_impact_time()) {
+        _fx.hold = RESULTS_SLAM_HOLD;
+        _fx.slam_played = true;
+        sfx(snd_rank_slam);
+        _fx.shake = max(_fx.shake, RESULTS_SHAKE_SLAM);
+        _fx.flash = RESULTS_FLASH_TIME;
+        if (_r.rank == "S") {
+            results_confetti_burst(_fx);
+            sfx(snd_rank_s);
+        }
+        if (_r.rank == "D") sfx(snd_rank_d);
+    }
+}
+
+/// Run by results_step every frame (real frames, also while the clock holds): the panel's
+/// shake (a new random offset of whole GUI pixels, dying down), the flash fading, and the
+/// confetti flying and falling.
+function results_fx_step(_fx) {
+    _fx.ox = round(random_range(-_fx.shake, _fx.shake));
+    _fx.oy = round(random_range(-_fx.shake, _fx.shake));
+    _fx.shake = max(0, _fx.shake - RESULTS_SHAKE_DECAY);
+    _fx.flash = max(0, _fx.flash - 1);
+
+    var _keep = [];
+    for (var _i = 0; _i < array_length(_fx.confetti); _i++) {
+        var _c = _fx.confetti[_i];
+        _c.x += _c.vx;
+        _c.y += _c.vy;
+        _c.vy += RESULTS_CONFETTI_GRAVITY;
+        _c.life -= 1;
+        if (_c.life > 0) array_push(_keep, _c);
+    }
+    _fx.confetti = _keep;
+}
+
+/// The first key press before everything is shown: jump to the end of the sequence. No tick or
+/// stamp is played again; the slam is heard once (a bit quieter) if it had not been yet, and
+/// an S rank still gets its confetti.
+function results_skip(_r, _fx) {
+    _r.t = results_all_shown();
+    _fx.hold = 0;
+    _fx.skipped = true;
+    if (!_fx.slam_played) {
+        _fx.slam_played = true;
+        sfx(snd_rank_slam, undefined, undefined, RESULTS_SKIP_SLAM_GAIN);
+    }
+    if (_r.rank == "S" && !_fx.confetti_made) results_confetti_burst(_fx);
+}
+
+/// The S rank's confetti: RESULTS_CONFETTI little gold and white squares bursting up from the
+/// rank letter (GUI pixels), then falling.
+function results_confetti_burst(_fx) {
+    if (_fx.confetti_made) return;
+    _fx.confetti_made = true;
+    var _x = display_get_gui_width() * 0.5 + 520 - 210;    // where the rank letter is (results_draw)
+    var _y = display_get_gui_height() * 0.5 - 380 + 340;
+    repeat (RESULTS_CONFETTI) {
+        array_push(_fx.confetti, {
+            x: _x + random_range(-40, 40),
+            y: _y + random_range(-40, 40),
+            vx: random_range(-3, 3),
+            vy: random_range(-12, -6),
+            size: choose(4, 6, 8),
+            col: choose(HUD_GOLD, c_white),
+            life: RESULTS_CONFETTI_LIFE,
+        });
+    }
+}
+
+/// Draws the confetti (fading out in its last 20 frames).
+function results_draw_confetti(_fx) {
+    for (var _i = 0; _i < array_length(_fx.confetti); _i++) {
+        var _c = _fx.confetti[_i];
+        var _x = round(_c.x);
+        var _y = round(_c.y);
+        draw_box(_x, _y, _x + _c.size, _y + _c.size, _c.col, min(1, _c.life / 20));
+    }
+}
+
+/// The house's bane bonus (the TWISTS track adds bane_bonus and bane_rep to global.results),
+/// centred on _x at _y: "Bane bonus +$X  +N REP", counting up with the bonus (_count 0..1).
+/// Draws nothing when the results have no bane bonus.
+function results_draw_bane(_r, _x, _y, _count) {
+    if (!variable_struct_exists(_r, "bane_bonus")) return;
+    if (_r.bane_bonus <= 0) return;
+    var _rep = 0;
+    if (variable_struct_exists(_r, "bane_rep")) _rep = _r.bane_rep;
+    var _px = 24;
+    var _part1 = "Bane";
+    var _part2 = " bonus +" + money_string(round(_r.bane_bonus * _count));
+    var _part3 = "  +" + string(round(_rep * _count)) + " REP";
+    var _w1 = ui_text_width(_part1, _px);
+    var _w2 = ui_text_width(_part2, _px);
+    var _w3 = ui_text_width(_part3, _px);
+    var _left = round(_x - (_w1 + _w2 + _w3) / 2);
+    draw_set_halign(fa_left);
+    ui_text(_left, _y, _part1, _px, RESULTS_BANE_COLOUR, 1);
+    ui_text(_left + _w1, _y, _part2, _px, HUD_GOLD, 1);
+    ui_text(_left + _w1 + _w2, _y, _part3, _px, c_white, 1);
+    draw_set_halign(fa_center);
 }
 
 

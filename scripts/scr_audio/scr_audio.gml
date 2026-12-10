@@ -68,14 +68,17 @@ function audio_music_volume() {
 /// _x, _y: where it happens in the room. Its volume falls off with the distance from the burglar
 /// (or the middle of the camera when there is no burglar). Leave them out for a sound that is
 /// not in the room: full volume. _gain: an extra volume factor (0..1).
+/// _pitch: a fixed pitch (1 = normal, e.g. 1.3 a bit higher); leave it out for the usual tiny
+/// random pitch (0.95 - 1.05). The results panel's rising tally ticks use it (scr_score).
 /// Returns the playing sound (or -1 if the sound does not exist).
-function sfx(_snd, _x = undefined, _y = undefined, _gain = 1) {
+function sfx(_snd, _x = undefined, _y = undefined, _gain = 1, _pitch = undefined) {
     if (is_string(_snd)) _snd = asset_get_index(_snd);
     if (!audio_exists(_snd)) return -1;
     var _vol = _gain * audio_sfx_volume();
     if (!is_undefined(_x) && !is_undefined(_y)) _vol *= audio_distance_gain(_x, _y);
     if (_vol <= 0.01) return -1;
-    return audio_play_sound(_snd, 10, false, _vol, 0, random_range(0.95, 1.05));
+    if (is_undefined(_pitch)) _pitch = random_range(0.95, 1.05);
+    return audio_play_sound(_snd, 10, false, _vol, 0, _pitch);
 }
 
 /// 1 for a sound right next to the burglar, falling to AUDIO_FAR_GAIN at AUDIO_FAR room pixels.

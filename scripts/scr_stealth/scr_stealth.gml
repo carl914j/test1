@@ -367,6 +367,14 @@ function stealth_bust(_reason, _cause = "spotted") {
         return;
     }
     global.busted = true;
+    // The biggest jolt of all, with a red flash (scr_juice)
+    var _bx = 0;
+    var _by = 0;
+    with (o_player) {
+        _bx = box_cx();
+        _by = box_cy();
+    }
+    juice_hit(1.0, _bx, _by, 0, 0.5, STEALTH_RED);
     global.bust_reason = _reason;
     sfx(snd_busted);   // the music stops by itself (audio_step in scr_audio)
     // Stop any lock picking: its panel would be drawn over the BUSTED screen.
@@ -539,9 +547,17 @@ function stealth_npc_draw() {
     draw_sprite_ext(_spr, _frame, _cx, _by, _flip * S25, S25, 0, c_white, 1);
 }
 
-/// The "!" and "?" marks as pixel glyphs (ART_DIRECTION.md 3.6): "#" is the body colour,
+/// The "!" and "?" marks (and the ">", "<", "^", "v" tell arrows) as pixel glyphs
+/// (ART_DIRECTION.md 3.6): "#" is the body colour,
 /// "h" a highlight pixel, "." empty. stealth_draw_glyph adds the 1 art px INK_CHAR outline.
 function stealth_glyph_rows(_name) {
+    // The "tell" arrows (5 x 5 art px): where a person is about to look or walk (npc_tell_dir, scr_juice)
+    switch (_name) {
+        case ">": return ["..#..", "..##.", "#####", "..##.", "..#.."];
+        case "<": return ["..#..", ".##..", "#####", ".##..", "..#.."];
+        case "^": return ["..#..", ".###.", "#####", "..#..", "..#.."];
+        case "v": return ["..#..", "..#..", "#####", ".###.", "..#.."];
+    }
     if (_name == "!") {
         return [   // 3 x 9 art px
             "h##",
@@ -618,7 +634,8 @@ function stealth_glyph_filled(_rows, _gx, _gy) {
 
 /// Run by o_npc25 in Draw End (after the night lighting, so it stays readable):
 /// "z" while asleep, a "?" that fills with what they heard, "!" when they see you,
-/// "..." while chatting. "!" and "?" are pixel glyphs (stealth_draw_glyph) that pop in at
+/// "..." while chatting, an arrow just before a talker glances or a patrol walks on (scr_juice).
+/// "!" and "?" are pixel glyphs (stealth_draw_glyph) that pop in at
 /// 2x for a few frames, then settle at 1x (whole scales only, ART_DIRECTION.md 3.6).
 function stealth_npc_draw_marks() {
     var _cx = box_cx();
@@ -627,6 +644,7 @@ function stealth_npc_draw_marks() {
     if (_lying) _head = box_y2() - 34;
     var _mark_y = _head + 8;     // bottom edge of a glyph: about where the old text marks sat
     var _norm_h = 0;             // art px the normal glyph reaches above _mark_y (0: none drawn)
+    var _tell_dir = npc_tell_dir();   // -1, or where they are about to look / walk (scr_juice)
 
     draw_set_halign(fa_center);
     draw_set_valign(fa_middle);
@@ -667,6 +685,11 @@ function stealth_npc_draw_marks() {
         var _h_scale = (heard >= 0.75) ? 2 : 1;
         stealth_draw_glyph("?", _cx, _mark_y, _h_scale, STEALTH_YELLOW, 0.4 + 0.6 * heard);
         _norm_h = 11 * _h_scale;
+    } else if (_tell_dir != -1) {
+        // About to glance (a talker) or to walk on (a patrol): an arrow pointing the way they will
+        // turn (npc_tell_dir in scr_juice). Only drawing: it changes nothing about what they do.
+        stealth_draw_glyph(npc_tell_glyph(_tell_dir), _cx, _mark_y, 1, STEALTH_YELLOW, 1);
+        _norm_h = 7;
     } else if (kind == "talker" && !glancing) {
         // Speech bubble
         draw_panel(_cx - 13, _head - 13, _cx + 13, _head + 3, 5, c_white, 0.9);
