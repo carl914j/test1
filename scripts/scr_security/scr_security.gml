@@ -22,6 +22,14 @@
 ///   global.alarm_on       - true while the alarm is ringing
 ///   global.alarm_timer - seconds left before the police arrive
 ///   global.run_alarm   - true if the alarm went off in this house (for the house's rating)
+///   global.alarm_beat  - the final-seconds digit slammed last (5..1; 0 = none yet), set on a beat
+///   global.alarm_beat_t - frames since that beat (999 = long ago)
+///
+/// The final seconds (1.0): from ALARM_FINAL seconds left every whole second is a BEAT - a big
+/// red digit slams under the timer, a tick rises in pitch, the screen jolts (harder on the last).
+/// Meanwhile the siren climbs in pitch (audio_step, scr_audio), the screen edge pulses red in
+/// step with a racing heartbeat (audio_heartbeat sets global.heart_pulse) - and the getaway beat
+/// cuts all of it to silence.
 ///
 /// Angles in GameMaker: 0 = right, 90 = up, 180 = left, 270 = down.
 
@@ -32,6 +40,17 @@
 #macro LASER_WARN_TIME   0.3    // seconds of flickering before a blinking laser turns on
 #macro CAMERA_BLUE       make_color_rgb(90, 200, 255)
 #macro LASER_RED         make_color_rgb(255, 40, 40)
+// The final seconds (1.0): the alarm's last ALARM_FINAL seconds count down with beats.
+#macro ALARM_FINAL       5      // seconds left: from here every whole second is a BEAT (5, 4, 3, 2, 1)
+#macro ALARM_SIREN_RAMP  3      // seconds left: from here the siren's pitch climbs (audio_step, scr_audio)
+#macro ALARM_SIREN_PITCH 1.18   // the siren's pitch at 0 s left
+#macro ALARM_DIGIT_PX    60     // the big slamming digit's size (HUD px)
+#macro ALARM_DIGIT_DY    164    // its centre, HUD px below the top of the alarm panel (under the SNEAKING slot)
+#macro ALARM_DIGIT_SLAM  6      // frames the digit takes to slam from 1.6x down to 1x
+#macro ALARM_DIGIT_FADE  50     // frames after the slam over which the digit fades to half
+#macro ALARM_BEAT_SHAKE  0.08   // screen shake (juice_hit trauma) on beats 5..2
+#macro ALARM_LAST_SHAKE  0.2    // ... and on the last one (1)
+#macro ALARM_EDGE_BAND   16     // HUD px: each of the 4 red bands on every screen edge
 
 
 // ============================================================== the alarm
@@ -44,6 +63,8 @@ function security_alarm_start() {
     global.alarm_on = true;
     global.alarm_timer = security_alarm_time();
     global.run_alarm = true;   // this house had an alarm (phase D: the rating)
+    global.alarm_beat = 0;     // no final-seconds digit yet
+    global.alarm_beat_t = 999;
 
     // Where the burglar is
     var _px = 0;
@@ -64,14 +85,41 @@ function security_alarm_start() {
 
 /// Run by o_stealth25 every End Step: counts the alarm down. At 0 the police arrive: BUSTED.
 /// While it rings, everyone keeps looking at the burglar (see security_alarm_keep_watching).
+/// The final seconds: when the whole seconds left (rounded up) drop to 5, 4, 3, 2 or 1 it is a
+/// beat (security_alarm_beat) - once per second, never at 0. Before the first beat the previous
+/// whole second counts as above ALARM_FINAL, so an alarm of exactly 5 s (or shorter) beats on its
+/// first step (5 s: 5..1; 3 s: 3..1). (Not run during a hitstop: o_stealth25 End Step.)
 function security_alarm_step() {
     if (!global.alarm_on) return;
     security_alarm_keep_watching();
+    var _was = (global.alarm_beat == 0) ? ALARM_FINAL + 1 : ceil(global.alarm_timer);
     global.alarm_timer -= 1 / game_get_speed(gamespeed_fps);
+    var _now = ceil(global.alarm_timer);
+    global.alarm_beat_t += 1;
+    if (_now < _was && _now >= 1 && _now <= ALARM_FINAL) security_alarm_beat(_now);
     if (global.alarm_timer <= 0) {
         global.alarm_timer = 0;
         stealth_bust("The police arrived", "police");
     }
+}
+
+/// One beat of the final seconds, _now (5..1) whole seconds left: the digit slams
+/// (security_draw_alarm_timer), a tick plays - higher every second, 1.0 at 5 up to 1.6 at 1 -
+/// and the screen jolts at the burglar (juice_hit, scr_juice), harder on the last second.
+function security_alarm_beat(_now) {
+    global.alarm_beat = _now;
+    global.alarm_beat_t = 0;
+    var _k = (ALARM_FINAL - _now) / (ALARM_FINAL - 1);
+    sfx(snd_tally_tick, undefined, undefined, 0.9, lerp(1.0, 1.6, _k));
+    var _px = 0;
+    var _py = 0;
+    with (o_player) {
+        _px = box_cx();
+        _py = box_cy();
+    }
+    var _shake = ALARM_BEAT_SHAKE;
+    if (_now == 1) _shake = ALARM_LAST_SHAKE;
+    juice_hit(_shake, _px, _py);
 }
 
 /// Run every step while the alarm rings: everyone in the house hunts the burglar.
@@ -108,6 +156,9 @@ function security_alarm_keep_watching() {
 
 /// Run by o_stealth25 in Draw GUI, before the eye meter: a red flashing glow round the
 /// edges of the screen while the alarm rings.
+/// The final seconds (ALARM_FINAL s left and less): 4 red bands, ALARM_EDGE_BAND px each, on every
+/// edge (the outermost strongest) that pulse with the heartbeat: full for 8 frames after each
+/// beat (global.heart_pulse, set by audio_heartbeat in scr_audio), 0.4 in between.
 function security_draw_alarm_tint() {
     if (!global.alarm_on) return;
     var _gw = display_get_gui_width();
@@ -115,6 +166,21 @@ function security_draw_alarm_tint() {
     var _flash = 0.5 + 0.5 * sin(current_time / 120);   // about 1.3 flashes per second
     draw_sprite_stretched_ext(spr_vignette, 0, 0, 0, _gw, _gh, STEALTH_RED, 0.35 + 0.35 * _flash);
     draw_box(0, 0, _gw, _gh, STEALTH_RED, 0.04 + 0.06 * _flash);
+    if (global.alarm_timer > ALARM_FINAL) return;
+    var _pulse = 0.4;
+    if (variable_global_exists("heart_pulse") && global.heart_pulse > 0) _pulse = 1;
+    var _alphas = [0.4, 0.3, 0.2, 0.12];   // from the screen edge inwards
+    for (var _i = 0; _i < 4; _i++) {
+        var _in = _i * ALARM_EDGE_BAND;          // how far in this band starts
+        var _out = _in + ALARM_EDGE_BAND;        // and ends
+        var _al = _alphas[_i] * _pulse;
+        // band _i is the ring between inset _in and inset _out: top/bottom are inset by _in on x
+        // so they never overlap the left/right bands of the outer rings (no bright corner notches)
+        draw_box(_in, _in, _gw - _in, _out, STEALTH_RED, _al);                 // top
+        draw_box(_in, _gh - _out, _gw - _in, _gh - _in, STEALTH_RED, _al);     // bottom
+        draw_box(_in, _out, _out, _gh - _out, STEALTH_RED, _al);       // left (between the top and bottom bands)
+        draw_box(_gw - _out, _out, _gw - _in, _gh - _out, STEALTH_RED, _al);   // right
+    }
 }
 
 /// Run by o_stealth25 in Draw GUI: "ALARM  9.4" in flashing red, centred at _cx, its panel
@@ -129,6 +195,16 @@ function security_draw_alarm_timer(_cx, _y, _a) {
     draw_set_valign(fa_middle);
     var _col = merge_colour(STEALTH_RED, c_white, 0.35 * _flash);
     ui_text(_cx, _y + 33, _text, 40, _col, (0.7 + 0.3 * _flash) * _a);
+    // The final seconds: the digit of the last beat slams in (1.6x -> 1x over ALARM_DIGIT_SLAM
+    // frames, like a results stamp) and then fades to half over ALARM_DIGIT_FADE frames.
+    // Its centre is ALARM_DIGIT_DY below the panel, under the SNEAKING panel's slot, so the two
+    // never overlap (tools/alarm_sim.py checks the HUD rectangles).
+    if (global.alarm_beat > 0 && global.alarm_timer <= ALARM_FINAL) {
+        var _k = min(1, global.alarm_beat_t / ALARM_DIGIT_SLAM);
+        var _scale = 1.6 - 0.6 * _k * _k;
+        var _fade = lerp(1, 0.5, clamp((global.alarm_beat_t - ALARM_DIGIT_SLAM) / ALARM_DIGIT_FADE, 0, 1));
+        ui_text_shadow(_cx, _y + ALARM_DIGIT_DY, string(global.alarm_beat), ALARM_DIGIT_PX * _scale, STEALTH_RED, _fade * _a);
+    }
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);
 }

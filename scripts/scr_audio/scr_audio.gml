@@ -4,7 +4,8 @@
 /// snd_step, snd_sneak_step, snd_door_creak, snd_pin_click, snd_pin_fail, snd_lock_open, snd_kick,
 /// snd_pickup, snd_safe_open, snd_alert ("!"), snd_hmm ("?"), snd_alarm_loop, snd_busted,
 /// snd_results, snd_fuse_cut, snd_coin_throw, snd_coin_land, snd_wardrobe_open,
-/// snd_wardrobe_close, snd_heartbeat, and the music mus_night with its tension layer mus_tense.
+/// snd_wardrobe_close, snd_heartbeat, snd_board_creak (a creaky floorboard, 1.0), and the music
+/// mus_night with its tension layer mus_tense.
 ///
 /// How to use:
 ///   sfx(snd_kick, x, y)    - plays a sound that happens at (x, y) in the room: the further it is
@@ -39,6 +40,7 @@
 #macro HEART_FAST          22     // frames between beats with the eye meter (nearly) full
 #macro HEART_GAIN_MIN      0.5    // heartbeat volume just above HEART_START
 #macro HEART_GAIN_MAX      0.9    // heartbeat volume with the eye meter (nearly) full
+#macro HEART_PULSE         8      // frames the alarm's red screen edge stays full after a beat (global.heart_pulse)
 
 
 // ============================================================== volumes
@@ -232,9 +234,16 @@ function audio_tension() {
 ///   - while it does not beat (the eye meter is low, e.g. after a shake-off), one soft beat
 ///     plays on the frame the close call lands, then silence: "ba-dum ... nothing".
 /// While the HEY! slip window is open (slip_open in scr_score) it races at HEART_FAST, HEART_GAIN_MAX.
+/// The final seconds (1.0): a "force" also makes it beat, whatever the eye meter says - 1 while
+/// the alarm rings (racing at HEART_FAST, HEART_GAIN_MAX), or global.breath_heart (0..1, written
+/// by the wardrobe hiding feature while someone listens at your wardrobe; only read here).
+/// Every beat that plays sets global.heart_pulse to HEART_PULSE; it counts down every step
+/// (the alarm's red screen edge pulses with it: security_draw_alarm_tint in scr_security).
 function audio_heartbeat() {
     if (!variable_global_exists("heart_t")) global.heart_t = 0;
     if (!variable_global_exists("heart_skip")) global.heart_skip = 0;
+    if (!variable_global_exists("heart_pulse")) global.heart_pulse = 0;
+    global.heart_pulse = max(0, global.heart_pulse - 1);
     if (is_bool(global.heart_skip)) {
         // an old true / false flag: treat it like the countdown
         if (global.heart_skip) global.heart_skip = NERVE_RELIEF_TIME; else global.heart_skip = 0;
@@ -244,16 +253,25 @@ function audio_heartbeat() {
         global.heart_skip = 0;
         return;
     }
-    if (global.detect <= HEART_START) {
+    // The force: the alarm ringing (the same test as _alarm in audio_step: audio_tension_allowed
+    // above already rules out busted, escaped, the results panel, the getaway beat and the
+    // flat rooms), or someone listening at the wardrobe you hide in.
+    var _force = 0;
+    if (global.alarm_on) _force = 1;
+    // (read by name: the hiding feature writes it, and it may not exist yet in this build)
+    if (variable_global_exists("breath_heart")) _force = max(_force, variable_global_get("breath_heart"));
+    if (global.detect <= HEART_START && _force <= 0) {
         global.heart_t = 0;
         // not beating: one soft beat on the frame the close call lands, then silence
         if (global.heart_skip >= NERVE_RELIEF_TIME) {
             sfx(snd_heartbeat, undefined, undefined, HEART_GAIN_MIN * 0.6);
+            global.heart_pulse = HEART_PULSE;
         }
         global.heart_skip = max(0, global.heart_skip - 1);
         return;
     }
     var _k = clamp((global.detect - HEART_START) / 0.4, 0, 1);
+    _k = max(_k, _force);
     if (slip_open()) _k = 1;   // the HEY! slip window: HEART_FAST at HEART_GAIN_MAX (slip_step, scr_score)
     global.heart_t -= 1;
     if (global.heart_t <= 0) {
@@ -261,6 +279,7 @@ function audio_heartbeat() {
             global.heart_skip = 0;   // this beat is missed; the next one comes on time
         } else {
             sfx(snd_heartbeat, undefined, undefined, lerp(HEART_GAIN_MIN, HEART_GAIN_MAX, _k));
+            global.heart_pulse = HEART_PULSE;
         }
         global.heart_t = round(lerp(HEART_SLOW, HEART_FAST, _k));
     } else {
@@ -298,9 +317,22 @@ function audio_step() {
         music_stop("tense");
         music_stop_when_silent("tense");   // only here: while wanted it plays on silently (in step)
     }
+    var _siren = audio_channels().siren;
+    var _siren_on = false;
     if (_alarm) {
         music_play("siren", snd_alarm_loop, MUSIC_ALARM_GAIN * audio_sfx_volume(), 300);
+        // The final seconds: the siren climbs from pitch 1 at ALARM_SIREN_RAMP s left to
+        // ALARM_SIREN_PITCH at 0 (scr_security). Set every step, so a restarted siren never
+        // keeps an old pitch.
+        _siren_on = (_siren.inst != -1 && audio_is_playing(_siren.inst));
+        if (_siren_on) {
+            var _ramp = clamp((ALARM_SIREN_RAMP - global.alarm_timer) / ALARM_SIREN_RAMP, 0, 1);
+            audio_sound_pitch(_siren.inst, lerp(1, ALARM_SIREN_PITCH, _ramp));
+        }
     } else {
+        // Not ringing: back to the normal pitch while it fades out
+        _siren_on = (_siren.inst != -1 && audio_is_playing(_siren.inst));
+        if (_siren_on) audio_sound_pitch(_siren.inst, 1);
         music_stop("siren", 400);
     }
     music_stop_when_silent("night");

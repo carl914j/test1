@@ -1,7 +1,17 @@
 """Reachability check for a 2.5D room (one built with o_world25), reusable for every house.
 
     python3 tools/reach.py <room> [<room> ...] [--project P] [--png out.png] [--step 8] [--mod key|bolts|key+bolts]
-                           [--order NAME]
+                           [--order NAME] [--floor]
+
+--floor (floor talk and creaky boards, 1.0, scr_stealth): asserts that no two indoor o_floor25
+  rectangles overlap (floor_kind_at takes the one drawn on top, so indoor floors must not stack),
+  and lists every creaky board (o_decor25 kind "creak board") with the floor under it, asserting
+  that it lies on wood / wood light (not on a rug), that the burglar's feet can stand on it, that
+  it is not on a door, a doorway strip (32 px either side of a door or an open gap in a wall), a
+  patrol point or under a wall's face, and that it is at least 24 px from every wall.
+  Info: the share of the reachable feet positions on carpet / wood / tiles / snow / dirt, and per
+  sleeper how many reachable positions a WALKING step is heard from now (floor radius) and before
+  (always 120 px), with walls and shut doors halving the reach (stealth_npc_would_hear).
 
 --order NAME (Fence Orders, map_order_items in scr_map): the room must have an o_item or o_safe
   named NAME. Prints its reachability like the other loot and its walking distance (px, along the
@@ -164,7 +174,98 @@ def apply_mod(name, doors, mod, infos, problems):
                      + ', '.join(str(d['pins']) for d in doors if d['locked']) + ' pins (and a bolt)')
 
 
-def check(P, name, png=None, step=8, quiet=False, mod=None, order=None):
+# ------------------------------------------------------------ floor talk (--floor)
+# floor_noise_at in scr_stealth: (radius, loud) of a walking footstep on each kind of floor
+FLOOR_NOISE = {'carpet': (70, 0.15), 'wood': (120, 0.25), 'tile': (160, 0.30), 'snow': (100, 0.20), 'dirt': (110, 0.22)}
+CREAK_PAD = 2          # scr_stealth: room px round a board's art that still count as on it
+CREAK_WALL_GAP = 24    # a board at least this far from every wall (room px)
+DOORWAY_STRIP = 32     # room px either side of a door / a gap in a wall that counts as the doorway
+
+
+def floor_kind_of_style(st):
+    """floor_kind_of_style (scr_stealth): the same string tests, in style25_floor_draw's order."""
+    s = st.lower()
+    if 'snow' in s: return 'snow'
+    if 'dirt' in s: return 'dirt'
+    if 'light' in s: return 'wood'
+    if 'wood' in s: return 'wood'
+    if 'carpet' in s or 'pattern' in s: return 'carpet'
+    if 'tile' in s: return 'tile'
+    return 'wood'
+
+
+def floor_depth(st):
+    """o_floor25 Create: indoor 60, dirt 64, snow 65."""
+    s = st.lower()
+    if 'snow' in s: return 65
+    if 'dirt' in s: return 64
+    return 60
+
+
+def decor_art(i, pr, cat):
+    """style25_prop_create's art rect (art_x1, art_y1, art_x2, art_y2) of an o_decor25 (hang = 0)."""
+    x1, y1, x2, y2 = rect(i)
+    key = pr.get('kind', 'rug').strip().lower().replace(' ', '_')
+    w, h, foot = cat.get(key, cat['table'])
+    ax = gm_round((x1 + x2) / 2 / S25) * S25
+    ay = gm_round(y2 / S25) * S25
+    ax1 = ax - (w // 2) * S25
+    return (ax1, ay - h * S25, ax1 + w * S25, ay)
+
+
+def load_flat(P):
+    """Catalog kinds that lie flat on the floor (_cat.X.flat = true in style25_catalog)."""
+    g = open(f'{P}/scripts/scr_style25/scr_style25.gml').read()
+    return set(re.findall(r'_cat\.(\w+)\.flat\s*=\s*true', g))
+
+
+def rect_gap(a, b):
+    """Distance between two rectangles (0 when they touch or overlap)."""
+    dx = max(0, max(a[0], b[0]) - min(a[2], b[2]))
+    dy = max(0, max(a[1], b[1]) - min(a[3], b[3]))
+    return math.hypot(dx, dy)
+
+
+def overlaps(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def doorway_strips(R):
+    """Rectangles of every doorway: each o_door25 and each open gap (up to 256 px) between two
+    walls in line, grown DOORWAY_STRIP px to both sides along the way through."""
+    out = []
+    for i, pr in R.of('o_door25'):
+        x1, y1, x2, y2 = rect(i)
+        if pr.get('vertical', 'False') == 'True' or (y2 - y1) > (x2 - x1):
+            out.append(('door', (x1 - DOORWAY_STRIP, y1, x2 + DOORWAY_STRIP, y2)))
+        else:
+            out.append(('door', (x1, y1 - DOORWAY_STRIP, x2, y2 + DOORWAY_STRIP)))
+    ws = [rect(i) for i, pr in R.of('o_wall25')]
+    hs = [w for w in ws if (w[2] - w[0]) >= (w[3] - w[1])]
+
+    def touched(lst, x, y):
+        """Does a wall of lst run across the end point (x, y) of a gap? Then both ends of the gap
+        meeting such walls make it a corridor crossing (a hallway passing a wall line), not a doorway."""
+        return any(c[0] - 1 <= x <= c[2] + 1 and c[1] - 1 <= y <= c[3] + 1 for c in lst)
+    vs = [w for w in ws if (w[2] - w[0]) < (w[3] - w[1])]
+    for a in hs:
+        for b in hs:
+            if a is b or a[1] != b[1] or a[3] != b[3]: continue
+            g = b[0] - a[2]
+            if 0 < g <= 256 and not any(c is not a and c is not b and c[1] < a[3] and a[1] < c[3] and c[0] < b[0] and a[2] < c[2] for c in hs) \
+                    and not (touched(vs, a[2], (a[1] + a[3]) / 2) and touched(vs, b[0], (a[1] + a[3]) / 2)):
+                out.append(('gap', (a[2], a[1] - DOORWAY_STRIP, b[0], a[3] + DOORWAY_STRIP)))
+    for a in vs:
+        for b in vs:
+            if a is b or a[0] != b[0] or a[2] != b[2]: continue
+            g = b[1] - a[3]
+            if 0 < g <= 256 and not any(c is not a and c is not b and c[0] < a[2] and a[0] < c[2] and c[1] < b[1] and a[3] < c[3] for c in vs) \
+                    and not (touched(hs, (a[0] + a[2]) / 2, a[3]) and touched(hs, (a[0] + a[2]) / 2, b[1])):
+                out.append(('gap', (a[0] - DOORWAY_STRIP, a[3], a[2] + DOORWAY_STRIP, b[1])))
+    return out
+
+
+def check(P, name, png=None, step=8, quiet=False, mod=None, order=None, floor=False):
     if mod in ('key', 'key+bolts') and name != 'h_mansion':
         # The Spare key makes the area behind one lock free. An item that can be grabbed through
         # a wall from that area was already grabbable that way once the lock was picked (the
@@ -496,6 +597,9 @@ def check(P, name, png=None, step=8, quiet=False, mod=None, order=None):
                 hidden_ok += 1
         infos.append(f'info: {hidden_ok}/{len(targets)} targets reachable without crossing a talker\'s base cone')
 
+    if floor:
+        floor_checks(R, name, pcx, pcy, shut, problems, infos, line_clear)
+
     if png:
         from PIL import Image
         img = np.zeros((H, W, 3), np.uint8)
@@ -528,6 +632,122 @@ def check(P, name, png=None, step=8, quiet=False, mod=None, order=None):
     return problems
 
 
+def floor_checks(R, name, pcx, pcy, shut, problems, infos, line_clear):
+    """--floor: see the docstring at the top."""
+    floors = []
+    for i, pr in R.of('o_floor25'):
+        st = pr.get('style', 'wood')
+        floors.append((rect(i), st, floor_depth(st)))
+    indoor = [f for f in floors if f[2] == 60]
+    for a in range(len(indoor)):
+        for b in range(a + 1, len(indoor)):
+            if overlaps(indoor[a][0], indoor[b][0]):
+                problems.append(f'indoor floors overlap: {indoor[a][1]} {indoor[a][0]} / {indoor[b][1]} {indoor[b][0]}')
+    flat = load_flat(R.P)
+    rugs = []
+    boards = []
+    for i, pr in R.of('o_decor25'):
+        key = pr.get('kind', 'rug').strip().lower().replace(' ', '_')
+        if key in flat and key.startswith('rug'):
+            rugs.append(decor_art(i, pr, R.cat))
+        if key == 'creak_board':
+            boards.append(decor_art(i, pr, R.cat))
+
+    def style_at(x, y):
+        best, st = 1 << 30, ''
+        for r_, s_, d_ in floors:
+            if d_ < best and r_[0] <= x < r_[2] and r_[1] <= y < r_[3]:
+                best, st = d_, s_
+        return st
+
+    def kind_at(x, y):
+        """floor_kind_at (scr_stealth): a rug, else the top floor, else wood."""
+        for a in rugs:
+            if a[0] <= x < a[2] and a[1] <= y < a[3]:
+                return 'carpet'
+        st = style_at(x, y)
+        return floor_kind_of_style(st) if st else 'wood'
+
+    kinds = [kind_at(x, y) for x, y in zip(pcx, pcy)]
+    n = max(1, len(kinds))
+    share = ', '.join(f'{k} {100 * kinds.count(k) / n:.0f}%' for k in ('carpet', 'wood', 'tile', 'snow', 'dirt') if kinds.count(k))
+    infos.append(f'floor: reachable feet positions on {share}')
+
+    # Creaky boards
+    walls = [rect(i) for i, pr in R.of('o_wall25')]
+    strips = doorway_strips(R)
+    pts = []
+    for i, pr in R.of('o_npc25'):
+        if pr.get('kind', 'sleeper').strip().lower() == 'patrol':
+            for part in pr.get('route', '').split(';'):
+                nums = [v for v in part.split(',') if v.strip()]
+                if len(nums) >= 2:
+                    pts.append((float(nums[0]), float(nums[1])))
+    listeners = [(px, py - FEET_H / 2, f'patrol point ({px:.0f},{py:.0f})') for (px, py) in pts]
+    for i, pr in R.of('o_npc25'):
+        kd = pr.get('kind', 'sleeper').strip().lower()
+        if kd != 'patrol':
+            x1, y1, x2, y2 = rect(i)
+            listeners.append(((x1 + x2) / 2, y2 - FEET_H / 2, f'{kd} ({(x1 + x2) / 2:.0f},{y2:.0f})'))
+    if name not in ('hideout', 'test25') and not (2 <= len(boards) <= 4):
+        problems.append(f'{len(boards)} creaky boards (a house has 2 to 4)')
+    for b in boards:
+        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        label = f'creak board at ({cx:.0f},{b[3]:.0f})'
+        sts = {style_at(x, y) for x in (b[0], cx, b[2] - 1) for y in (b[1], b[3] - 1)}
+        ks = {kind_at(x, y) for x in (b[0], cx, b[2] - 1) for y in (b[1], b[3] - 1)}
+        heard = []
+        for (lx, ly, who) in listeners:
+            d = math.hypot(cx - lx, cy - ly)
+            k = 0.5 if not line_clear(shut, cx, cy, lx, ly) else 1
+            if d < 140 * k:
+                heard.append(f'{who} ({d:.0f} px{", through a wall" if k < 1 else ""}{", also sneaking" if d < 100 * k else ""})')
+        infos.append(f'{label}: on {" / ".join(sorted(sts))}; a walking creak reaches: '
+                     + (', '.join(heard) if heard else 'nobody standing still (people walking by)'))
+        if ks != {'wood'} or not all('wood' in s_.lower() for s_ in sts):
+            problems.append(f'{label}: not (only) on a wood / wood light floor: {sorted(sts)} {sorted(ks)}')
+        g = (b[0] - CREAK_PAD, b[1] - CREAK_PAD, b[2] + CREAK_PAD, b[3] + CREAK_PAD)
+        on = (pcx >= g[0]) & (pcx < g[2]) & (pcy >= g[1]) & (pcy < g[3])
+        if not on.any():
+            problems.append(f'{label}: the burglar\'s feet never reach it')
+        for kind, s_ in strips:
+            if overlaps(b, s_):
+                problems.append(f'{label}: on a doorway ({kind} strip {tuple(round(v) for v in s_)})')
+        for w in walls:
+            d = rect_gap(b, w)
+            if d < CREAK_WALL_GAP:
+                problems.append(f'{label}: only {d:.0f} px from the wall {tuple(round(v) for v in w)}')
+            face = (w[0], w[1] - 96, w[2], w[1])   # the wall's face is drawn 96 px up over the floor
+            if overlaps(b, face):
+                problems.append(f'{label}: hidden under the face of the wall {tuple(round(v) for v in w)}')
+        for (px, py) in pts:
+            fb = (px - FEET_W / 2, py - FEET_H / 2, px + FEET_W / 2, py + FEET_H / 2)
+            if rect_gap(b, fb) < 8:
+                problems.append(f'{label}: on the patrol point ({px:.0f},{py:.0f})')
+        for i, pr in R.of('o_item'):
+            if overlaps(b, rect(i)):
+                problems.append(f'{label}: under loot at {rect(i)[:2]}')
+
+    # Sleepers: where a walking step is heard now (floor radius) vs before (120 everywhere)
+    for i, pr in R.of('o_npc25'):
+        if pr.get('kind', 'sleeper').strip().lower() != 'sleeper':
+            continue
+        x1, y1, x2, y2 = rect(i)
+        ex, ey = (x1 + x2) / 2, y2 - FEET_H / 2
+        now = before = 0
+        for k in range(len(pcx)):
+            d = math.hypot(pcx[k] - ex, pcy[k] - ey)
+            if d >= 160:
+                continue
+            half = not line_clear(shut, pcx[k], pcy[k], ex, ey)
+            r_now = FLOOR_NOISE[kinds[k]][0] * (0.5 if half else 1)
+            r_old = 120 * (0.5 if half else 1)
+            now += d < r_now
+            before += d < r_old
+        infos.append(f'sleeper at ({ex:.0f},{y2:.0f}) on {kind_at(ex, ey)}: a walking step is heard from '
+                     f'{now} reachable positions (before: {before})')
+
+
 if __name__ == '__main__':
     args = sys.argv[1:]
     P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the project folder
@@ -543,11 +763,14 @@ if __name__ == '__main__':
         k = args.index('--mod'); mod = args[k + 1]; del args[k:k + 2]
         if mod not in ('key', 'bolts', 'key+bolts'):
             sys.exit('--mod must be key, bolts or key+bolts')
+    floor = '--floor' in args
+    if floor:
+        args.remove('--floor')
     order = None
     if '--order' in args:
         k = args.index('--order'); order = args[k + 1]; del args[k:k + 2]
     bad = 0
     for n in args:
         out = png if (png and len(args) == 1) else (png.replace('.png', f'_{n}.png') if png else None)
-        bad += len(check(P, n, out, step, mod=mod, order=order))
+        bad += len(check(P, n, out, step, mod=mod, order=order, floor=floor))
     sys.exit(1 if bad else 0)

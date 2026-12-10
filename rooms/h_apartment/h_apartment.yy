@@ -299,6 +299,9 @@
     {"name":"inst_HAPARTMENT_291","path":"rooms/h_apartment/h_apartment.yy",},
     {"name":"inst_HAPARTMENT_292","path":"rooms/h_apartment/h_apartment.yy",},
     {"name":"inst_HAPARTMENT_293","path":"rooms/h_apartment/h_apartment.yy",},
+    {"name":"inst_HAPARTMENT_294","path":"rooms/h_apartment/h_apartment.yy",},
+    {"name":"inst_HAPARTMENT_295","path":"rooms/h_apartment/h_apartment.yy",},
+    {"name":"inst_HAPARTMENT_296","path":"rooms/h_apartment/h_apartment.yy",},
   ],
   "isDnd":false,
   "layers":[
@@ -1243,6 +1246,15 @@
         {"$GMRInstance":"v4","%Name":"inst_HAPARTMENT_293","colour":4294967295,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_HAPARTMENT_293","objectId":{"name":"o_decor25","path":"objects/o_decor25/o_decor25.yy",},"properties":[
             {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor25","path":"objects/o_decor25/o_decor25.yy",},"propertyId":{"name":"kind","path":"objects/o_decor25/o_decor25.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"rug long",},
           ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":1.0,"scaleY":1.0,"x":544.0,"y":1428.0,},
+        {"$GMRInstance":"v4","%Name":"inst_HAPARTMENT_294","colour":4294967295,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_HAPARTMENT_294","objectId":{"name":"o_decor25","path":"objects/o_decor25/o_decor25.yy",},"properties":[
+            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor25","path":"objects/o_decor25/o_decor25.yy",},"propertyId":{"name":"kind","path":"objects/o_decor25/o_decor25.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"creak board",},
+          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":1.0,"scaleY":1.0,"x":1716.0,"y":708.0,},
+        {"$GMRInstance":"v4","%Name":"inst_HAPARTMENT_295","colour":4294967295,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_HAPARTMENT_295","objectId":{"name":"o_decor25","path":"objects/o_decor25/o_decor25.yy",},"properties":[
+            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor25","path":"objects/o_decor25/o_decor25.yy",},"propertyId":{"name":"kind","path":"objects/o_decor25/o_decor25.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"creak board",},
+          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":1.0,"scaleY":1.0,"x":1624.0,"y":748.0,},
+        {"$GMRInstance":"v4","%Name":"inst_HAPARTMENT_296","colour":4294967295,"frozen":false,"hasCreationCode":false,"ignore":false,"imageIndex":0,"imageSpeed":1.0,"inheritCode":false,"inheritedItemId":null,"inheritItemSettings":false,"isDnd":false,"name":"inst_HAPARTMENT_296","objectId":{"name":"o_decor25","path":"objects/o_decor25/o_decor25.yy",},"properties":[
+            {"$GMOverriddenProperty":"v1","%Name":"","name":"","objectId":{"name":"o_decor25","path":"objects/o_decor25/o_decor25.yy",},"propertyId":{"name":"kind","path":"objects/o_decor25/o_decor25.yy",},"resourceType":"GMOverriddenProperty","resourceVersion":"2.0","value":"creak board",},
+          ],"resourceType":"GMRInstance","resourceVersion":"2.0","rotation":0.0,"scaleX":1.0,"scaleY":1.0,"x":684.0,"y":1108.0,},
       ],"layers":[],"name":"Instances","properties":[],"resourceType":"GMRInstanceLayer","resourceVersion":"2.0","userdefinedDepth":false,"visible":true,},
     {"$GMRBackgroundLayer":"","%Name":"Background","animationFPS":15.0,"animationSpeedType":0,"colour":4280819226,"depth":100,"effectEnabled":true,"effectType":null,"gridX":32,"gridY":32,"hierarchyFrozen":false,"hspeed":0.0,"htiled":false,"inheritLayerDepth":false,"inheritLayerSettings":false,"inheritSubLayers":true,"inheritVisibility":true,"layers":[],"name":"Background","properties":[],"resourceType":"GMRBackgroundLayer","resourceVersion":"2.0","spriteId":null,"stretch":false,"userdefinedAnimFPS":false,"userdefinedDepth":false,"visible":true,"vspeed":0.0,"vtiled":false,"x":0,"y":0,},
   ],

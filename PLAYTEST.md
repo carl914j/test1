@@ -1724,3 +1724,85 @@ calls nerve_close_call itself.
   check pays 0; breathing -> check pays 0; two searchers listening twice each inside the cooldown
   pay one each; static checks that nerve_step counts "listen" and the nerves code never calls
   nerve_close_call.
+
+## 21. Floor talk, creaky boards and the final seconds (1.0)
+
+**Floor talk.** A WALKING footstep now carries as far as the floor under the burglar lets it
+(`floor_noise_at` in scr_stealth). The faint sound ring each step leaves on the floor already used
+the step's radius, so it now shows the floor: small on a rug, big on tiles. Sneaking stays silent
+on every floor, as before.
+
+| floor (o_floor25 style / decor)        | heard up to | fills a "?" by | step pitch |
+|----------------------------------------|-------------|----------------|------------|
+| carpet, pattern, any rug (rug, rug long, rug oval) | 70 px | 0.15 | 0.85 |
+| wood, wood light (and unknown styles)  | 120 px (as before) | 0.25 | 1.0 |
+| tiles                                  | 160 px      | 0.30           | 1.2        |
+| snow (outside)                         | 100 px      | 0.20           | 0.8        |
+| dirt (paths)                           | 110 px      | 0.22           | 0.9        |
+
+Lookup: a flat rug under the feet centre wins; else the o_floor25 drawn on top there (the lowest
+depth: indoor 60, dirt 64, snow 65); no floor counts as wood. Walls and shut doors still halve the
+reach, and "Light sleepers" still hear 1.5x as far. Every sleeper but the Mansion's guest (wood) lies
+on carpet, so Dad in the cottage now only hears walking within 70 px of him (sneak the last steps).
+
+**Creaky boards.** A loose plank (`o_decor25` kind `creak board`, 16 x 3 art px, drawn with boxes: a
+seam a shade lighter than the wood, two dark nails) creaks LOUDLY on the step onto it, walking or
+sneaking: walking 140 px and half a "?", sneaking 100 px and a quarter (half as loud). It creaks once
+per step onto it (standing or walking along it is quiet; step off and back on to creak again). Within
+48 px of the burglar a pale pixel blinks on its seam (every 40 frames), so a careful player can spot
+it. New sound `snd_board_creak` (0.25 s, a low dry groan with wood snaps; make_sounds.py rerun, every
+older wav byte-identical). Where they are (all on wood / wood light, 24+ px off walls, off doorways,
+patrol points and loot):
+- Cottage (2): left of the TV on the way in from the front door (500,778) - Mum waiting at the sofa
+  hears a walking creak there (135 px), not a sneaking one; and by the armchair on the dark way up to
+  the locked bedroom door (820,620).
+- Townhouse (3): in the hall right in front of the master-bedroom door (864,716) and the study door
+  (1792,716) where you stand to pick them, and on the archway -> study diagonal (1660,670).
+- Apartment (3): in front of the office door (1732,740), on the hall's approach to it (1640,780),
+  and in the entry corridor between the two lasers (700,1140) - right where you stop to wait.
+- Mansion (4): the spine from the library door to the gallery archway (1000,990) and (1380,1000)
+  (guard 1 waits 110 px away), the spine towards the master suite door (2200,990), and the gallery's
+  top row from the last laser gap back to the vault door (1640,548).
+
+**The final seconds.** From 5 s left the alarm counts down in beats (`security_alarm_step` /
+`security_alarm_beat` in scr_security): each time the whole seconds left drop to 5, 4, 3, 2, 1 (never
+at 0) a big red digit slams in under the HUD (60 px, 1.6x -> 1x in 6 frames, then fades to half over
+50 frames), a tally tick plays rising from pitch 1.0 to 1.6, and the screen jolts at the burglar
+(trauma 0.08, the last one 0.2). Shorter alarms (Hair trigger 6 s, notoriety cuts) beat the same
+5..1 (an alarm of exactly 5 s beats 5 on its first frame); one that starts under 5 s beats its
+whole seconds from the first frame (3 s: 3, 2, 1). The digit sits under the
+SNEAKING panel's slot (centre 164 px below the alarm panel), not right under the panel, so the two
+never overlap. From 3 s left the siren's pitch climbs in a straight line to 1.18 at 0 (set every
+step in `audio_step`, back to 1 when it stops). While under 5 s, 4 red bands (16 px each, alpha 0.4
+outermost down to 0.12) line every screen edge as nested rings (no overlap, so no bright corners) and pulse full for 8 frames on each heartbeat
+(`global.heart_pulse`), 0.4 in between. The heartbeat (`audio_heartbeat`) has a new force: 1 while
+the alarm rings (it races at full speed and volume whatever the eye meter says), or
+`global.breath_heart` (0..1, written by the wardrobe-hiding feature while someone listens at your
+wardrobe; read only if it exists). A BY A HAIR exit goes from all of that to silence: the getaway
+beat cuts the siren, and the heartbeat, tint and digit stop with it (stealth_paused).
+
+**What to try:**
+- Cottage: walk (no Shift) across the kitchen tiles, then across the living-room rug and the wood
+  around it, and watch the ring grow and shrink. Walk up to Dad's bed on the carpet: he should only
+  stir in the last ~70 px.
+- Step on the board left of the TV while Mum waits at the sofa: walking, she hears it; sneaking, not.
+- Townhouse / apartment: pick a lock standing on its board - and notice you can pick from beside it.
+- Set off the alarm (a laser in the Mansion's gallery, or kick a door under a camera) and run for the
+  exit: do 5..1 feel like a crescendo? Is the digit readable over the room? Is the edge pulse in step
+  with the heartbeat, and does escaping at 0.3 s (BY A HAIR) drop to silence?
+
+**Check these first:**
+- Can you see the boards at night without the glint? The seam (alpha 0.8) has a dark gap line on
+  both sides, and at night `style25_creak_emit` (run from the emissive pass, after the light map)
+  puts a faint pale sheen back on the seam and draws the glint at full strength. Too subtle, or too
+  obvious? (`render_room.py <house> --night --glint` shows every glint on.)
+- Is 160 px on tiles too punishing in the cottage kitchen next to Mum's fridge stop?
+- The digit at 1.6x under the alarm panel: does it cover anything in the room you need to see?
+
+**Tools:** `python3 tools/reach.py <houses> --floor` (no overlapping indoor floors; every board on
+wood, reachable, off doors / doorway strips / patrol points / wall faces, 24+ px from walls; who hears
+each board; floor shares; per sleeper where a walking step is heard now vs before),
+`python3 tools/render_room.py . <room> out.png --floor` (floor tinted by footstep reach: carpet blue,
+tiles orange; boards framed in yellow), `python3 tools/alarm_sim.py` (beats 5..1 once each for 10 / 6 /
+12 / 5.5 / 5 / 4 / 3 s alarms with hitstop gaps, bust frame unchanged, tick and siren pitches, the digit's HUD
+rectangle against getaway_sim's HUD list, the alarm panel and SNEAKING), and `tools/search_sim.py`.

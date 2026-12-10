@@ -2,7 +2,10 @@
 # v0.5 (ART_DIRECTION.md): graded sheets, two ambients (inside / outside), floor light pools with bulb halos,
 # lit windows, glowing shades / flames / TV / painted decor, darker wall faces and caps. --night prints the
 # luminance stats of the image (or of the --view crop) to compare with ART_DIRECTION 1.2.
-# usage (from the project folder): python3 tools/render_room.py <project root, usually .> <room name> <out.png> [--night] [--view x,y]
+# usage (from the project folder): python3 tools/render_room.py <project root, usually .> <room name> <out.png> [--night] [--view x,y] [--floor] [--glint]
+# --floor (1.0 floor talk): tints the floor by the reach of a walking footstep (floor_noise_at in scr_stealth):
+# carpet / rugs 70 px blue, snow 100 / dirt 110 faint blue, wood 120 untinted, tiles 160 orange. Creaky boards
+# (o_decor25 "creak board", drawn procedurally in style25_prop_draw) are always drawn; with --floor they get a yellow frame.
 # Approximate: it reimplements floors, walls, props/decor (catalog parsed from scr_style25.gml),
 # lights, items and the player. Any OTHER object is drawn as a labelled box of its instance rect,
 # so new objects still show where they are. Cameras (with their sweep), lasers and the fuse box are drawn.
@@ -16,6 +19,8 @@ from burglar import frames as burglar_frames, PAL
 P, ROOM, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 NIGHT = '--night' in sys.argv
 VIEW = None
+FLOOR = '--floor' in sys.argv   # tint the floor by how far a walking footstep is heard (floor_noise_at, scr_stealth)
+GLINT = '--glint' in sys.argv   # draw every creaky board's warning glint (as if the burglar stood next to it)
 if '--view' in sys.argv: VIEW = tuple(int(v) for v in sys.argv[sys.argv.index('--view') + 1].split(','))
 S = 2; WH = 48
 def loadyy(p):
@@ -276,10 +281,41 @@ for r in propl:
             if q['obj'] == 'o_prop25' and q['x1'] <= dx < q['x2'] and q['y1'] <= dy < q['y2']: r['depth'] = min(r['depth'], q['depth'] - 1)
     def dp(r=r):
         L = r['L']
+        if L['var'] == '_c':   # a creaky board: drawn with boxes on the art grid (style25_prop_draw, spr -3)
+            sy = r['y1'] + S
+            shade_box(r['x1'], sy - S, r['x2'], sy, (40, 26, 26), 0.5)
+            shade_box(r['x1'], sy, r['x2'], sy + S, (150, 104, 72), 0.8)
+            shade_box(r['x1'], sy + S, r['x2'], sy + 2 * S, (40, 26, 26), 0.6)
+            shade_box(r['x1'] + 2 * S, sy, r['x1'] + 3 * S, sy + S, (52, 36, 34), 0.85)
+            shade_box(r['x2'] - 3 * S, sy, r['x2'] - 2 * S, sy + S, (52, 36, 34), 0.85)
+            if FLOOR: late.append(lambda r=r: dr.rectangle([r['x1'] - 4, r['y1'] - 4, r['x2'] + 3, r['y2'] + 3], outline=(255, 222, 96, 255), width=2))
+            return
         if not L['flat'] and not L['hang']: draw_shadow((r['x1'] + r['x2']) / 2, r['y2'] - max(6, L['foot']) * S * 0.5, (r['x2'] - r['x1']) * 1.0, max(6, L['foot']) * S * 1.25, 0.45, (10, 6, 10))
         part(cat_sheet(L), L['sx'], L['sy'], L['w'], L['h'], r['x1'], r['y1'], r['flip'])
     draws.append((r['depth'], dp))
 for w in walls: draws.append((-w[5], lambda w=w: draw_wall(w)))
+def floor_overlay():
+    """--floor: the floor tinted by its footstep reach (floor_kind_at: a rug first, then the floor drawn on top)."""
+    TINT = {1: ((70, 130, 255), 0.40), 3: ((120, 160, 255), 0.15), 4: ((120, 160, 255), 0.08), 2: ((255, 140, 40), 0.40)}
+    def kind_of(st):   # 0 wood, 1 carpet, 2 tile, 3 snow, 4 dirt (style25_floor_draw's order of tests)
+        s_ = st.lower()
+        for key, k in (('snow', 3), ('dirt', 4), ('light', 0), ('wood', 0), ('carpet', 1), ('pattern', 1), ('tile', 2)):
+            if key in s_: return k
+        return 0
+    km = np.zeros((H, W), np.int8)
+    fl = [(65 if 'snow' in props(i).get('style', 'wood').lower() else (64 if 'dirt' in props(i).get('style', 'wood').lower() else 60), props(i).get('style', 'wood'), rect(i))
+          for i in insts if i['objectId']['name'] == 'o_floor25']
+    for _, st, (a, b, c, d) in sorted(fl, key=lambda t: -t[0]):   # snow first, the indoor floors last (on top)
+        km[max(0, int(b)):max(0, int(d)), max(0, int(a)):max(0, int(c))] = kind_of(st)
+    for r in propl:
+        if r['obj'] == 'o_decor25' and r['L']['flat'] and r['L']['key'].startswith('rug'):
+            km[max(0, int(r['y1'])):max(0, int(r['y2'])), max(0, int(r['x1'])):max(0, int(r['x2']))] = 1
+    ov = np.zeros((H, W, 4), np.uint8)
+    for k, (col, al) in TINT.items():
+        m = km == k
+        ov[m, :3] = col; ov[m, 3] = int(round(255 * al))
+    img.alpha_composite(Image.fromarray(ov, 'RGBA'))
+if FLOOR: draws.append((54, floor_overlay))
 bur = burglar_frames()['down0']; spr = Image.new('RGBA', (16, 23), (0, 0, 0, 0))
 for y, row in enumerate(bur):
     for x, c in enumerate(row):
@@ -556,6 +592,13 @@ if NIGHT:
     flame = paint_rows(FLAME[0], DEC_PAL).crop((1, 1, 11, 7))
     for r in propl:
         L = r['L']
+        if L['var'] == '_c':   # a creaky board (style25_creak_emit): a faint sheen on the seam, the glint with --glint
+            sy = r['y1'] + S
+            shade_box(r['x1'] + S, sy, r['x2'] - S, sy + S, (255, 236, 200), 0.10)
+            if GLINT:
+                shade_box(r['x1'] + 9 * S, sy, r['x1'] + 10 * S, sy + S, (255, 236, 200), 0.9)
+                add_halo(r['x1'] + 9.5 * S, sy + 0.5 * S, 5 * S, (255, 236, 200), 0.35)
+            continue
         for prt in L['emit']:
             kind = prt[0]
             if kind == 'painted':

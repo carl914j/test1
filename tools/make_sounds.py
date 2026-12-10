@@ -524,6 +524,23 @@ def snd_big_score():
     return normalise(fade_out(buf, 0.08), 0.6)
 
 
+# ------------------------------------------------------------ floor talk (1.0)
+# noise_seeded again, so adding it changed none of the sounds above.
+
+def snd_board_creak():
+    """A loose floorboard under a foot (0.25 s): a short, dry, LOW groan (190 -> 150 Hz, a
+    rough triangle with a fast 31 Hz wobble) over a few sharp wood cracks, gone in a quarter
+    second. Lower, shorter and drier than snd_door_creak (a rising 380 Hz squeak, 0.75 s)."""
+    L = 0.25
+    t = seconds(L)
+    f = 190 - 40 * t / L + 12 * np.sin(2 * np.pi * 31 * t)
+    groan = tone(f, L, 'tri') * 0.7 + tone(f * 3, L) * 0.15
+    shape = np.clip(t / 0.015, 0, 1) * np.clip((L - t) / 0.12, 0, 1) ** 1.5
+    cracks = (noise_seeded(L, 41) > 0.985) * noise_seeded(L, 42)   # little dry snaps in the wood
+    x = lowpass(groan * shape, 1600) + highpass(lowpass(cracks, 4000), 600) * 1.5 * shape
+    return normalise(fade_out(x, 0.02), 0.5)
+
+
 SOUNDS = [
     # (name, maker, compression: 0 = uncompressed, 1 = compressed (Ogg); music is compressed)
     ('snd_step', snd_step, 0),
@@ -562,6 +579,8 @@ SOUNDS = [
     # Added in 0.9 (the getaway beat and the big-score pickup)
     ('snd_door_slam', snd_door_slam, 0),
     ('snd_big_score', snd_big_score, 0),
+    # Added in 1.0 (floor talk: a creaky board)
+    ('snd_board_creak', snd_board_creak, 0),
 ]
 
 

@@ -22,7 +22,9 @@ People
     waits 3 s facing the fridge = facing UP) and the sofa (living room, waits 4 s facing DOWN,
     her eyes at about (440,660)). Walking down she looks down the living room, walking up she
     looks up into the kitchen. One full trip is about 17 s.
-  * Dad, the SLEEPER, lies on the bed in the bedroom. Footsteps within 120 px wake him: sneak.
+  * Dad, the SLEEPER, lies on the bed in the bedroom. The bedroom is carpet: walking footsteps
+    there carry only 70 px (120 px on wood, 160 px on tiles: floor talk, scr_stealth), so only the
+    last steps next to the bed need sneaking.
 No cameras, no lasers.
 
 Routes (the lesson: watch a rhythm, use the dark, pick your first lock)
@@ -274,5 +276,16 @@ decor('plant small', 1308, 766)   # floor
 # a power cut), so the stealth light (style25_light_at) only changes in a small spot round each one.
 # Bathroom (only the sconce): a candle on the end of the bath
 decor('candle', 1070, 556)
+
+# ======================================================================= 1.0 floor talk: creaky boards
+# (scr_stealth "floor talk") Loose planks (o_decor25 "creak board", drawn as a thin seam with two
+# nails) on the wood of the living room, on the lines a hurried burglar takes. Stepping onto one
+# creaks: 140 px walking, 100 px sneaking (half a "?" / a quarter). Kept 24+ px off the walls,
+# off the doorways, the patrol points and the loot (tools/reach.py --floor checks it).
+# The door -> TV line, left of the TV: Mum waiting at the sofa (440,660) hears a WALKING creak
+# here (137 px), not a sneaking one.
+decor('creak board', 500, 778)
+# On the way up the dark right-hand side to the locked bedroom door, by the armchair.
+decor('creak board', 820, 620)
 
 r.save(order_after='test25')
