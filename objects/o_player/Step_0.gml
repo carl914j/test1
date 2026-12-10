@@ -4,10 +4,30 @@ if (style25_active()) style25_dust_step();   // the dust puffs of earlier footst
 if (global.escaped || global.busted || results_open() || hideout_menu_is_open() || instance_exists(o_lockpick) || hidden) {
     coin_aim_reset();   // scr_stealth
 }
+// A press kept from a hitstop must not fire later, after one of these exits (see the freeze below).
+if (global.escaped || global.busted || results_open() || hideout_menu_is_open()) {
+    coin_buffer = false;
+    e_buffer = false;
+}
 if (global.escaped || global.busted) exit;   // the run is over: stand still
 if (results_open()) exit;   // the house is done: stand still while its results are shown (scr_score)
 if (hideout_menu_is_open()) exit;   // the hideout's planning panel is up (scr_hideout)
-if (juice_frozen()) exit;   // a hitstop after a kick or being spotted: stand still a few frames (scr_juice)
+if (juice_frozen()) {   // a hitstop after a kick or being spotted: stand still a few frames (scr_juice)
+    // Keep a quick tap of C or E made during the freeze for the first Step after it.
+    if (keyboard_check_pressed(ord("C"))) coin_buffer = true;
+    if (keyboard_check_pressed(ord("E"))) e_buffer = true;
+    // Keep a fuse-box cut alive while E is still held: o_fusebox25's End Step starts it again
+    // when holding is false, and End Step order against o_world25 (which ends the freeze) is not fixed.
+    if (instance_exists(use_target) && use_target.object_index == o_fusebox25 && keyboard_check(ord("E"))) {
+        use_target.holding = true;
+    }
+    exit;
+}
+// This Step's presses of E and C, with any kept from a freeze that just ended (used once).
+e_pressed = keyboard_check_pressed(ord("E")) || e_buffer;
+coin_pressed = keyboard_check_pressed(ord("C")) || coin_buffer;
+e_buffer = false;
+coin_buffer = false;
 
 // Sneaking (2.5D rooms only): hold Shift to walk at half speed, without a sound.
 // Checked before the lockpick line, so holding Shift while picking still makes you harder to spot.
@@ -17,7 +37,7 @@ if (instance_exists(o_lockpick)) exit;   // stand still while picking a lock
 
 // Hiding in a wardrobe (2.5D houses, see scr_stealth): nothing happens until E climbs out.
 if (hidden) {
-    if (keyboard_check_pressed(ord("E"))) player_unhide();
+    if (e_pressed) player_unhide();
     exit;
 }
 
@@ -95,12 +115,12 @@ if (style25_active()) {
     // A wardrobe to hide in, when there is nothing else to use (scr_stealth).
     if (target == noone && use_target == noone) hide_target = player_find_hide();
     player_use_step();
-    if (hide_target != noone && keyboard_check_pressed(ord("E"))) {
+    if (hide_target != noone && e_pressed) {
         player_hide(hide_target);
         exit;
     }
     player_coin_step();   // C throws a coin (scr_stealth)
-} else if (target == noone && keyboard_check_pressed(ord("E"))) {
+} else if (target == noone && e_pressed) {
     // Other rooms: E next to a locked box starts the lockpick game.
     var _lock = collision_circle(_px, _py, pickup_range, o_safe, false, true);
     if (_lock != noone && global.run.picks > 0) {
@@ -114,7 +134,7 @@ if (!_moving && !coin_aim && target != noone) _look = point_direction(_px, _py, 
 draw_angle += angle_difference(_look, draw_angle) * 0.3;
 
 // --- Steal it with E or Space
-if (target != noone && (keyboard_check_pressed(ord("E")) || keyboard_check_pressed(vk_space))) {
+if (target != noone && (e_pressed || keyboard_check_pressed(vk_space))) {
     array_push(global.inventory, { item_name: target.item_name, item_value: target.item_value, item_icon: target.icon });
     global.loot_value += target.item_value;
 

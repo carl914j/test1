@@ -233,7 +233,7 @@ function player_use_step() {
     // The hideout (scr_hideout): E at the planning board opens the planning panel.
     // The stash has nothing to press: its prompt only shows the numbers.
     if (use_target.object_index == o_board25) {
-        if (keyboard_check_pressed(ord("E"))) hideout_menu_open();
+        if (e_pressed) hideout_menu_open();
         return;
     }
     if (use_target.object_index == o_stash25) return;
@@ -242,7 +242,7 @@ function player_use_step() {
         if (keyboard_check(ord("E"))) use_target.holding = true;
         return;
     }
-    var _press_e = keyboard_check_pressed(ord("E"));
+    var _press_e = e_pressed;   // o_player Step: E pressed, or pressed during a hitstop just over
     var _press_f = keyboard_check_pressed(ord("F"));
     var _is_door = (use_target.object_index == o_door25);
 

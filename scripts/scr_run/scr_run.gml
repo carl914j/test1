@@ -15,7 +15,7 @@
 #macro PERK_CUT         0.05   // Fence Friend: fence cut you get at once (capped at 1)
 #macro PERK_FUSE_SPEED  2      // Quick Fuse: fuse progress per held step (2 = 1 s instead of 2 s)
 #macro PERK_MIN_WAIT    12     // frames before the draft accepts a pick (the key that closed the results is ignored)
-#macro PERK_SKIP_WAIT   30     // frames before Enter can skip the draft (mash-proof)
+#macro PERK_SKIP_WAIT   30     // frames without an Enter press before Enter can skip the draft (mash-proof)
 
 function run_start() {
     randomize();                 // without this, every run rolls the same "random" numbers
@@ -43,7 +43,7 @@ function run_start() {
         perks: [],               // the keys of the perks you own ("SOL", "EYE", ...), in pick order
         perk_offer: [],          // the cards rolled at a house's exit, not shown yet (heist_complete)
         perk_nodes: [],          // map stops that already rolled an offer (a stop never offers twice)
-        draft: undefined,        // the open draft panel: { cards, t, hover } (perk_draft_open)
+        draft: undefined,        // the open draft panel: { cards, t, hover, enter_quiet } (perk_draft_open)
     };
     global.house_mod_next = "";  // the twist of the next house (map_enter), see scr_map
     global.house_mod = "";
@@ -366,7 +366,7 @@ function perk_draft_open() {
     if (!variable_struct_exists(global.run, "perk_offer")) return false;
     if (array_length(global.run.perk_offer) == 0) return false;
     if (perk_draft_is_open()) return false;
-    global.run.draft = { cards: global.run.perk_offer, t: 0, hover: -1 };
+    global.run.draft = { cards: global.run.perk_offer, t: 0, hover: -1, enter_quiet: 0 };
     global.run.perk_offer = [];
     return true;
 }
@@ -399,8 +399,10 @@ function perk_draft_card_at(_mx, _my) {
 
 /// Run by o_game every Step, right after results_step: the draft panel's clock, the card under
 /// the mouse, and the keys. From PERK_MIN_WAIT frames 1-3 or a click takes a card; from
-/// PERK_SKIP_WAIT frames Enter skips. E and Space do nothing here, so mashing "continue" on the
-/// results panel can never pick or skip. R and Esc are handled by o_game after this.
+/// PERK_SKIP_WAIT frames without an Enter press Enter skips: Enter is also a results "continue"
+/// key, so every Enter that comes too soon starts that wait again (tapping on can never skip).
+/// E and Space do nothing here, so mashing "continue" on the results panel can never pick or
+/// skip. R and Esc are handled by o_game after this.
 function perk_draft_step() {
     if (!perk_draft_is_open()) return;
     if (room == map) {
@@ -410,6 +412,14 @@ function perk_draft_step() {
     var _d = global.run.draft;
     _d.t += 1;
     _d.hover = perk_draft_card_at(device_mouse_x_to_gui(0), device_mouse_y_to_gui(0));
+    // Enter skips only after a pause in Enter presses (also counted before PERK_MIN_WAIT,
+    // so the Enter that closed the results and any mashed after it restart the wait)
+    _d.enter_quiet += 1;   // frames since the last Enter press (or since the draft opened)
+    var _skip = false;
+    if (keyboard_check_pressed(vk_enter)) {
+        if (_d.enter_quiet >= PERK_SKIP_WAIT) _skip = true;
+        else _d.enter_quiet = 0;   // pressed too soon (still mashing through the results): wait again
+    }
     if (_d.t < PERK_MIN_WAIT) return;
 
     var _n = array_length(_d.cards);
@@ -424,7 +434,7 @@ function perk_draft_step() {
         perk_draft_close();
         return;
     }
-    if (_d.t >= PERK_SKIP_WAIT && keyboard_check_pressed(vk_enter)) perk_draft_close();
+    if (_skip) perk_draft_close();   // a card taken in the same step wins over the skip
 }
 
 /// The colour of a perk's tag: stealth perks in a camera-like blue, the rest gold.
@@ -475,7 +485,7 @@ function perk_draft_draw() {
         perk_draft_draw_card(_i, _n, perk_find(_d.cards[_i]), _i == _d.hover, _a);
     }
 
-    // How to go on: the Enter part stays faint until it works (PERK_SKIP_WAIT)
+    // How to go on: the Enter part stays faint until it works (PERK_SKIP_WAIT frames without Enter)
     var _pulse = (0.6 + 0.3 * sin(current_time / 350)) * _a;
     var _take = "1-" + string(_n) + " or click: take a perk      ";
     var _skip = "Enter: skip";
@@ -484,7 +494,7 @@ function perk_draft_draw() {
     var _lx = _gw * 0.5 - (_w1 + _w2) * 0.5;
     draw_set_halign(fa_left);
     ui_text(_lx, _py2 - 40, _take, 24, c_white, _pulse);
-    ui_text(_lx + _w1, _py2 - 40, _skip, 24, c_white, (_d.t >= PERK_SKIP_WAIT) ? _pulse : 0.35 * _a);
+    ui_text(_lx + _w1, _py2 - 40, _skip, 24, c_white, (_d.enter_quiet >= PERK_SKIP_WAIT) ? _pulse : 0.35 * _a);
 
     draw_set_halign(fa_left);
     draw_set_valign(fa_top);

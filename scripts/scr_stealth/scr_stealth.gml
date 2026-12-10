@@ -1166,7 +1166,7 @@ function player_coin_step() {
         return;
     }
     var _key = ord("C");
-    if (keyboard_check_pressed(_key) && coin_cd <= 0) {
+    if (coin_pressed && coin_cd <= 0) {   // o_player Step: C pressed, or tapped during a hitstop just over
         coin_hold = 1;
     } else if (coin_hold > 0 && keyboard_check(_key)) {
         coin_hold += 1;

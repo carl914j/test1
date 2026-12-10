@@ -13,7 +13,7 @@
 ///     least JUICE_FREEZE_MIN_GAIN). The speedrun timer keeps counting on purpose (a freeze is
 ///     never a free pause), cameras and lasers keep their own clocks (a 3-5 frame freeze is too
 ///     short to matter there).
-///   - FLASH: a full-screen colour that fades out over JUICE_FLASH_TIME frames (o_world25 Draw GUI).
+///   - FLASH: a full-screen colour that fades out over JUICE_FLASH_TIME frames (o_game Draw GUI End).
 ///   o_world25 still has its old `shake` variable: anything that sets it (shake = 6) is turned
 ///   into trauma by juice_step, so old code keeps working.
 ///
@@ -145,7 +145,7 @@ function juice_frozen() {
     return global.juice.freeze > 0;
 }
 
-/// Run by o_world25 in its Draw GUI event: the screen flash (a full-screen colour fading out).
+/// Run by o_game in its Draw GUI End event (in 2.5D rooms): the screen flash (a full-screen colour fading out).
 function juice_draw_flash() {
     if (!juice_ready()) return;
     var _j = global.juice;

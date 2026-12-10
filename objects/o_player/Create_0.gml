@@ -21,6 +21,12 @@ coin_cd = 0;         // frames until C works again after a throw
 coin_hear = [];      // while aiming: the o_npc25 that would hear the coin land (coin_aim_update)
 coin_aim_x = 0;      // while aiming: where the coin would land
 coin_aim_y = 0;
+// Presses made during a hitstop (juice_frozen skips the Step): kept and used in the first Step
+// after it, so a quick tap of C or E is not lost (o_player Step_0).
+coin_buffer = false; // C was pressed during the freeze
+e_buffer = false;    // E was pressed during the freeze
+coin_pressed = false;// this Step: C pressed (or pressed during the freeze just over); player_coin_step
+e_pressed = false;   // this Step: E pressed (or pressed during the freeze just over); also player_use_step
 
 // Collision box is always 28x28, whatever size the instance has in the room editor.
 image_xscale = 28 / sprite_get_width(sprite_index);
