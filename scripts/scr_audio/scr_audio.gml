@@ -4,7 +4,7 @@
 /// snd_step, snd_sneak_step, snd_door_creak, snd_pin_click, snd_pin_fail, snd_lock_open, snd_kick,
 /// snd_pickup, snd_safe_open, snd_alert ("!"), snd_hmm ("?"), snd_alarm_loop, snd_busted,
 /// snd_results, snd_fuse_cut, snd_coin_throw, snd_coin_land, snd_wardrobe_open,
-/// snd_wardrobe_close, and the music mus_night.
+/// snd_wardrobe_close, snd_heartbeat, and the music mus_night with its tension layer mus_tense.
 ///
 /// How to use:
 ///   sfx(snd_kick, x, y)    - plays a sound that happens at (x, y) in the room: the further it is
@@ -17,6 +17,10 @@
 ///                            (night music in the 2.5D rooms and route screens, the siren while
 ///                            the alarm rings with the music turned down, nothing once you are
 ///                            busted, have escaped, or the results panel is up).
+///                            In a house it also mixes in the tension layer (mus_tense, a
+///                            second loop in step with the night music) as global.tension
+///                            rises (audio_tension), and a heartbeat once the eye meter
+///                            passes HEART_START (audio_heartbeat).
 ///
 /// Volumes live in the save file (global.save.vol_master, vol_music, vol_sfx, 0..1), so they
 /// can be changed later from a menu. The friend's flat rooms play no music.
@@ -28,6 +32,13 @@
 #macro MUSIC_DUCK          0.3    // while the alarm rings the music drops to this share
 #macro MUSIC_ALARM_GAIN    0.45   // the siren
 #macro MUSIC_FADE_MS       1200   // default fade in / out time of the music
+#macro MUSIC_TENSE_GAIN    0.4    // the tension layer at full tension
+#macro TENSION_SMOOTH      0.03   // how quickly global.tension follows what is going on (share per step)
+#macro HEART_START         0.55   // the heartbeat starts once the eye meter is fuller than this
+#macro HEART_SLOW          50     // frames between beats just above HEART_START
+#macro HEART_FAST          22     // frames between beats with the eye meter (nearly) full
+#macro HEART_GAIN_MIN      0.5    // heartbeat volume just above HEART_START
+#macro HEART_GAIN_MAX      0.9    // heartbeat volume with the eye meter (nearly) full
 
 
 // ============================================================== volumes
@@ -89,12 +100,13 @@ function audio_distance_gain(_x, _y) {
 
 // ============================================================== music
 
-/// The music channels: { night: { inst, snd, target }, alarm: {...} }. inst is the playing
+/// The music channels: { night: { inst, snd, target }, tense: {...}, alarm: {...} }. inst is the playing
 /// sound (or -1), snd the sound asset it plays, target the volume it is fading towards.
 function audio_channels() {
     if (!variable_global_exists("music") || !is_struct(global.music)) {
         global.music = {
             night: { inst: -1, snd: -1, target: 0 },
+            tense: { inst: -1, snd: -1, target: 0 },
             alarm: { inst: -1, snd: -1, target: 0 },
         };
     }
@@ -158,17 +170,84 @@ function audio_music_wanted() {
     return !house_is_room(room);   // the route screens
 }
 
-/// Run by o_game every Step: the night music and the alarm siren follow what is going on.
+/// Can the tension layer and the heartbeat play right now? Only in a 2.5D house (not the hideout)
+/// while people can still catch you (not busted, escaped, or with the results panel up).
+function audio_tension_allowed() {
+    if (!house_active()) return false;
+    if (!style25_active()) return false;
+    if (room == hideout) return false;
+    return !stealth_paused();
+}
+
+/// How tense it is right now, 0..1 (global.tension), smoothed so the music swells and settles
+/// slowly. It aims at the biggest of: the eye meter x 1.4, 0.55 while anyone searches, 0.35 while
+/// anyone's "?" is more than half full, 1 while the alarm rings. 0 outside a house.
+function audio_tension() {
+    if (!variable_global_exists("tension")) global.tension = 0;
+    if (!audio_tension_allowed()) {
+        global.tension = 0;
+        return 0;
+    }
+    var _target = global.detect * 1.4;
+    var _searching = false;
+    var _hearing = false;
+    with (o_npc25) {
+        if (search != "") _searching = true;
+        if (heard > 0.5) _hearing = true;
+    }
+    if (_searching) _target = max(_target, 0.55);
+    if (_hearing) _target = max(_target, 0.35);
+    if (global.alarm) _target = 1;
+    _target = clamp(_target, 0, 1);
+    global.tension += (_target - global.tension) * TENSION_SMOOTH;
+    return global.tension;
+}
+
+/// Run by audio_step: a heartbeat once the eye meter passes HEART_START, quicker and louder the
+/// fuller it gets (HEART_SLOW -> HEART_FAST frames between beats). global.heart_t counts down to
+/// the next beat; below the threshold it stays 0, so the first beat comes at once.
+function audio_heartbeat() {
+    if (!variable_global_exists("heart_t")) global.heart_t = 0;
+    if (!audio_tension_allowed() || global.detect <= HEART_START) {
+        global.heart_t = 0;
+        return;
+    }
+    var _k = clamp((global.detect - HEART_START) / 0.4, 0, 1);
+    global.heart_t -= 1;
+    if (global.heart_t <= 0) {
+        sfx(snd_heartbeat, undefined, undefined, lerp(HEART_GAIN_MIN, HEART_GAIN_MAX, _k));
+        global.heart_t = round(lerp(HEART_SLOW, HEART_FAST, _k));
+    }
+}
+
+/// Run by o_game every Step: the night music (with its tension layer), the alarm siren and the
+/// heartbeat follow what is going on.
 function audio_step() {
     var _alarm = variable_global_exists("alarm") && global.alarm && !global.busted && !global.escaped
         && !results_open() && style25_active();
     var _music = audio_music_volume();
+    var _tension = audio_tension();
     if (audio_music_wanted()) {
-        var _gain = MUSIC_NIGHT_GAIN * _music;
-        if (_alarm) _gain *= MUSIC_DUCK;   // the siren takes over
-        music_play("night", mus_night, _gain);
+        var _gain = MUSIC_NIGHT_GAIN * _music * (1 - 0.4 * _tension);
+        var _tense_gain = MUSIC_TENSE_GAIN * _tension * _music;
+        if (_alarm) {
+            _gain *= MUSIC_DUCK;   // the siren takes over the night music...
+            _tense_gain = MUSIC_TENSE_GAIN * _music;          // ...while the tension layer plays in full
+        }
+        // Volumes in steps of 0.005, so the fades are not restarted every single step.
+        music_play("night", mus_night, round(_gain * 200) / 200);
+        var _channels = audio_channels();
+        var _tense_new = (_channels.tense.inst == -1 || !audio_is_playing(_channels.tense.inst));
+        music_play("tense", mus_tense, round(_tense_gain * 200) / 200);
+        // Started just now: jump to where the night music is, so the two loops stay in step.
+        var _night_on = (_channels.night.inst != -1 && audio_is_playing(_channels.night.inst));
+        if (_tense_new && _channels.tense.inst != -1 && _night_on) {
+            audio_sound_set_track_position(_channels.tense.inst, audio_sound_get_track_position(_channels.night.inst));
+        }
     } else {
         music_stop("night");
+        music_stop("tense");
+        music_stop_when_silent("tense");   // only here: while wanted it plays on silently (in step)
     }
     if (_alarm) {
         music_play("alarm", snd_alarm_loop, MUSIC_ALARM_GAIN * audio_sfx_volume(), 300);
@@ -177,4 +256,5 @@ function audio_step() {
     }
     music_stop_when_silent("night");
     music_stop_when_silent("alarm");
+    audio_heartbeat();
 }

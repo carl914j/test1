@@ -51,6 +51,10 @@
 #macro COIN_FLIGHT         0.45   // seconds a coin is in the air
 #macro COIN_NOISE_RADIUS   180    // how far the coin landing is heard
 #macro COIN_NOISE_LOUD     1      // full "?" at once: whoever hears it goes to look
+#macro COIN_TAP_FRAMES     8      // C held shorter than this (frames) is a tap: a quick throw the way you face
+#macro COIN_AIM_MIN        48     // shortest aimed throw (room pixels)
+#macro COIN_AIM_TIME       0.6    // seconds the aimed distance takes to swing from shortest to longest
+#macro COIN_COOLDOWN       10     // frames after a throw before C does anything again
 #macro STEALTH_RED         make_color_rgb(235, 64, 52)
 #macro STEALTH_ORANGE      make_color_rgb(255, 146, 44)
 #macro STEALTH_YELLOW      make_color_rgb(255, 222, 96)
@@ -105,6 +109,21 @@ function stealth_read_route(_text) {
 
 // ============================================================== noise
 
+/// Run by an o_npc25: would it hear a sound made at (_x, _y) that carries _radius room pixels?
+/// The same rule stealth_noise uses (it calls this): a wall or shut door on the line halves the
+/// reach (unless _through_walls; _ignore is a door that does not count), _awake_only sounds are
+/// not heard by sleepers lying down, and with the "Light sleepers" twist sleepers hear 1.5x as far.
+/// Also used by the coin aim preview (coin_aim_update), so the marks it shows never lie.
+function stealth_npc_would_hear(_x, _y, _radius, _through_walls = false, _ignore = noone, _awake_only = false) {
+    var _ex = box_cx();
+    var _ey = box_cy();
+    var _reach = _radius;
+    if (!_through_walls && stealth_wall_on_line(_x, _y, _ex, _ey, _ignore)) _reach *= 0.5;
+    if (_awake_only && !stealth_npc_awake()) _reach = 0;   // sleepers do not hear this one
+    if (kind == "sleeper" && house_mod_is("light")) _reach *= 1.5;   // "Light sleepers" twist (scr_map)
+    return (point_distance(_x, _y, _ex, _ey) < _reach);
+}
+
 /// Something made a sound at (_x, _y). Every o_npc25 within _radius hears it and its "?"
 /// fills by _loudness (1 = full at once). Sound goes through walls and shut doors, but only
 /// half as far - unless _through_walls is true (a door being kicked in: the whole house hears it).
@@ -115,13 +134,9 @@ function stealth_read_route(_text) {
 function stealth_noise(_x, _y, _radius, _loudness, _through_walls = false, _ignore = noone, _awake_only = false) {
     if (room == hideout) return;
     with (o_npc25) {
-        var _ex = box_cx();
-        var _ey = box_cy();
-        var _reach = _radius;
-        if (!_through_walls && stealth_wall_on_line(_x, _y, _ex, _ey, _ignore)) _reach *= 0.5;
-        if (_awake_only && !stealth_npc_awake()) _reach = 0;   // sleepers do not hear this one
-        if (kind == "sleeper" && house_mod_is("light")) _reach *= 1.5;   // "Light sleepers" twist (scr_map)
-        if (point_distance(_x, _y, _ex, _ey) < _reach) stealth_npc_hear(_x, _y, _loudness);
+        if (stealth_npc_would_hear(_x, _y, _radius, _through_walls, _ignore, _awake_only)) {
+            stealth_npc_hear(_x, _y, _loudness);
+        }
     }
     // A faint ring on the floor shows the player how far the sound went.
     with (o_stealth25) array_push(rings, { x: _x, y: _y, radius: _radius, t: 0 });
@@ -561,6 +576,7 @@ function stealth_npc_draw_marks() {
     var _lying = (kind == "sleeper" && state == "sleep");
     if (_lying) _head = box_y2() - 34;
     var _mark_y = _head + 8;     // bottom edge of a glyph: about where the old text marks sat
+    var _norm_h = 0;             // art px the normal glyph reaches above _mark_y (0: none drawn)
 
     draw_set_halign(fa_center);
     draw_set_valign(fa_middle);
@@ -578,6 +594,7 @@ function stealth_npc_draw_marks() {
         // 0.9, 0.8 ... 0.4 = 6 frames above 0.35), then 1x.
         var _bang_scale = (seen_pop > 0.35) ? 2 : 1;
         stealth_draw_glyph("!", _cx, _mark_y - 6 * seen_pop, _bang_scale, STEALTH_RED, 1);
+        _norm_h = 11 * _bang_scale + 6 * seen_pop / S25;
     } else if (search != "") {
         // Searching: a "?" that bounces in when the search starts (q_pop: 2x for its first
         // 6 frames), orange while they open a wardrobe.
@@ -585,23 +602,44 @@ function stealth_npc_draw_marks() {
         var _qcol = (search == "check") ? STEALTH_ORANGE : STEALTH_YELLOW;
         var _q_scale = (q_pop > 0.72) ? 2 : 1;
         stealth_draw_glyph("?", _cx, _mark_y - 10 * _bounce, _q_scale, _qcol, 1);
+        _norm_h = 11 * _q_scale + 10 * _bounce / S25;
     } else if (kind == "sleeper" && state == "wake") {
         // Getting up: "!?" side by side
         stealth_draw_glyph("!", _cx - 5 * S25, _mark_y, 1, STEALTH_ORANGE, 1);
         stealth_draw_glyph("?", _cx + 3 * S25, _mark_y, 1, STEALTH_ORANGE, 1);
+        _norm_h = 11;
     } else if (stealth_npc_eyes_open() && (alert_t > 0 || kind == "sleeper")) {
         stealth_draw_glyph("?", _cx, _mark_y, 1, STEALTH_YELLOW, 1);   // looking for what they heard
+        _norm_h = 11;
     } else if (heard > 0.02) {
         // The "?" fades in with every sound they hear, and out again while it is quiet;
         // nearly full, it jumps to 2x (whole scales only).
         var _h_scale = (heard >= 0.75) ? 2 : 1;
         stealth_draw_glyph("?", _cx, _mark_y, _h_scale, STEALTH_YELLOW, 0.4 + 0.6 * heard);
+        _norm_h = 11 * _h_scale;
     } else if (kind == "talker" && !glancing) {
         // Speech bubble
         draw_panel(_cx - 13, _head - 13, _cx + 13, _head + 3, 5, c_white, 0.9);
         ui_text(_cx, _head - 6, "...", 10, HUD_DARK, 0.6 + 0.4 * sin(current_time / 220));
     } else if (kind == "sleeper" && state == "awake") {
         ui_text(_cx + 8, _head, "z", 9, make_color_rgb(200, 200, 215), 0.8);   // yawning, about to lie down again
+    }
+
+    // Coin aim preview (coin_aim_update): this person would hear a coin landing on the aim
+    // point. An extra mark above the normal one: a pulsing "?" if they are up, an
+    // orange "z!" if they are asleep (the coin would wake them up: no GHOST badge).
+    // Its bottom sits 8 art px above the mark slot, or 2 art px above the top of the glyph
+    // actually drawn there (a glyph is 11 art px tall at 1x, 22 at 2x, plus any bounce),
+    // so it never overlaps the normal mark.
+    if (coin_aim_hears(id)) {
+        var _extra_y = _mark_y - max(8, ceil(_norm_h) + 2) * S25;
+        var _pulse = 0.6 + 0.4 * sin(current_time / 120);
+        if (_lying) {
+            ui_text(_cx - 3 * S25, _extra_y - 6 * S25, "z", 12, STEALTH_ORANGE, _pulse);
+            stealth_draw_glyph("!", _cx + 3 * S25, _extra_y, 1, STEALTH_ORANGE, _pulse);
+        } else {
+            stealth_draw_glyph("?", _cx, _extra_y, 1, STEALTH_YELLOW, _pulse);
+        }
     }
 
     draw_set_halign(fa_left);
@@ -1035,21 +1073,53 @@ function coins_left() {
     return global.house.coins;
 }
 
-/// Run by o_player every Step in a 2.5D house: C throws a coin the way the burglar faces.
-/// It flies up to COIN_RANGE pixels over furniture, but stops before the first wall or shut door.
-/// o_stealth25 flies it (coins) and makes the noise where it lands (coins_step).
+/// Run by o_player every Step in a 2.5D house (o_player Step_0). Tap C: a coin flies the way the
+/// burglar faces, up to COIN_RANGE pixels over furniture, stopping before the first wall or shut
+/// door. Hold C (COIN_TAP_FRAMES or more): aim. The burglar stands still, WASD turns them, the
+/// distance swings short-long-short, and the earshot ring and marks show who would hear it
+/// (coin_aim_update, coin_aim_draw). Let go of C to throw at the aim point.
+/// Uses: coin_hold, coin_aim, coin_aim_t, coin_cd, coin_aim_x, coin_aim_y, coin_hear, facing.
 function player_coin_step() {
-    if (!keyboard_check_pressed(ord("C"))) return;
-    if (room == hideout || coins_left() <= 0) return;
-    global.house.coins -= 1;
-    var _x = box_cx();
-    var _y = box_cy();
-    var _len = max(0, stealth_ray_length(_x, _y, facing, COIN_RANGE) - 8);
-    var _lx = _x + lengthdir_x(_len, facing);
-    var _ly = _y + lengthdir_y(_len, facing);
-    sfx(snd_coin_throw);
-    var _life = max(1, round(COIN_FLIGHT * game_get_speed(gamespeed_fps)));
-    with (o_stealth25) array_push(coins, { x1: _x, y1: _y, x2: _lx, y2: _ly, t: 0, life: _life });
+    if (coin_cd > 0) coin_cd -= 1;
+    if (room == hideout || coins_left() <= 0) {
+        coin_aim_reset();
+        return;
+    }
+    // Climbed into a wardrobe or started picking a lock this very step: no throw.
+    if (hidden || instance_exists(o_lockpick)) {
+        coin_aim_reset();
+        return;
+    }
+    var _key = ord("C");
+    if (keyboard_check_pressed(_key) && coin_cd <= 0) {
+        coin_hold = 1;
+    } else if (coin_hold > 0 && keyboard_check(_key)) {
+        coin_hold += 1;
+    }
+    if (coin_hold <= 0) return;
+
+    if (keyboard_check(_key)) {
+        // Still held: a long hold turns into aiming.
+        if (coin_hold >= COIN_TAP_FRAMES) {
+            coin_aim = true;
+            coin_aim_t += 1;
+            coin_aim_update();
+        }
+        return;
+    }
+
+    // Let go of C: throw.
+    if (coin_aim) {
+        coin_throw_to(coin_aim_x, coin_aim_y);
+    } else {
+        // A tap: the way you face, as far as it goes (the throw from before aiming existed).
+        var _x = box_cx();
+        var _y = box_cy();
+        var _len = max(0, stealth_ray_length(_x, _y, facing, COIN_RANGE) - 8);
+        coin_throw_to(_x + lengthdir_x(_len, facing), _y + lengthdir_y(_len, facing));
+    }
+    coin_cd = COIN_COOLDOWN;
+    coin_aim_reset();
 }
 
 /// Run by o_stealth25 every End Step: coins in the air fly on; the moment one lands it makes a
@@ -1087,4 +1157,120 @@ function coins_draw() {
             if ((current_time div 120) mod 2 == 0) draw_box(_x - 1, _y - 5, _x + 1, _y + 5, c_white, 0.6 * _a);
         }
     }
+}
+
+
+// ============================================================== aimed coins (o_player, o_stealth25)
+
+/// Run by o_player: throw a coin from the burglar to (_lx, _ly). Uses one of the house's coins;
+/// o_stealth25 flies it (coins) and makes the noise where it lands (coins_step).
+function coin_throw_to(_lx, _ly) {
+    global.house.coins -= 1;
+    var _x = box_cx();
+    var _y = box_cy();
+    sfx(snd_coin_throw);
+    var _life = max(1, round(COIN_FLIGHT * game_get_speed(gamespeed_fps)));
+    with (o_stealth25) array_push(coins, { x1: _x, y1: _y, x2: _lx, y2: _ly, t: 0, life: _life });
+}
+
+/// Run by o_player: stop aiming without throwing (hiding, picking a lock, busted, results...).
+function coin_aim_reset() {
+    coin_aim = false;
+    coin_hold = 0;
+    coin_aim_t = 0;
+    coin_hear = [];
+}
+
+/// Run by o_player every step while aiming: where the coin would land (coin_aim_x, coin_aim_y)
+/// and who would hear it there (coin_hear, the ids of those o_npc25).
+/// The distance swings from COIN_AIM_MIN out to COIN_RANGE and back in COIN_AIM_TIME seconds
+/// each way (it "lobs" out, then back), and stops short of the first wall like a tapped throw.
+function coin_aim_update() {
+    var _x = box_cx();
+    var _y = box_cy();
+    var _swing = coin_aim_t / (COIN_AIM_TIME * game_get_speed(gamespeed_fps));
+    var _pingpong = 1 - abs(1 - (_swing mod 2));   // 0 -> 1 -> 0 -> 1 ...
+    var _len = COIN_AIM_MIN + (COIN_RANGE - COIN_AIM_MIN) * _pingpong;
+    _len = min(_len, max(0, stealth_ray_length(_x, _y, facing, COIN_RANGE) - 8));
+    var _lx = _x + lengthdir_x(_len, facing);
+    var _ly = _y + lengthdir_y(_len, facing);
+    coin_aim_x = _lx;
+    coin_aim_y = _ly;
+    var _hear = [];
+    with (o_npc25) {
+        if (stealth_npc_would_hear(_lx, _ly, COIN_NOISE_RADIUS)) array_push(_hear, id);
+    }
+    coin_hear = _hear;
+}
+
+/// Is the o_npc25 _who on the aiming burglar's coin_hear list (would it hear the coin)?
+/// Used by stealth_npc_draw_marks for the extra "?" / "z!" mark.
+function coin_aim_hears(_who) {
+    if (stealth_paused()) return false;   // busted / results: the aim is over (o_player resets it next step)
+    var _in = false;
+    with (o_player) {
+        if (variable_instance_exists(id, "coin_hear") && coin_aim && array_contains(coin_hear, _who)) _in = true;
+    }
+    return _in;
+}
+
+/// Run by o_stealth25 in its Draw event (before coins_draw), only while the burglar aims a coin:
+/// the arc the coin would fly (12 gold dots), a white cross where it lands, and the earshot ring.
+/// The ring is exact for the hearing rule (stealth_npc_would_hear): someone closer than half
+/// COIN_NOISE_RADIUS always hears it; further out only with no wall or shut door in between. So
+/// along each direction the ring sits at max(R / 2, how far a ray gets before a wall). Solid where
+/// it reaches the full radius, dashed where a wall cuts it short.
+function coin_aim_draw() {
+    var _aiming = false;
+    var _x1 = 0;
+    var _y1 = 0;
+    var _lx = 0;
+    var _ly = 0;
+    with (o_player) {
+        if (variable_instance_exists(id, "coin_aim") && coin_aim) {
+            _aiming = true;
+            _x1 = box_cx();
+            _y1 = box_cy();
+            _lx = coin_aim_x;
+            _ly = coin_aim_y;
+        }
+    }
+    if (!_aiming || stealth_paused()) return;
+    var _e = S25;
+
+    // The arc: 12 dots (2 x 2 art px), raised like a flying coin (see coins_draw)
+    for (var _k = 1; _k <= 12; _k++) {
+        var _f = _k / 12;
+        var _dx = round(lerp(_x1, _lx, _f) / _e) * _e;
+        var _dy = round((lerp(_y1, _ly, _f) - sin(_f * pi) * 30) / _e) * _e;
+        draw_box(_dx - _e, _dy - _e, _dx + _e, _dy + _e, HUD_GOLD, 0.7);
+    }
+
+    // The landing cross: 5 art px arms round a 1 art px middle
+    var _cx = round(_lx / _e) * _e;
+    var _cy = round(_ly / _e) * _e;
+    draw_box(_cx - 5 * _e, _cy, _cx + 6 * _e, _cy + _e, c_white, 0.9);
+    draw_box(_cx, _cy - 5 * _e, _cx + _e, _cy, c_white, 0.9);
+    draw_box(_cx, _cy + _e, _cx + _e, _cy + 6 * _e, c_white, 0.9);
+
+    // The earshot ring
+    var _r_full = COIN_NOISE_RADIUS;
+    var _segs = 48;
+    var _rs = [];
+    for (var _i = 0; _i <= _segs; _i++) {
+        var _r = max(_r_full / 2, stealth_ray_length(_lx, _ly, 360 * _i / _segs, _r_full));
+        _rs[_i] = round(_r / _e) * _e;
+    }
+    gpu_set_blendmode(bm_add);
+    for (var _i = 0; _i < _segs; _i++) {
+        var _a1 = 360 * _i / _segs;
+        var _a2 = 360 * (_i + 1) / _segs;
+        var _full = (_rs[_i] >= _r_full && _rs[_i + 1] >= _r_full);
+        if (!_full && _i mod 2 == 1) continue;   // dashed where a wall cuts it short
+        draw_set_alpha(_full ? 0.25 : 0.18);
+        draw_line_width_colour(_lx + lengthdir_x(_rs[_i], _a1), _ly + lengthdir_y(_rs[_i], _a1),
+            _lx + lengthdir_x(_rs[_i + 1], _a2), _ly + lengthdir_y(_rs[_i + 1], _a2), 2, STEALTH_RING, STEALTH_RING);
+    }
+    draw_set_alpha(1);
+    gpu_set_blendmode(bm_normal);
 }

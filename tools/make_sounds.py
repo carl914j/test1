@@ -341,6 +341,64 @@ def mus_night():
     return normalise(out, 0.6)
 
 
+def mus_tense():
+    """The tension layer: played together with mus_night (scr_audio mixes it in as the eye meter
+    fills or someone searches). The same 48 s loop - the same beat, bars and chords - so the two
+    stay in step. A muted low bass pulse on every beat, a soft ticking hat on the off-beats and a
+    held high string tone (the chord's 3rd and 5th an octave up) that slowly swells."""
+    beat = 0.75                      # the same as mus_night
+    bar = 8 * beat
+    chords = [['A3', 'C4', 'E4', 'G4'], ['F3', 'A3', 'C4', 'E4'], ['C3', 'E4', 'G4', 'B4'], ['G3', 'B3', 'D4', 'E4'],
+              ['A3', 'C4', 'E4', 'G4'], ['D3', 'F3', 'A3', 'C4'], ['F3', 'A3', 'C4', 'E4'], ['E3', 'G#3', 'B3', 'D4']]
+    L = bar * len(chords)            # 48 s
+    tail = 4.0
+    buf = np.zeros(int((L + tail) * RATE))
+    # One muted bass pulse, filtered once and reused (only its pitch changes per chord).
+    pulse_len = 0.4
+    for i, ch in enumerate(chords):
+        root = ch[0][:-1]
+        f = note(root + '1') if note(root + '1') >= 40 else note(root + '2')   # octave 1, or 2 if too low
+        p = tone(f, pulse_len) * 0.7 + tone(f, pulse_len, 'tri') * 0.4
+        p = lowpass(p * env(pulse_len, 0.004, 14), 300)
+        for k in range(8):
+            loud = 1.0 if k % 2 == 0 else 0.75   # a heavier pulse on the strong beats
+            place(buf, p * 0.55 * loud, i * bar + k * beat)
+        # The held string tone: the 3rd and 5th of the chord, an octave up, swelling in and out.
+        ln = bar + 2.0
+        t = seconds(ln)
+        shape = np.clip(t / 3.0, 0, 1) * np.clip((ln - t) / 2.5, 0, 1)
+        strings = np.zeros(len(t))
+        for n in ch[1:3]:
+            fs = note(n) * 2
+            vib = 1 + 0.004 * np.sin(2 * np.pi * 5.2 * t)
+            strings += tone(fs * vib, ln, 'tri') + 0.4 * tone(fs * 1.004 * vib, ln)
+        place(buf, lowpass(strings * shape, 2500) * 0.10, i * bar)
+    # A soft closed hat on every off-beat (30 ms of high noise).
+    hat_len = 0.03
+    for k in range(int(L / beat)):
+        h = highpass(noise(hat_len), 6000) * env(hat_len, 0.001, 120)
+        place(buf, h * 0.12, k * beat + beat / 2)
+    # Fold the tail back onto the start: the loop is seamless.
+    n = int(L * RATE)
+    out = buf[:n].copy()
+    out[:len(buf) - n] += buf[n:]
+    return normalise(out, 0.6)
+
+
+def snd_heartbeat():
+    """A heartbeat: two low thumps (55 Hz, then 48 Hz 0.12 s later), each a short sine whose pitch
+    drops, with a little muffled click on top. About 0.4 s long."""
+    L = 0.4
+    buf = np.zeros(int(L * RATE))
+    for at, f, loud in [(0.0, 55, 1.0), (0.12, 48, 0.8)]:
+        ln = 0.09
+        n = int(ln * RATE)
+        thump = tone(np.linspace(f * 1.5, f, n), ln) * env(ln, 0.003, 30)
+        click = lowpass(noise(ln), 400) * env(ln, 0.001, 90) * 0.6
+        place(buf, (thump + click) * loud, at)
+    return normalise(fade_out(buf, 0.05), 0.8)
+
+
 SOUNDS = [
     # (name, maker, compression: 0 = uncompressed, 1 = compressed (Ogg); music is compressed)
     ('snd_step', snd_step, 0),
@@ -363,15 +421,22 @@ SOUNDS = [
     ('snd_wardrobe_open', snd_wardrobe_open, 0),
     ('snd_wardrobe_close', snd_wardrobe_close, 0),
     ('mus_night', mus_night, 1),
+    # Added in 0.5 (after the others, so the random noise of the earlier sounds stays the same)
+    ('mus_tense', mus_tense, 1),
+    ('snd_heartbeat', snd_heartbeat, 0),
 ]
 
 
 if __name__ == '__main__':
     P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    lengths = {}
     for name, maker, comp in SOUNDS:
         x = maker()
+        lengths[name] = len(x)
         path = f'{P}/sounds/{name}/{name}.wav'
         write_wav(path, x)
         new_sound(P, name, path, compression=comp)
         print(f'{name:20s} {len(x) / RATE:6.2f} s')
+    # The tension layer must be exactly as long as the night music, or the two drift apart.
+    assert lengths['mus_tense'] == lengths['mus_night'], 'mus_tense and mus_night differ in length'
     print('done:', len(SOUNDS), 'sounds')

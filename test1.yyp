@@ -27,6 +27,8 @@
   },
   "name":"test1",
   "resources":[
+    {"id":{"name":"snd_heartbeat","path":"sounds/snd_heartbeat/snd_heartbeat.yy",},},
+    {"id":{"name":"mus_tense","path":"sounds/mus_tense/mus_tense.yy",},},
     {"id":{"name":"scr_audio","path":"scripts/scr_audio/scr_audio.yy",},},
     {"id":{"name":"mus_night","path":"sounds/mus_night/mus_night.yy",},},
     {"id":{"name":"snd_wardrobe_close","path":"sounds/snd_wardrobe_close/snd_wardrobe_close.yy",},},
