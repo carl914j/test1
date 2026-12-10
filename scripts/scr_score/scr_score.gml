@@ -178,6 +178,7 @@ function house_is_room(_room) {
 function house_title(_room) {
     switch (_room) {
         case h_cottage:   return "The Cottage";
+        case h_bungalow:  return "The Bungalow";
         case h_townhouse: return "The Townhouse";
         case h_apartment: return "The Penthouse";
         case h_mansion:   return "The Mansion";
@@ -193,6 +194,7 @@ function house_par(_room) {
     switch (_room) {
         case test25:      return 90;
         case h_cottage:   return 75;    // first 2.5D house (easy)
+        case h_bungalow:  return 95;    // bridge house (easy-medium)
         case h_townhouse: return 120;   // second 2.5D house (medium)
         case h_apartment: return 140;   // penthouse apartment (medium-hard)
         case h_mansion:   return 200;   // the boss house

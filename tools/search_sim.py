@@ -859,8 +859,8 @@ if __name__ == '__main__':
     ok = all([run(P, r, n, rng, jumpy) for r in args])
     nprobs = nerves_static_check(P)
     if do_breath:
-        # No rooms named: still report every wardrobe of the 4 houses + test25 (never an empty pass)
-        breath_rooms = args or ['h_cottage', 'h_townhouse', 'h_apartment', 'h_mansion', 'test25']
+        # No rooms named: still report every wardrobe of the 5 houses + test25 (never an empty pass)
+        breath_rooms = args or ['h_cottage', 'h_bungalow', 'h_townhouse', 'h_apartment', 'h_mansion', 'test25']
         nprobs += breath_checks(P, breath_rooms, max(n, 40), np.random.default_rng(11), jumpy)
     for p in nprobs:
         print('   PROBLEM', p)

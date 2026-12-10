@@ -18,8 +18,8 @@ Options for --test and --render (0.8):
   --runs K       global.save.runs = K (default 3: a player past the First Night). --runs 0 is the
                  very first run (column 1 cottages only, no bane in column 1); --first-run = --runs 0.
                  While K < TIP_RUNS (3) at notoriety 0 the GENTLE rules apply (map_gentle_run):
-                 every column-2 house is the townhouse, no penthouse before column 3, no bane in
-                 columns 1-2.
+                 every column-2 house is the townhouse or the bungalow (half and half), no penthouse
+                 before column 3, no bane in columns 1-2.
   --notoriety N  the run's notoriety level (scr_run): N1+ twist chance 0.75 and doubles from
                  column 2 (map_twist_chance / map_double_col), N5 the mansion gets ['trigger'].
 --test also prints the build retries (map_build's tries and map_try_build's kind rolls, per
@@ -30,7 +30,7 @@ Twists (map_roll_mods): a node's 'mod' is a list of twist ids, boon first (['big
 with a twist, the bane share of single twists and the double share from column 3 on.
 
 Fence Orders (map_roll_orders, 0.8): a node's 'order' is the name of the item the fence wants
-('' = none). --test checks they sit only on cottage / townhouse / penthouse houses, that every
+('' = none). --test checks they sit only on cottage / bungalow / townhouse / penthouse houses, that every
 order item really exists in that room's generator (tools/rooms/<room>.py) and that the Python
 table matches map_order_items in scr_map.gml, the share of ordered houses (45-55%) and the
 bounties (<= ORDER_MAX). --render draws the gold crate and, with --hover, the ORDER line.
@@ -41,6 +41,13 @@ True), with a fresh double twist. Never on the first run or the gentle runs. --t
 rules, that a road 0 -> boss skips it, and prints the share of maps with one. --render draws the
 gold fish on its label and its "BIG FISH:" line in the --hover panel (--hover-fish: hover the Big Fish). A node's 'rank' (from a
 dump, or --ranks i:R,...) draws the trophy-trail rank letter at the end of its label.
+
+The Bungalow (1.1, map_roll_stop): a rolled house is the townhouse (r2 < 0.4), the penthouse
+(< 0.8) or the bungalow (BUNGALOW_SHARE, the rest); a gentle column-2 house is the townhouse or the
+bungalow. The bungalow gets all 6 twists, is a one-lock house for key + bolts (like the cottage)
+and is never the Big Fish. --test prints its share of the house stops (and of gentle column 2),
+and map_try_build's success rate (one try within its 100 kind rolls) next to the rate before the
+bungalow (BUILD_RATE_BEFORE): it must not drop by more than 2 percentage points.
 
 Keep it in step with scr_map.gml when you change the map there.
 """
@@ -54,8 +61,11 @@ P = os.path.dirname(TOOLS)
 LANES = [248, 420, 592, 764]        # map_lane_y: the 4 rows nodes stand on (GUI px)
 MID_Y = 508                         # start and boss row
 EASY = ['tutorial', 'h_cottage']
-MIDDLE = ['h_townhouse', 'h_apartment']
-FUSE_HOUSES = ['h_townhouse', 'h_apartment', 'h_mansion']
+MIDDLE = ['h_townhouse', 'h_apartment']    # map_kinds_ok: both must be on every map
+GENTLE_COL2 = ['h_townhouse', 'h_bungalow']  # map_roll_stop: a gentle column-2 house (choose)
+BUNGALOW_SHARE = 0.2                       # map_roll_stop: r2 < 0.4 townhouse, < 0.8 penthouse, else bungalow
+BIGFISH_ROOMS = ('h_townhouse', 'h_apartment')   # map_roll_big_fish: never the cottage or the bungalow
+FUSE_HOUSES = ['h_bungalow', 'h_townhouse', 'h_apartment', 'h_mansion']
 
 # The house twists (macros at the top of scr_map.gml)
 TWIST_CHANCE = 0.55
@@ -97,13 +107,14 @@ def as_rules(r):
     return Rules(runs=0) if r else Rules()
 BOONS = ['power', 'big', 'key']
 BANES = ['light', 'trigger', 'bolts']
-TWIST_ROOMS = ['h_cottage', 'h_townhouse', 'h_apartment']        # map_mod_room_ok
-SECURITY_HOUSES = ['h_townhouse', 'h_apartment']                 # a camera or a laser (and a fuse box)
-LOCKED_DOOR_HOUSES = ['h_cottage', 'h_townhouse', 'h_apartment']  # a locked o_door25
+TWIST_ROOMS = ['h_cottage', 'h_bungalow', 'h_townhouse', 'h_apartment']        # map_mod_room_ok
+SECURITY_HOUSES = ['h_bungalow', 'h_townhouse', 'h_apartment']                 # a camera or a laser (and a fuse box)
+LOCKED_DOOR_HOUSES = ['h_cottage', 'h_bungalow', 'h_townhouse', 'h_apartment']  # a locked o_door25
 # Locked o_door25 per house (python3 tools/reach.py <room> --mod bolts counts them). The Spare key
 # opens one, so a key + bolts double needs 2 or more, or the Deadbolts bane is empty: map_roll_double
-# skips "bolts" after "key" in the cottage (its only one-lock house).
-LOCKED_DOORS = {'h_cottage': 1, 'h_townhouse': 2, 'h_apartment': 2}
+# skips "bolts" after "key" in the one-lock houses (ONE_LOCK_HOUSES: the cottage and the bungalow).
+LOCKED_DOORS = {'h_cottage': 1, 'h_bungalow': 1, 'h_townhouse': 2, 'h_apartment': 2}
+ONE_LOCK_HOUSES = ('h_cottage', 'h_bungalow')   # map_roll_double's (_room == h_cottage || _room == h_bungalow)
 
 # Fence Orders (ORDER_* macros and map_order_items at the end of scr_map.gml)
 ORDER_CHANCE = 0.5
@@ -112,6 +123,7 @@ ORDER_REP = 1
 # room -> [(name, base value, weight)]: only items the room generators place (checked by --test)
 ORDER_ITEMS = {
     'h_cottage': [('Watch', 400, 2), ('Laptop', 600, 1), ('Necklace', 250, 1)],
+    'h_bungalow': [('Necklace', 350, 2), ('TV', 300, 1), ('Silverware', 300, 1), ('Jewels', 900, 1)],
     'h_townhouse': [('Necklace', 450, 2), ('Laptop', 700, 1), ('Camera', 250, 1), ('Gold coins', 1800, 1)],
     'h_apartment': [('Watch', 450, 2), ('Necklace', 500, 1), ('Earrings', 250, 1), ('Tablet', 300, 1),
                     ('Cash stash', 2000, 1)],
@@ -201,6 +213,35 @@ def check_order_tables():
             assert name in have, 'order item %r is not placed by tools/rooms/%s.py' % (name, room)
             assert have[name] == value, 'order item %r: table $%d, generator $%d' % (name, value, have[name])
             assert w >= 1
+
+
+def check_gml_mirrors():
+    """The bungalow's mirrors must not drift from the GML: BUNGALOW_SHARE and the gentle choose in
+    map_roll_stop, the one-lock houses in map_roll_double, the "bung" icon look and windows, and
+    house_title / house_par in scr_score. Raises AssertionError."""
+    import re
+    g = open(os.path.join(P, 'scripts', 'scr_map', 'scr_map.gml')).read()
+    m = re.search(r'#macro\s+BUNGALOW_SHARE\s+([\d.]+)', g)
+    assert m and float(m.group(1)) == BUNGALOW_SHARE, 'BUNGALOW_SHARE differs: %s' % (m and m.group(1))
+    stop = g[g.index('function map_roll_stop('):]
+    stop = stop[:stop.index('\n}\n')]
+    assert 'choose(h_townhouse, h_bungalow)' in stop and '_r2 < 0.4' in stop \
+        and '_r2 < 1 - BUNGALOW_SHARE' in stop, 'map_roll_stop differs from roll_stop'
+    dbl = g[g.index('function map_roll_double('):]
+    dbl = dbl[:dbl.index('\n}\n')]
+    one = set(re.findall(r'_room == (h_\w+)', dbl))
+    assert one == set(ONE_LOCK_HOUSES), 'map_roll_double one-lock houses %s != %s' % (one, ONE_LOCK_HOUSES)
+    look = re.search(r'case "bung":\s*_look = \{ w: (\d+), h: (\d+),\s*roof_h: (\d+),\s*wall: make_color_rgb\((\d+), (\d+), (\d+)\), '
+                     r'roof: make_color_rgb\((\d+), (\d+), (\d+)\)', g)
+    assert look, 'no "bung" in map_icon_look'
+    w, h, rh, wall, rf, wins = ICON['h_bungalow']
+    v = [int(x) for x in look.groups()]
+    assert (w, h, rh) == tuple(v[:3]) and wall == tuple(v[3:6]) and rf == tuple(v[6:9]), 'bung look %s != %s' % (v, ICON['h_bungalow'])
+    assert 'if (_kind == "town" || _kind == "bung") _count = 3;' in g and wins == 3, 'bung windows'
+    assert 'if (_node.rm == h_bungalow) return "bung";' in g, 'map_icon_kind: no bung'
+    sc = open(os.path.join(P, 'scripts', 'scr_score', 'scr_score.gml')).read()
+    assert 'case h_bungalow:  return "The Bungalow";' in sc, 'house_title: no bungalow'
+    assert re.search(r'case h_bungalow:\s+return 95;', sc), 'house_par: bungalow is not 95'
 
 
 def mod_valid(t, room):
@@ -320,13 +361,22 @@ def roll_kinds(nodes, cols, rnd, first_run=False):
 
 def roll_stop(n, rnd, gentle=False):
     """map_roll_stop: a house (45%), shop (18%), event (22%) or dice den (15%).
-    gentle (map_gentle_run): a house in column 2 is always the townhouse."""
+    The house: r2 < 0.4 the townhouse, < 1 - BUNGALOW_SHARE the penthouse, else the bungalow.
+    gentle (map_gentle_run): a house in column 2 is the townhouse or the bungalow (choose)."""
     r = rnd.random()
     n['room'] = None
     if r < 0.45:
-        n['kind'] = 'house'; n['room'] = rnd.choice(MIDDLE)
+        n['kind'] = 'house'
         if gentle and n['col'] <= 2:
-            n['room'] = 'h_townhouse'
+            n['room'] = rnd.choice(GENTLE_COL2)
+        else:
+            r2 = rnd.random()
+            if r2 < 0.4:
+                n['room'] = 'h_townhouse'
+            elif r2 < 1 - BUNGALOW_SHARE:
+                n['room'] = 'h_apartment'
+            else:
+                n['room'] = 'h_bungalow'
     elif r < 0.63:
         n['kind'] = 'shop'
     elif r < 0.85:
@@ -376,7 +426,7 @@ def roll_twist(bane, room, skip, rnd):
 
 def roll_mods(nodes, rnd, first_run=False):
     """map_roll_mods: per 2.5D house one roll r: from column 3 r < 0.15 = a double (boon + bane,
-    never power + trigger, never key + bolts in the cottage); else r < 0.55 = one twist, boon or bane 50/50; first run: no bane in
+    never power + trigger, never key + bolts in a one-lock house); else r < 0.55 = one twist, boon or bane 50/50; first run: no bane in
     column 1. Gentle: no bane in columns 1-2. N1+: chance 0.75, doubles from column 2.
     N5: the mansion gets ['trigger']."""
     rules = as_rules(first_run)
@@ -394,7 +444,7 @@ def roll_mods(nodes, rnd, first_run=False):
             skip = ''
             if boon == 'power':
                 skip = 'trigger'
-            elif boon == 'key' and n['room'] == 'h_cottage':
+            elif boon == 'key' and n['room'] in ONE_LOCK_HOUSES:
                 skip = 'bolts'
             bane = roll_twist(True, n['room'], skip, rnd)
             n['mod'] = [boon, bane]
@@ -406,12 +456,12 @@ def roll_mods(nodes, rnd, first_run=False):
 
 
 def roll_double(room, rnd):
-    """map_roll_double: [boon, bane], never power + trigger, never key + bolts in the cottage."""
+    """map_roll_double: [boon, bane], never power + trigger, never key + bolts in a one-lock house."""
     boon = roll_twist(False, room, '', rnd)
     skip = ''
     if boon == 'power':
         skip = 'trigger'
-    elif boon == 'key' and room == 'h_cottage':
+    elif boon == 'key' and room in ONE_LOCK_HOUSES:
         skip = 'bolts'
     return [boon, roll_twist(True, room, skip, rnd)]
 
@@ -434,7 +484,7 @@ def roll_big_fish(nodes, rnd, first_run=False):
         return
     if rnd.random() >= BIGFISH_CHANCE:
         return
-    cands = [i for i, n in enumerate(nodes) if n['kind'] == 'house' and n['room'] in ('h_townhouse', 'h_apartment')
+    cands = [i for i, n in enumerate(nodes) if n['kind'] == 'house' and n['room'] in BIGFISH_ROOMS
              and n['col'] >= BIGFISH_COL and big_fish_avoidable(nodes, i)]
     if not cands:
         return
@@ -474,13 +524,30 @@ def try_build(rnd, first_run=False, stats=None):
 
 def build(seed, first_run=False, stats=None):
     """first_run: a bool (old callers) or a Rules. Returns (nodes, tries) or (None, 50): the
-    game would then use map_build_fixed."""
+    game would then use map_build_fixed. stats also counts 'tries' (map_try_build calls) and
+    'built' (the ones that worked)."""
     rnd = random.Random(seed)
     for t in range(50):
         m = try_build(rnd, first_run, stats)
+        if stats is not None:
+            stats['tries'] = stats.get('tries', 0) + 1
+            stats['built'] = stats.get('built', 0) + (1 if m else 0)
         if m:
             return m, t + 1
     return None, 50
+
+
+# map_try_build's success rate (%) over seeds 0-1999 before the bungalow (0.5 r6a, measured with
+# this file at 62f1189): first run, the other gentle runs, and every later run (notoriety does not
+# change the kinds, only the twists). --test asserts the rate stays within 2 points of it.
+BUILD_RATE_BEFORE = {'first': 98.1, 'gentle': 98.1, 'normal': 98.7}
+
+
+def build_scenario(rules):
+    """The BUILD_RATE_BEFORE key of a Rules."""
+    if rules.first_run:
+        return 'first'
+    return 'gentle' if rules.gentle else 'normal'
 
 
 # ------------------------------------------------------------------ checks
@@ -559,12 +626,12 @@ def check(nodes, first_run=False):
         assert boss_mods == ['trigger'], 'N5: the mansion must have exactly [trigger], has %s' % boss_mods
     else:
         assert boss_mods == [], 'the mansion has a twist below N5: %s' % boss_mods
-    # gentle first nights: column 2 houses are the townhouse, no penthouse before column 3, no
-    # bane in columns 1-2
+    # gentle first nights: column 2 houses are the townhouse or the bungalow, no penthouse before
+    # column 3, no bane in columns 1-2
     if rules.gentle:
         for x in nodes:
             if x['kind'] == 'house' and x['col'] == 2:
-                assert x['room'] == 'h_townhouse', 'gentle: column 2 house is %s' % x['room']
+                assert x['room'] in GENTLE_COL2, 'gentle: column 2 house is %s' % x['room']
             if x['room'] == 'h_apartment':
                 assert x['col'] >= 3, 'gentle: penthouse in column %d' % x['col']
             if x['col'] <= 2:
@@ -588,6 +655,7 @@ def check(nodes, first_run=False):
             assert set(mods) != {'power', 'trigger'}, 'power + trigger'
             if set(mods) == {'key', 'bolts'}:
                 assert LOCKED_DOORS[x['room']] >= 2, 'key + bolts in %s (no door left to bolt)' % x['room']
+                assert x['room'] not in ONE_LOCK_HOUSES, 'key + bolts in the one-lock house %s' % x['room']
         if first_run and x['col'] == 1:
             assert not any(t in BANES for t in mods), 'first run: bane in column 1'
     # Fence Orders: only on the 2.5D route houses, only items of that room, bounty <= ORDER_MAX
@@ -595,7 +663,7 @@ def check(nodes, first_run=False):
         o = x.get('order', '')
         if not o:
             continue
-        assert x['kind'] == 'house' and x['room'] in ('h_cottage', 'h_townhouse', 'h_apartment'), \
+        assert x['kind'] == 'house' and x['room'] in TWIST_ROOMS, \
             'order %r on %s %s' % (o, x['kind'], x['room'])
         assert o in [it[0] for it in order_items(x['room'])], 'order %r not in the %s table' % (o, x['room'])
         assert 0 < order_bounty(x['room'], o) <= ORDER_MAX
@@ -608,7 +676,7 @@ def check(nodes, first_run=False):
         assert not fish, 'big fish on a first / gentle run'
     for i in fish:
         x = nodes[i]
-        assert x['kind'] == 'house' and x['room'] in ('h_townhouse', 'h_apartment'), 'big fish on %s' % x['room']
+        assert x['kind'] == 'house' and x['room'] in BIGFISH_ROOMS, 'big fish on %s' % x['room']
         assert x['col'] >= BIGFISH_COL, 'big fish in column %d' % x['col']
         mods = mods_of(x['mod'])
         assert len(mods) == 2 and mods[0] in BOONS and mods[1] in BANES, 'big fish twists %s' % mods
@@ -854,6 +922,7 @@ ICON = {   # map_icon_look: walls w x h, roof height, wall colour, roof colour, 
     'easy': (20, 11, 7, C(0x6a4834), C(0x3a2222), 2),
     'h_townhouse': (30, 14, 10, C(0x5a3a2e), C(0x2a2030), 3),
     'h_apartment': (18, 20, 4, C(0x4e4450), C(0x2a2030), 6),
+    'h_bungalow': (30, 9, 5, C(0x70543c), C(0x342628), 3),   # "bung": low and wide
     'boss': (44, 18, 14, C(0x5e5056), C(0x221a26), 5),
     'shop': (22, 11, 6, C(0x3e4a5a), C(0x2a2a34), 2),
     'den': (18, 10, 6, C(0x3a3028), C(0x221c22), 1),
@@ -863,7 +932,7 @@ ICON = {   # map_icon_look: walls w x h, roof height, wall colour, roof colour, 
 def icon_key(n):
     if n['kind'] in ('start', 'boss', 'shop', 'den'): return n['kind']
     if n['kind'] == 'house':
-        return n['room'] if n['room'] in ('h_townhouse', 'h_apartment') else 'easy'
+        return n['room'] if n['room'] in ('h_townhouse', 'h_apartment', 'h_bungalow') else 'easy'
     return 'event'
 
 
@@ -950,8 +1019,8 @@ RISKY_TEXT = "Risky: +30% cash, +1 REP at rank B or better"
 def node_name(n):
     k = n['kind']
     if k in ('house', 'boss'):
-        return {'tutorial': 'Tutorial', 'h_cottage': 'The Cottage', 'h_townhouse': 'The Townhouse',
-                'h_apartment': 'The Penthouse', 'h_mansion': 'The Mansion'}[n['room']]
+        return {'tutorial': 'Tutorial', 'h_cottage': 'The Cottage', 'h_bungalow': 'The Bungalow',
+                'h_townhouse': 'The Townhouse', 'h_apartment': 'The Penthouse', 'h_mansion': 'The Mansion'}[n['room']]
     return {'start': 'Hideout', 'shop': 'Shop', 'den': 'Dice Den', 'event': '???'}[k]
 
 
@@ -1187,7 +1256,7 @@ def render(nodes, out, here=0, trail=(), scouted=False, hover=-1, seed=1, cash=0
     return overlaps
 
 
-HOUSE_ROOMS = ('tutorial', 'h_cottage', 'h_townhouse', 'h_apartment', 'h_mansion')
+HOUSE_ROOMS = ('tutorial', 'h_cottage', 'h_bungalow', 'h_townhouse', 'h_apartment', 'h_mansion')
 
 
 def room_order():
@@ -1302,9 +1371,22 @@ def main():
         assert fish_dim(0, 'D') == 0.4 and fish_dim(0.4, 'D') == 0.4, 'a rank-D Big Fish must be dimmed'
         assert all(fish_dim(d, r) == 0 for d in (0, 0.4) for r in 'SABC'), 'a landed Big Fish must be bright'
         assert fish_dim(0, '') == 0 and fish_dim(0.4, '') == 0.4, 'an unrobbed Big Fish dims like its label'
+        check_gml_mirrors()              # the bungalow's rolls, icon and title match scr_map / scr_score
+        bt = dict(tries=0, built=0)      # map_try_build calls and successes (build success rate)
+        bung = dict(houses=0, bung=0, col2=0, col2_bung=0)
         for s in range(a.test):
             st = {}
             m, t = build(s, rules, st)
+            bt['tries'] += st.get('tries', 0)
+            bt['built'] += st.get('built', 0)
+            if m:
+                for n in m:
+                    if n['kind'] == 'house' and n['col'] >= 2:
+                        bung['houses'] += 1
+                        bung['bung'] += 1 if n['room'] == 'h_bungalow' else 0
+                        if n['col'] == 2:
+                            bung['col2'] += 1
+                            bung['col2_bung'] += 1 if n['room'] == 'h_bungalow' else 0
             if not m:
                 fallback += 1
                 continue
@@ -1374,6 +1456,20 @@ def main():
                 mid, k, t / max(1, k), r / max(1, k)))
         print('   fallback to the fixed map: %d of %d seeds' % (fallback, a.test))
         pc = lambda x, y: 100.0 * x / max(1, y)
+        rate = pc(bt['built'], bt['tries'])
+        before = BUILD_RATE_BEFORE[build_scenario(rules)]
+        print('build: map_try_build success %.1f%% (%d of %d tries; before the bungalow %.1f%%, must stay >= %.1f%%)' % (
+            rate, bt['built'], bt['tries'], before, before - 2))
+        print('bungalow: %.1f%% of %d house stops from column 2 on (expect ~%d%% of the rolled ones%s); '
+              'column 2: %.1f%% of %d' % (
+                  pc(bung['bung'], bung['houses']), bung['houses'], round(BUNGALOW_SHARE * 100),
+                  '; gentle column 2 ~50%' if rules.gentle else '', pc(bung['col2_bung'], bung['col2']), bung['col2']))
+        if a.test >= 1000:
+            assert rate >= before - 2, 'map_try_build success %.1f%% dropped more than 2 points below %.1f%%' % (rate, before)
+            assert bung['bung'] > 0, 'no bungalow on %d maps' % a.test
+            if rules.gentle:
+                c2 = pc(bung['col2_bung'], bung['col2'])
+                assert 35 <= c2 <= 65, 'gentle column 2: bungalow share %.1f%%, expected about 50%%' % c2
         print('twists: %.1f%% of %d eligible houses have one (expect ~%d%%); banes %.1f%% of singles (~50%%%s); '
               'doubles %.1f%% of houses at col >= %d (~15%%); column-2 doubles %d; bane houses %.1f%%' % (
                   pc(tw['twisted'], tw['houses']), tw['houses'], round(rules.chance * 100), pc(tw['single_banes'], tw['singles']),

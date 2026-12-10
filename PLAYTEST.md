@@ -244,6 +244,15 @@ Par times (for the SPEEDY badge) are in `house_par` in `scripts/scr_score`.
 - [ ] Bedroom: **sneak** to the watch next to Dad; the laptop on the desk is far enough to walk.
 - [ ] Out the front door -> results panel. A careful run should get GHOST + SILENT.
 
+### h_bungalow (easy-medium, par 95 s) - no guard: 2 talkers, 1 sleeper, 1 camera, an outside fuse box (1.1, section 22)
+- [ ] Hall camera (70 deg sweep, 6 s per turn): cross while it looks the other way, or hide in
+      the hall wardrobe; OR turn right outside into the yard and cut the **fuse box** on the
+      kitchen's yard wall (camera and lamps die, the house goes DARK), then use the back doorway.
+- [ ] Lounge (its doorway is inside the camera's sweep): wait for the glances. The cash can only be
+      taken from just below the right talker, the TV from inside the left one's down glance.
+- [ ] Bedroom (carpet): sneak to the necklace by the sleeper; **study lock (2 pins)** off the kitchen
+      -> rare book + safe (jewels, 2 pins).
+
 ### h_townhouse (medium, par 120 s) - guard loop in the west (~33 s), 2 talkers, 1 sleeper, 1 camera
 - [ ] Route 1 (fast, lit): front door -> entry -> hall under the camera (time its sweep) ->
       **study lock (3 pins)** -> laptop + **safe** (gold coins) -> back out.
@@ -1825,3 +1834,90 @@ each board; floor shares; per sleeper where a walking step is heard now vs befor
 tiles orange; boards framed in yellow), `python3 tools/alarm_sim.py` (beats 5..1 once each for 10 / 6 /
 12 / 5.5 / 5 / 4 / 3 s alarms with hitstop gaps, bust frame unchanged, tick and siren pitches, the digit's HUD
 rectangle against getaway_sim's HUD list, the alarm panel and SNEAKING), and `tools/search_sim.py`.
+
+## 22. The Bungalow: the bridge house (1.1)
+
+**Why.** On the gentle first nights every column-2 house used to be the Townhouse, so a new player
+went straight from the Cottage (one patrol, one sleeper, no security) to a guard loop + 2 talkers +
+a camera + a fuse box + 2 locks + a safe. The Bungalow (`rooms/h_bungalow`, built by
+`tools/rooms/h_bungalow.py`, only existing art) is the step in between: small, **no patrol guard**,
+and it teaches SECURITY (one camera, one fuse box) and TALKERS. Par 95 s (`house_par`), title
+"The Bungalow" (`house_title`), loot $2,820.
+
+**The plan** (an L: the back row is wider than the front, the yard sits in the corner):
+
+        +---------------+-------------------------+---------------------+
+        | BEDROOM       | KITCHEN (tiles)         | STUDY (carpet)      |
+        | SLEEPER, neck-[door] wine, silverware   [LOCKED 2]  rare book, |
+        | lace, earrings|                         |  SAFE (jewels)      |
+        +---------------+---[cam]--doorway--+---+--[back]-[FUSE]------+
+        | LOUNGE (wood) | HALL (wood)       |     YARD (snow, outside)
+        | 2 TALKERS,    | camera, wardrobe  |
+        | cash, TV      doorway             |
+        +---------------+----[front]--------+
+
+**The people and the security.**
+- Two talkers at a card table in the lounge under a floor lamp. Both glance DOWN for 2 s: the left
+  one (house clothes) after 6 s of chat, the right one (dress) after 8 s. The right one's glance
+  fans down across the middle of the lounge, so the way from the hall doorway to the TV and the
+  cash crosses it. The cash lies on the right end of the card table: the only spots close enough
+  to take it are just below the right talker, inside his glance. Every spot in reach of the TV is
+  inside the left one's glance. (Checked with a flood that treats the glances as always on: then
+  neither can be taken; with only the facing cones, both can.)
+- One sleeper on the bed (carpet: walking is heard only within 70 px; sneak the last steps).
+- One camera on the hall's top wall looking down the hall: sweep 235 -> 305 deg (70 deg), 6 s per
+  turn, 1 s pause, range 320. The bottom of the hall (the front door) is out of its range, but the
+  lounge doorway (y 600-760) and the kitchen doorway can only be reached by crossing the sweep
+  (each side of the hall is free while it looks at the other).
+- The fuse box is OUTSIDE, on the kitchen's yard wall next to the back doorway: hold E 2 s ->
+  the camera and every lamp die and the darkness goes from 0.75 to 0.85, so the whole house goes
+  DARK, not just DIM: the indoor floor base in `style25_light_at` drops to 0.283 x 0.6 = 0.17,
+  below DARK 0.22. Only the floor near the lounge fireplace (a fire, not on the mains) and spots
+  just under a window (moonlight) stay DIM. Measured on the walkable floor: indoor DARK 0% ->
+  96% (hall 100%, kitchen 99%, study 100%, lounge 89%, bedroom 91%).
+- One locked door (2 pins): kitchen -> study. Two wardrobes: the hall (under the sweep) and the
+  bedroom's far corner. No lasers, no patrol. Creaky boards: the hall's left side (690,840) and in
+  front of the TV (360,768, the left talker hears a walking creak there).
+
+**Routes.**
+1. **Time the camera:** wait at the bottom of the hall (out of range) and watch the sweep, then go
+   up the side it is not looking at (or duck into the wardrobe as the cone comes) to the kitchen
+   doorway. Wine + silverware, then the study lock, the rare book and the safe.
+2. **Round the house:** turn right outside the front door into the yard (DARK snow), cut the fuse
+   box, come in through the back doorway with the lamps out (or the front: the camera is dead).
+   After the cut the whole house is a DARK route (only the lounge fireplace and the window spots
+   stay DIM).
+3. **Wait for the glance:** time the camera to the lounge doorway (or cut the fuse first), keep to
+   its lower half (the left talker's cone reaches the top), cross the right talker's down glance
+   while he chats, and take the cash from just below him once he looks back up; take the TV while
+   the left one is NOT glancing down.
+4. **The sleeper on carpet:** kitchen -> bedroom door; walk to the earrings on the dresser, sneak to
+   the necklace on the nightstand next to the bed.
+
+**What to watch for in a playtest.**
+- [ ] Does the camera read? Players should see the cone sweep and wait, rather than walk in and
+      get spotted. If most new players are spotted in the hall, slow the sweep (sweep_time 7) or
+      shorten the range.
+- [ ] Do new players find the outside fuse box without a hint? It is visible from the front yard
+      (its wall faces the screen). If nobody finds it, a porch-style sconce next to it would
+      draw the eye (but lights the dark route).
+- [ ] Do players learn the talkers' glance rhythm at the card table, or give up on the cash?
+- [ ] Is 95 s par fair for a clean full-loot run (between the Cottage's 75 and the Townhouse's 120)?
+
+**Map rules** (`map_roll_stop`, `map_roll_double`, `map_mod_valid` in scr_map; mirrored in
+`tools/render_map.py`, checked by `--test`):
+- Gentle first nights (`map_gentle_run`): a column-2 house is the Townhouse or the Bungalow, 50/50
+  (`choose`); never the Penthouse there, as before.
+- Otherwise a house stop is the Townhouse (r2 < 0.4), the Penthouse (< 0.8) or the Bungalow
+  (`BUNGALOW_SHARE` 0.2). Column 1 (`map_roll_kinds`) and `map_kinds_ok` are unchanged: every map
+  still needs a Townhouse and a Penthouse, so run length is unchanged. `render_map.py --test 2000`:
+  map_try_build success 98.2 / 98.2 / 98.5 / 98.5 % (first run / gentle / N0 / N3; before: 98.1 /
+  98.1 / 98.7 / 98.7 %); the Bungalow is ~20 % of the house stops (gentle column 2: ~50 %).
+- All 6 twists: power cut and hair trigger (it has a fuse box and a camera), big score, light
+  sleepers, spare key and deadbolts. It is a **one-lock house** like the Cottage: a key + bolts
+  double never rolls there (`map_roll_double`), checked by twist_sim.py and reach.py.
+- **Never a Big Fish** (`map_roll_big_fish` stays Townhouse / Penthouse only).
+- Fence orders (`map_order_items`): Necklace $350 (weight 2, by the sleeper), TV $300,
+  Silverware $300, Jewels $900 (in the safe).
+- Map icon "bung": a low, wide house (30 x 9 art px walls, roof 5 high, warm brown walls), 3
+  window slots (2 shown, the middle one is the door) like the Townhouse.
