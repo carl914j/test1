@@ -1,6 +1,10 @@
 """Checks that the coin aim's earshot ring (coin_aim_draw in scr_stealth) tells the truth.
 
-    python3 tools/coin_sim.py <room> [<room> ...] [--landings 200]
+    python3 tools/coin_sim.py <room> [<room> ...] [--landings 200] [--range 160] [--radius 180]
+
+--range / --radius replace COIN_RANGE / COIN_NOISE_RADIUS (the Rubber Coins perk of the Crew Kit,
+scripts/scr_run: --range 200 --radius 240). The radius is what the ring and the rule use; the
+range only changes the extra "tap throw" line (how far a tap really flies before the first wall).
 
 A Python copy of stealth_wall_on_line (walls + shut doors), stealth_ray_length (the same 6-step
 binary search) and the hearing rule of stealth_npc_would_hear (scr_stealth), with the numbers of
@@ -22,7 +26,8 @@ import numpy as np
 from reach import RoomData, rect
 from search_sim import World, people, NPC_W, NPC_H
 
-COIN_NOISE_RADIUS = 180
+COIN_RANGE = 160              # --range
+COIN_NOISE_RADIUS = 180       # --radius
 GRID = 8
 MIN_AGREE = 0.98
 TENSION_SMOOTH = 0.03
@@ -86,8 +91,10 @@ def walkable_points(world):
     return np.array(pts, float)
 
 
-def hears(lines, lx, ly, px, py, R=COIN_NOISE_RADIUS):
+def hears(lines, lx, ly, px, py, R=None):
     """The listener rule (stealth_npc_would_hear) for listeners at (px, py)."""
+    if R is None:
+        R = COIN_NOISE_RADIUS
     d = np.hypot(px - lx, py - ly)
     wall = lines.blocked(np.full(len(px), lx), np.full(len(px), ly), px, py)
     return d < np.where(wall, R / 2, R)
@@ -128,11 +135,21 @@ def run(P, name, n_land, rng):
     if folks:
         cnt = [int(np.sum(hears(lines, pts[k][0], pts[k][1], fx, fy))) for k in picks]
         avg = float(np.mean(cnt))
+    # Tap throws (player_coin_step): from random walkable points in 8 directions, as far as
+    # COIN_RANGE goes, 8 px short of the first wall. A separate generator, so the ring numbers
+    # above stay the same whatever --range is.
+    trng = np.random.default_rng(5)
+    froms = trng.choice(len(pts), size=min(100, len(pts)), replace=False)
+    dists = []
+    for k in froms:
+        ray = lines.ray_length(pts[k][0], pts[k][1], np.arange(0, 360, 45), COIN_RANGE)
+        dists.extend(np.maximum(0, ray - 8))
+    tap = float(np.mean(dists)) if dists else 0.0
     ok = share >= MIN_AGREE
     print(f'== {name}: ring agrees with the hearing rule on {share * 100:.2f}% of {total} points '
           f'({len(picks)} landings) {"ok" if ok else "TOO LOW"}; '
           f'centre coin ({mx:.0f},{my:.0f}) is heard by {n_hear} of {len(folks)} people; '
-          f'avg heard per landing {avg:.2f}')
+          f'avg heard per landing {avg:.2f}; tap throw flies {tap:.0f} px on average (range {COIN_RANGE})')
     return ok
 
 
@@ -157,6 +174,15 @@ if __name__ == '__main__':
         k = args.index('--landings')
         n = int(args[k + 1])
         del args[k:k + 2]
+    for flag in ('--range', '--radius'):
+        if flag in args:
+            k = args.index(flag)
+            if flag == '--range':
+                COIN_RANGE = int(args[k + 1])
+            else:
+                COIN_NOISE_RADIUS = int(args[k + 1])
+            del args[k:k + 2]
+    print(f'== COIN_RANGE {COIN_RANGE}, COIN_NOISE_RADIUS {COIN_NOISE_RADIUS}')
     P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     rng = np.random.default_rng(11)
     ok = all([run(P, r, n, rng) for r in args])

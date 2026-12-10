@@ -1,6 +1,21 @@
-/// scr_run - one run: the route map, cash, lockpicks.
+/// scr_run - one run: the route map, cash, lockpicks, and the Crew Kit (run-only perks).
 
 #macro BOSS_WIN_SHARE 0.5   // share of the boss house's loot you must take for the run to count as won
+
+// Crew Kit (0.7): after each house a draft panel offers 2-3 perks for the rest of the run
+// (perk_list below). Stealth perks are kept weak and capped (PLAYTEST.md section 10).
+#macro PERK_STEALTH_MAX 2      // stealth-tagged perks you can own per run (then they leave the pool)
+#macro PERK_SNEAK_SPEED 0.6    // Soft Soles: sneak speed share (normal 0.5)
+#macro PERK_DARK_SEE    0.85   // Night Eyes: see-rate factor while you stand in the DARK band
+#macro PERK_COIN_RANGE  200    // Rubber Coins: how far a coin flies (COIN_RANGE is 160)
+#macro PERK_COIN_RADIUS 240    // Rubber Coins: how far the landing is heard (COIN_NOISE_RADIUS is 180)
+#macro PERK_CRACK_TIME  2      // Safe Ears: seconds per pin to crack a safe by ear (SAFE_CRACK_TIME is 3)
+#macro PERK_ZONE_EXTRA  0.04   // Wide Pick: extra lockpick green zone (also raises the cap by the same amount)
+#macro PERK_PICKS       2      // Pick Roll: lockpicks you get at once
+#macro PERK_CUT         0.05   // Fence Friend: fence cut you get at once (capped at 1)
+#macro PERK_FUSE_SPEED  2      // Quick Fuse: fuse progress per held step (2 = 1 s instead of 2 s)
+#macro PERK_MIN_WAIT    12     // frames before the draft accepts a pick (the key that closed the results is ignored)
+#macro PERK_SKIP_WAIT   30     // frames before Enter can skip the draft (mash-proof)
 
 function run_start() {
     randomize();                 // without this, every run rolls the same "random" numbers
@@ -24,6 +39,11 @@ function run_start() {
         trail: [],               // the roads walked on the map: [from node, to node] (footprints)
         scouted: false,          // true once the shop's Town map shows every house's twist
         map_seed: 0,             // trees and snow on the map picture (set by map_build, scr_map)
+        // Crew Kit (see the perk_ functions below). R anywhere calls run_start, so it wipes these too.
+        perks: [],               // the keys of the perks you own ("SOL", "EYE", ...), in pick order
+        perk_offer: [],          // the cards rolled at a house's exit, not shown yet (heist_complete)
+        perk_nodes: [],          // map stops that already rolled an offer (a stop never offers twice)
+        draft: undefined,        // the open draft panel: { cards, t, hover } (perk_draft_open)
     };
     global.house_mod_next = "";  // the twist of the next house (map_enter), see scr_map
     global.house_mod = "";
@@ -59,6 +79,7 @@ function heist_complete() {
     global.run.heists += 1;
     if (house_is_room(room)) {
         global.results = house_rate(_cash);   // bonus cash and reputation are added here
+        perk_offer_after_house(global.results.rank);   // the Crew Kit cards, shown after the results
         sfx(snd_results);                     // a little jingle (the music stops, scr_audio)
         return;
     }
@@ -69,11 +90,14 @@ function heist_complete() {
 /// Run by heist_complete, or by results_step (scr_score) when the results panel is closed.
 /// The run only counts as won when the boss house's big score was taken (run_boss_won):
 /// otherwise you got away, but it ends like giving up (a quarter of the cash, no best time).
+/// After any other house the Crew Kit draft may open first (perk_draft_open): the room stays,
+/// and the draft panel goes to the map once you pick a perk or skip (perk_draft_close).
 function heist_leave() {
     if (global.map[global.run.node].kind == "boss") {
         run_end(run_boss_won());
         global.escaped = true;   // shows the existing end screen; R then goes back to the hideout
     } else {
+        if (perk_draft_open()) return;   // the draft panel is up; it goes to the map when closed
         room_goto(map);
     }
 }
@@ -148,4 +172,380 @@ function map_label(_kind) {
         case "boss":  return "BOSS";
     }
     return _kind;
+}
+
+// ------------------------------------------------------------ Crew Kit: run-only perks (0.7)
+// After a house's results panel is closed, a draft panel offers 2-3 perks (S or A rank: 3,
+// B or C: 2, D: none). You take one with 1-3 or a click, or skip with Enter. Perks last for
+// the rest of the run (global.run.perks) and are gone when a new run starts (run_start).
+// Each perk changes a single number somewhere else; the helpers below return exactly the old
+// macro value when you do not own the perk.
+
+/// Every perk there is: key (3 letters, also the tag drawn on the card and the map), name,
+/// what it does, and whether it is a stealth perk (at most 1 per offer, PERK_STEALTH_MAX per run).
+function perk_list() {
+    return [
+        { key: "SOL", tag: "SOL", name: "Soft Soles",   text: "Sneak at 60% speed instead of 50%",          stealth: true },
+        { key: "EYE", tag: "EYE", name: "Night Eyes",   text: "People spot you 15% slower in the DARK",     stealth: true },
+        { key: "RUB", tag: "RUB", name: "Rubber Coins", text: "Coins fly 200 px and are heard 240 px away", stealth: false },
+        { key: "PKT", tag: "PKT", name: "Deep Pockets", text: "+1 coin in every house",                     stealth: false },
+        { key: "EAR", tag: "EAR", name: "Safe Ears",    text: "Crack safes by ear in 2 s per pin",          stealth: false },
+        { key: "STD", tag: "STD", name: "Steady Hands", text: "Your first missed pin in a house is silent", stealth: false },
+        { key: "WID", tag: "WID", name: "Wide Pick",    text: "Lockpick sweet spot a bit wider",            stealth: false },
+        { key: "ROL", tag: "ROL", name: "Pick Roll",    text: "+2 lockpicks now",                           stealth: false },
+        { key: "FEN", tag: "FEN", name: "Fence Friend", text: "Fence pays 5% more this run",                stealth: false },
+        { key: "FUS", tag: "FUS", name: "Quick Fuse",   text: "Cut a fuse box in 1 s",                      stealth: false },
+    ];
+}
+
+/// The perk with this key (a struct from perk_list), or undefined.
+function perk_find(_key) {
+    var _list = perk_list();
+    for (var _i = 0; _i < array_length(_list); _i++) {
+        if (_list[_i].key == _key) return _list[_i];
+    }
+    return undefined;
+}
+
+/// Is it a perk that sells right away (Pick Roll, Fence Friend) instead of lasting all run?
+function perk_is_instant(_key) {
+    return _key == "ROL" || _key == "FEN";
+}
+
+/// Does the burglar own this perk? Safe anywhere: false when no run (or an old run) exists.
+function perk_has(_key) {
+    if (!variable_global_exists("run") || !is_struct(global.run)) return false;
+    if (!variable_struct_exists(global.run, "perks")) return false;
+    return array_contains(global.run.perks, _key);
+}
+
+/// How many stealth perks the burglar owns (the cap is PERK_STEALTH_MAX).
+function perk_stealth_owned() {
+    if (!variable_global_exists("run") || !is_struct(global.run)) return 0;
+    if (!variable_struct_exists(global.run, "perks")) return 0;
+    var _n = 0;
+    for (var _i = 0; _i < array_length(global.run.perks); _i++) {
+        var _p = perk_find(global.run.perks[_i]);
+        if (!is_undefined(_p) && _p.stealth) _n += 1;
+    }
+    return _n;
+}
+
+// --- The numbers the perks change (each returns the old value without the perk)
+
+/// Sneaking speed share (o_player Step): 0.5, or PERK_SNEAK_SPEED with Soft Soles.
+function perk_sneak_speed() {
+    return perk_has("SOL") ? PERK_SNEAK_SPEED : 0.5;
+}
+
+/// How far a coin flies (scr_stealth): COIN_RANGE, or PERK_COIN_RANGE with Rubber Coins.
+function perk_coin_range() {
+    return perk_has("RUB") ? PERK_COIN_RANGE : COIN_RANGE;
+}
+
+/// How far a coin's landing is heard (scr_stealth): COIN_NOISE_RADIUS, or PERK_COIN_RADIUS.
+function perk_coin_radius() {
+    return perk_has("RUB") ? PERK_COIN_RADIUS : COIN_NOISE_RADIUS;
+}
+
+/// Seconds per pin to crack a safe by ear (scr_doors): SAFE_CRACK_TIME, or PERK_CRACK_TIME.
+function perk_crack_time() {
+    return perk_has("EAR") ? PERK_CRACK_TIME : SAFE_CRACK_TIME;
+}
+
+/// Extra width of the lockpick's green zone (o_lockpick Create): 0, or PERK_ZONE_EXTRA.
+function perk_zone_extra() {
+    return perk_has("WID") ? PERK_ZONE_EXTRA : 0;
+}
+
+/// Run by o_lockpick when a pin is missed: true (the miss makes no noise) once per house with
+/// Steady Hands. Uses global.house.perk_steady (set by perk_house_start), then clears it.
+function perk_steady_use() {
+    if (!house_active()) return false;
+    if (!variable_struct_exists(global.house, "perk_steady")) return false;
+    if (!global.house.perk_steady) return false;
+    global.house.perk_steady = false;
+    return true;
+}
+
+/// Run by o_game right after house_start (first Step of a house): Deep Pockets adds a coin in
+/// a 2.5D house (only they have coins), and Steady Hands gets its one silent miss back.
+function perk_house_start() {
+    if (!house_active()) return;
+    if (style25_active() && perk_has("PKT")) global.house.coins += 1;
+    global.house.perk_steady = perk_has("STD");
+}
+
+// --- The offer
+
+/// How many cards a house's rank offers: S or A 3, B or C 2, D (also an empty-handed exit) 0.
+function perk_offer_count(_rank) {
+    switch (_rank) {
+        case "S":
+        case "A": return 3;
+        case "B":
+        case "C": return 2;
+    }
+    return 0;
+}
+
+/// The perks that may be offered now: not owned yet, no Fence Friend once the fence pays 100%,
+/// and no stealth perk once PERK_STEALTH_MAX of them are owned. Returns an array of keys.
+function perk_candidates() {
+    var _list = perk_list();
+    var _stealth_full = perk_stealth_owned() >= PERK_STEALTH_MAX;
+    var _out = [];
+    for (var _i = 0; _i < array_length(_list); _i++) {
+        var _p = _list[_i];
+        if (perk_has(_p.key)) continue;
+        if (_p.key == "FEN" && global.run.cut >= 0.999) continue;
+        if (_p.stealth && _stealth_full) continue;
+        array_push(_out, _p.key);
+    }
+    return _out;
+}
+
+/// Rolls the cards for a house of rank _rank: the candidates shuffled (Fisher-Yates), then
+/// taken in order, at most one stealth card per offer. Fewer cards when the pool runs dry.
+/// Returns an array of keys (empty = no draft). tools/perk_sim.py is a copy of this.
+function perk_roll_offer(_rank) {
+    var _count = perk_offer_count(_rank);
+    var _offer = [];
+    if (_count <= 0) return _offer;
+    var _cands = perk_candidates();
+    for (var _i = array_length(_cands) - 1; _i > 0; _i--) {
+        var _j = irandom(_i);
+        var _swap = _cands[_i];
+        _cands[_i] = _cands[_j];
+        _cands[_j] = _swap;
+    }
+    var _has_stealth = false;
+    for (var _i = 0; _i < array_length(_cands); _i++) {
+        if (array_length(_offer) >= _count) break;
+        var _p = perk_find(_cands[_i]);
+        if (_p.stealth) {
+            if (_has_stealth) continue;   // at most one stealth card per offer
+            _has_stealth = true;
+        }
+        array_push(_offer, _cands[_i]);
+    }
+    return _offer;
+}
+
+/// Run by heist_complete right after the house is rated: rolls the Crew Kit cards for the
+/// draft (shown after the results panel), unless this is the boss house or this map stop
+/// already rolled once. A house tested on its own sits on stop 0 ("start"), which may roll once.
+function perk_offer_after_house(_rank) {
+    if (!variable_global_exists("map")) return;
+    var _node = global.run.node;
+    if (global.map[_node].kind == "boss") return;
+    if (array_contains(global.run.perk_nodes, _node)) return;
+    array_push(global.run.perk_nodes, _node);
+    global.run.perk_offer = perk_roll_offer(_rank);
+}
+
+/// Takes a perk: owned from now on; Pick Roll and Fence Friend pay out at once.
+function perk_take(_key) {
+    array_push(global.run.perks, _key);
+    if (_key == "ROL") global.run.picks += PERK_PICKS;
+    if (_key == "FEN") global.run.cut = min(1, global.run.cut + PERK_CUT);
+}
+
+// --- The draft panel (o_game: perk_draft_step in Step, perk_draft_draw in Draw GUI End)
+
+/// Is the Crew Kit draft panel up?
+function perk_draft_is_open() {
+    if (!variable_global_exists("run") || !is_struct(global.run)) return false;
+    if (!variable_struct_exists(global.run, "draft")) return false;
+    return is_struct(global.run.draft);
+}
+
+/// Run by heist_leave: opens the draft panel when cards were rolled at the exit. Returns true
+/// when it opened (heist_leave then stays in the room; the panel goes to the map when closed).
+function perk_draft_open() {
+    if (!variable_struct_exists(global.run, "perk_offer")) return false;
+    if (array_length(global.run.perk_offer) == 0) return false;
+    if (perk_draft_is_open()) return false;
+    global.run.draft = { cards: global.run.perk_offer, t: 0, hover: -1 };
+    global.run.perk_offer = [];
+    return true;
+}
+
+/// Closes the draft panel and goes on to the route map.
+function perk_draft_close() {
+    global.run.draft = undefined;
+    room_goto(map);
+}
+
+/// Where card _i of _n sits on the GUI (1920 x 1080): [x1, y1, x2, y2], before the hover lift.
+function perk_draft_card_rect(_i, _n) {
+    var _gw = display_get_gui_width();
+    var _gh = display_get_gui_height();
+    var _total = _n * 360 + (_n - 1) * 40;
+    var _x1 = _gw * 0.5 - _total * 0.5 + _i * 400;
+    var _y1 = _gh * 0.5 - 310 + 150;
+    return [_x1, _y1, _x1 + 360, _y1 + 380];
+}
+
+/// The card under the GUI point (_mx, _my), or -1.
+function perk_draft_card_at(_mx, _my) {
+    var _n = array_length(global.run.draft.cards);
+    for (var _i = 0; _i < _n; _i++) {
+        var _r = perk_draft_card_rect(_i, _n);
+        if (_mx >= _r[0] && _mx < _r[2] && _my >= _r[1] - 8 && _my < _r[3]) return _i;
+    }
+    return -1;
+}
+
+/// Run by o_game every Step, right after results_step: the draft panel's clock, the card under
+/// the mouse, and the keys. From PERK_MIN_WAIT frames 1-3 or a click takes a card; from
+/// PERK_SKIP_WAIT frames Enter skips. E and Space do nothing here, so mashing "continue" on the
+/// results panel can never pick or skip. R and Esc are handled by o_game after this.
+function perk_draft_step() {
+    if (!perk_draft_is_open()) return;
+    if (room == map) {
+        global.run.draft = undefined;   // should not happen: never keep a draft on the map
+        return;
+    }
+    var _d = global.run.draft;
+    _d.t += 1;
+    _d.hover = perk_draft_card_at(device_mouse_x_to_gui(0), device_mouse_y_to_gui(0));
+    if (_d.t < PERK_MIN_WAIT) return;
+
+    var _n = array_length(_d.cards);
+    var _pick = -1;
+    for (var _i = 0; _i < _n; _i++) {
+        if (keyboard_check_pressed(ord(string(_i + 1)))) _pick = _i;
+    }
+    if (_pick < 0 && _d.hover >= 0 && mouse_check_button_pressed(mb_left)) _pick = _d.hover;
+    if (_pick >= 0) {
+        perk_take(_d.cards[_pick]);
+        sfx(snd_lock_open);
+        perk_draft_close();
+        return;
+    }
+    if (_d.t >= PERK_SKIP_WAIT && keyboard_check_pressed(vk_enter)) perk_draft_close();
+}
+
+/// The colour of a perk's tag: stealth perks in a camera-like blue, the rest gold.
+function perk_tag_colour(_p) {
+    return _p.stealth ? make_color_rgb(90, 200, 255) : HUD_GOLD;
+}
+
+/// A card's text as 1 or 2 lines: split on the space nearest the middle when it is wider
+/// than _max_w at _px pixels.
+function perk_text_lines(_text, _px, _max_w) {
+    if (ui_text_width(_text, _px) <= _max_w) return [_text];
+    var _len = string_length(_text);
+    var _mid = _len * 0.5;
+    var _best = -1;
+    for (var _i = 1; _i <= _len; _i++) {
+        if (string_char_at(_text, _i) != " ") continue;
+        if (_best < 0 || abs(_i - _mid) < abs(_best - _mid)) _best = _i;
+    }
+    if (_best < 0) return [_text];
+    return [string_copy(_text, 1, _best - 1), string_copy(_text, _best + 1, _len - _best)];
+}
+
+/// Run by o_game in Draw GUI End, right after results_draw (which draws nothing once the
+/// results are closed): the CREW KIT panel with its 2-3 cards, alone on the screen.
+function perk_draft_draw() {
+    if (!perk_draft_is_open()) return;
+    if (global.escaped || global.busted) return;
+    var _d = global.run.draft;
+    var _a = min(1, _d.t / 8);   // fades in over 8 frames
+    var _gw = display_get_gui_width();
+    var _gh = display_get_gui_height();
+    draw_box(0, 0, _gw, _gh, c_black, 0.6 * _a);
+
+    var _px1 = _gw * 0.5 - 620;
+    var _py1 = _gh * 0.5 - 310;
+    var _px2 = _gw * 0.5 + 620;
+    var _py2 = _gh * 0.5 + 310;
+    draw_panel(_px1, _py1, _px2, _py2, 28, HUD_DARK, 0.96 * _a);
+
+    draw_set_valign(fa_middle);
+    draw_set_halign(fa_center);
+    ui_text_shadow(_gw * 0.5, _py1 + 60, "CREW KIT", 56, HUD_GOLD, _a);
+    var _rank = results_open() ? global.results.rank : "?";
+    ui_text(_gw * 0.5, _py1 + 108, "Rank " + _rank + " - pick one perk for this run", 26, c_white, 0.7 * _a);
+
+    var _n = array_length(_d.cards);
+    for (var _i = 0; _i < _n; _i++) {
+        perk_draft_draw_card(_i, _n, perk_find(_d.cards[_i]), _i == _d.hover, _a);
+    }
+
+    // How to go on: the Enter part stays faint until it works (PERK_SKIP_WAIT)
+    var _pulse = (0.6 + 0.3 * sin(current_time / 350)) * _a;
+    var _take = "1-" + string(_n) + " or click: take a perk      ";
+    var _skip = "Enter: skip";
+    var _w1 = ui_text_width(_take, 24);
+    var _w2 = ui_text_width(_skip, 24);
+    var _lx = _gw * 0.5 - (_w1 + _w2) * 0.5;
+    draw_set_halign(fa_left);
+    ui_text(_lx, _py2 - 40, _take, 24, c_white, _pulse);
+    ui_text(_lx + _w1, _py2 - 40, _skip, 24, c_white, (_d.t >= PERK_SKIP_WAIT) ? _pulse : 0.35 * _a);
+
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+    draw_set_colour(c_white);
+    draw_set_alpha(1);
+}
+
+/// One card of the draft (perk _p, card _i of _n): key cap, tag, name, text, and a note.
+/// The card under the mouse is lifted 8 px and framed in gold.
+function perk_draft_draw_card(_i, _n, _p, _hover, _a) {
+    var _r = perk_draft_card_rect(_i, _n);
+    var _x1 = _r[0];
+    var _y1 = _r[1] - (_hover ? 8 : 0);
+    var _x2 = _r[2];
+    var _y2 = _r[3] - (_hover ? 8 : 0);
+    var _cx = (_x1 + _x2) * 0.5;
+    if (_hover) {
+        draw_box(_x1 - 4, _y1 - 4, _x2 + 4, _y1, HUD_GOLD, _a);   // gold frame, 4 px
+        draw_box(_x1 - 4, _y2, _x2 + 4, _y2 + 4, HUD_GOLD, _a);
+        draw_box(_x1 - 4, _y1, _x1, _y2, HUD_GOLD, _a);
+        draw_box(_x2, _y1, _x2 + 4, _y2, HUD_GOLD, _a);
+    }
+    draw_panel(_x1, _y1, _x2, _y2, 20, HUD_DARK, 0.96 * _a);
+
+    // The key cap, like the HUD's: a white key with dark text
+    draw_panel(_x1 + 18, _y1 + 18, _x1 + 62, _y1 + 62, 8, c_white, 0.95 * _a);
+    draw_set_valign(fa_middle);
+    draw_set_halign(fa_center);
+    ui_text(_x1 + 40, _y1 + 40, string(_i + 1), 28, HUD_DARK, _a);
+
+    ui_text_shadow(_cx, _y1 + 115, _p.tag, 64, perk_tag_colour(_p), _a);
+    ui_text(_cx, _y1 + 190, _p.name, 32, c_white, _a);
+    var _lines = perk_text_lines(_p.text, 22, 320);
+    for (var _k = 0; _k < array_length(_lines); _k++) {
+        ui_text(_cx, _y1 + 240 + _k * 30, _lines[_k], 22, c_white, 0.75 * _a);
+    }
+    var _note = "";
+    if (_p.stealth) _note = "STEALTH";
+    if (perk_is_instant(_p.key)) _note = "INSTANT";
+    if (_note != "") ui_text(_cx, _y2 - 36, _note, 18, c_white, 0.5 * _a);
+}
+
+/// Run by o_map in Draw GUI, right under the cash / lockpicks header: "CREW" and a small chip
+/// with the tag of every perk owned, from (_x, _y). Nothing when no perk is owned.
+function perk_draw_owned(_x, _y) {
+    if (!variable_global_exists("run") || !is_struct(global.run)) return;
+    if (!variable_struct_exists(global.run, "perks")) return;
+    var _n = array_length(global.run.perks);
+    if (_n == 0) return;
+    draw_set_valign(fa_middle);
+    draw_set_halign(fa_left);
+    ui_text_shadow(_x, _y + 17, "CREW", 20, c_white, 0.8);
+    var _cx = _x + ui_text_width("CREW", 20) + 12;
+    draw_set_halign(fa_center);
+    for (var _i = 0; _i < _n; _i++) {
+        var _p = perk_find(global.run.perks[_i]);
+        if (is_undefined(_p)) continue;
+        draw_panel(_cx, _y, _cx + 56, _y + 34, 8, HUD_DARK, 0.96);
+        ui_text(_cx + 28, _y + 17, _p.tag, 20, perk_tag_colour(_p), 1);
+        _cx += 62;
+    }
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
 }

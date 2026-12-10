@@ -27,7 +27,7 @@ if (keyboard_check_pressed(ord("E")) || keyboard_check_pressed(vk_space)) {
         global.run.picks -= 1;   // the pick breaks
         flash = 1;
         sfx(snd_pin_fail);
-        lock_noise(lock, LOCK_MISS_RADIUS, LOCK_MISS_LOUD);   // snap! (2.5D rooms only)
+        if (!perk_steady_use()) lock_noise(lock, LOCK_MISS_RADIUS, LOCK_MISS_LOUD);   // snap! (2.5D rooms only; Steady Hands hushes the first miss per house, scr_run)
         if (global.run.picks <= 0) { instance_destroy(); exit; }
     }
 }

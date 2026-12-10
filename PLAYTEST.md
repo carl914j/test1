@@ -176,6 +176,7 @@ play, and tell us whatever breaks.
 | F | kick a locked door in (loud!) |
 | Lockpick game | E or Space when the moving needle is in the green zone; Q gives up |
 | E / Space / Enter | close the results panel after a house |
+| 1-3 or mouse click / Enter | Crew Kit draft after a house: take a perk / skip (Enter works after 0.5 s) |
 | Mouse click | choose the next stop on the route map |
 | 1-5 | buy in the shop (1-3 on the planning board); 1-2 pick an option in an event |
 | Enter (or F) | leave the shop |
@@ -597,5 +598,79 @@ Never while busted or with the results open.
 - The heartbeat: too loud or too busy over the music? Lower `HEART_GAIN_MAX` or raise `HEART_FAST`.
 - The ring and the marks must agree with what happens: throw at a spot where nobody is marked and
   check that nobody comes to look.
+
+## 10. Crew Kit: run perks (0.7)
+
+**The rules.** After a house's results panel is closed, a separate **CREW KIT** panel offers 2-3
+perks for the rest of the run (the results panel is gone by then: the two are never on screen
+together). Take one with **1-3** or a **left click**, or skip with **Enter**. Perks are small
+changes to one number each; they last until the run ends and are gone when a new run starts
+(R anywhere, also on the results or the draft panel, starts a fresh run with no perks). The
+route map shows what you own under the cash line ("CREW" and one chip per perk). All of it is
+in `scripts/scr_run` (the `perk_*` functions and `PERK_*` macros).
+
+**The 10 perks** (key = the tag on the card and the map chip; blue tags are stealth perks):
+
+| Tag | Name | What it does | Where |
+|---|---|---|---|
+| SOL | Soft Soles (stealth) | sneak at 60% speed instead of 50% (`PERK_SNEAK_SPEED` 0.6) | `o_player` Step (`perk_sneak_speed`) |
+| EYE | Night Eyes (stealth) | people fill the eye meter x0.85 (`PERK_DARK_SEE`) while you stand in the DARK band (light < 0.22: outside on the snow, or a power cut; the shadow gem says DARK). Cameras are not affected | `stealth_see_rate_at` |
+| RUB | Rubber Coins | coins fly 200 px (`PERK_COIN_RANGE`, normal 160) and are heard 240 px away (`PERK_COIN_RADIUS`, normal 180); the aim ring and marks follow | `player_coin_step`, `coins_step`, `coin_aim_update`, `coin_aim_draw` |
+| PKT | Deep Pockets | +1 coin in every 2.5D house (3 instead of 2) | `perk_house_start` |
+| EAR | Safe Ears | crack a safe by ear in 2 s per pin (`PERK_CRACK_TIME`, normal 3); the prompt and bar follow | `safe_crack_step`, `safe_crack_full` |
+| STD | Steady Hands | the first missed pin in each house makes no noise (the pick still breaks) | `o_lockpick` Step (`perk_steady_use`) |
+| WID | Wide Pick | lockpick green zone +0.04 (`PERK_ZONE_EXTRA`), the 0.33 cap rises by the same | `o_lockpick` Create |
+| ROL | Pick Roll (instant) | +2 lockpicks at once (`PERK_PICKS`) | `perk_take` |
+| FEN | Fence Friend (instant) | fence cut +5% at once (`PERK_CUT`, never over 100%); not offered once the cut is 100% | `perk_take` |
+| FUS | Quick Fuse | a fuse box is cut in 1 s (progress counts `PERK_FUSE_SPEED` 2 per held step); the click noise is the same | `o_fusebox25` End Step |
+
+**The offer.** Rolled the moment you reach a house's exit (`heist_complete`), shown after the
+results. Rank S or A: 3 cards; B or C: 2; D (also an empty-handed exit): none. The boss house
+never offers (the run ends there), and each map stop rolls at most once (`perk_nodes`). The
+candidates are every perk you do not own, minus Fence Friend at a 100% cut, minus both stealth
+perks once you own `PERK_STEALTH_MAX` (2) of them; they are shuffled and taken in order with at
+most one stealth card per offer. A small pool just gives fewer cards (none = no draft). A house
+started on its own (F5 in that room) sits on map stop 0, so it can show one draft.
+
+**Keys and timings.** The draft ignores keys for `PERK_MIN_WAIT` (12) frames, so the key that
+closed the results never picks. Enter skips only after `PERK_SKIP_WAIT` (30 frames, 0.5 s: the
+"Enter: skip" hint is faint until then). E and Space do nothing on the draft, so mashing
+"continue" can never pick or skip. Taking a perk plays the lock-open click and goes to the map.
+R and Esc work as everywhere.
+
+**Balance** (`python3 tools/perk_sim.py`): crossing a vision cone fills the eye meter by
+(see rate) / (speed) per pixel. Sneaking is the baseline; one perk may not lower it by more than
+20%, an allowed combination by more than 30%. 150 px from the watcher (`stealth_see_rate_at`),
+move speed 3 px per frame:
+
+| Move | DARK (0.177) meter/px x1000 | vs sneak | spot in | DIM (0.283) meter/px x1000 | vs sneak | spot in |
+|---|---|---|---|---|---|---|
+| walk | 2.713 | +43% | 2.0 s | 3.115 | +43% | 1.8 s |
+| sneak | 1.899 | - | 5.9 s | 2.180 | - | 5.1 s |
+| sneak + Soft Soles | 1.582 | -17% | 5.9 s | 1.817 | -17% | 5.1 s |
+| sneak + Night Eyes | 1.614 | -15% | 6.9 s | 2.180 | 0% | 5.1 s |
+| sneak + both | 1.345 | -29% | 6.9 s | 1.817 | -17% | 5.1 s |
+
+Soft Soles does not change how long you can stand in a cone, only how fast you get across it;
+Night Eyes only works in the dark. The sim also rolls 20000 random runs (4 houses, ranks S..D):
+every perk is offered about equally (8-10% of the cards; Fence Friend a little less, as it is
+dropped at a 100% cut) and no run ever owns more than 2 stealth perks.
+`python3 tools/coin_sim.py <houses> --range 200 --radius 240` checks the wider Rubber Coins ring
+(100% agreement with the hearing rule in all four houses).
+
+**Check on the first real run:**
+- The draft appears after the results panel, not over it, and alone on the screen.
+- The key that closed the results does not pick a card; mashing E or Space does nothing.
+- Enter skips only after about 0.5 s (the "Enter: skip" hint brightens then).
+- 1, 2, 3 (only as many as there are cards) and a click take the card; the hovered card lifts
+  and gets a gold frame.
+- R on the draft starts a fresh run with no perks (the map shows no CREW chips).
+- No draft after the mansion, after an empty-handed exit (rank D), or a second time from the same stop.
+- Deep Pockets: the next 2.5D house starts with 3 coins.
+- Rubber Coins: the aim ring is wider (240 px) and the coin flies further.
+- Quick Fuse: the fuse box bar fills in 1 s.
+- Safe Ears: "Hold: crack by ear (N s)" shows 2 s per pin.
+- Pick Roll / Fence Friend: lockpicks +2 on the map header at once; the next house sells for 5% more.
+- The owned tags show on the route map under the cash line.
 
 Have fun, and good luck staying unseen!

@@ -44,6 +44,7 @@ gpu_set_texfilter(true);    // smooth text again (see art_init)
 map_draw_labels(hover);
 map_draw_mod_panel(inspect);
 map_draw_header();
+perk_draw_owned(24, 104);   // the Crew Kit perks owned this run, under the header (scr_run)
 
 draw_set_halign(fa_left);
 draw_set_valign(fa_top);

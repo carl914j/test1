@@ -5,6 +5,7 @@
 if (house_pending) {
     house_pending = false;
     house_start();
+    perk_house_start();   // Crew Kit perks that act at the start of a house (scr_run)
 }
 
 // The speedrun timer counts frames while the run is going (scr_score).
@@ -12,6 +13,8 @@ if (score_timer_running()) global.time_frames += 1;
 
 // The results panel after a house: its animation, and E / Space / Enter to go on.
 results_step();
+// The Crew Kit draft after the results (1-3 / click: take a perk, Enter: skip; scr_run).
+perk_draft_step();
 
 // The First Night tip on screen counts down (tip_step in scr_game).
 tip_step();

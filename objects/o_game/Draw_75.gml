@@ -2,6 +2,7 @@
 /// The results panel of a finished house, then the speedrun timer (see scr_score).
 /// Uses: fade (the black fade-in at room start must cover these too)
 results_draw();
+perk_draft_draw();   // the Crew Kit draft after a house's results (scr_run)
 score_draw_timer();
 
 // Room-start fade from black. It is drawn only here (Draw GUI End runs after every

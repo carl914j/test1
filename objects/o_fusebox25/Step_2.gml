@@ -1,8 +1,8 @@
 /// End Step (after the burglar's Step): count up while E is held, start again when it is not.
-/// Uses: cut, progress, holding.
+/// Uses: cut, progress, holding. The Quick Fuse perk (scr_run) makes it count PERK_FUSE_SPEED per step.
 if (!cut) {
     if (holding && !stealth_paused()) {
-        progress += 1;
+        progress += perk_has("FUS") ? PERK_FUSE_SPEED : 1;   // Quick Fuse (Crew Kit perk, scr_run) counts twice as fast
         if (progress >= FUSE_HOLD_TIME * game_get_speed(gamespeed_fps)) fusebox_cut();
     } else {
         progress = 0;

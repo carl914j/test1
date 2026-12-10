@@ -281,6 +281,9 @@ function stealth_see_rate(_close) {
 function stealth_see_rate_at(_close, _light, _sneak) {
     var _rate = (0.005 + 0.025 * _close) * (0.35 + 0.65 * _light);
     if (_sneak) _rate *= STEALTH_SNEAK_SEE;
+    // Night Eyes (Crew Kit perk, scr_run): a bit slower to spot in the DARK band. People only:
+    // cameras use camera_see_rate.
+    if (_light < LIGHT_BAND_DARK && perk_has("EYE")) _rate *= PERK_DARK_SEE;
     return _rate;
 }
 
@@ -1164,7 +1167,7 @@ function player_coin_step() {
         // A tap: the way you face, as far as it goes (the throw from before aiming existed).
         var _x = box_cx();
         var _y = box_cy();
-        var _len = max(0, stealth_ray_length(_x, _y, facing, COIN_RANGE) - 8);
+        var _len = max(0, stealth_ray_length(_x, _y, facing, perk_coin_range()) - 8);   // COIN_RANGE, more with Rubber Coins (scr_run)
         coin_throw_to(_x + lengthdir_x(_len, facing), _y + lengthdir_y(_len, facing));
     }
     coin_cd = COIN_COOLDOWN;
@@ -1180,7 +1183,7 @@ function coins_step() {
         _c.t += 1;
         if (_c.t == _c.life) {
             sfx(snd_coin_land, _c.x2, _c.y2);
-            if (!stealth_paused()) stealth_noise(_c.x2, _c.y2, COIN_NOISE_RADIUS, COIN_NOISE_LOUD);
+            if (!stealth_paused()) stealth_noise(_c.x2, _c.y2, perk_coin_radius(), COIN_NOISE_LOUD);   // COIN_NOISE_RADIUS, more with Rubber Coins
         }
         if (_c.t < _c.life + 60) array_push(_keep, _c);
     }
@@ -1240,15 +1243,17 @@ function coin_aim_update() {
     var _y = box_cy();
     var _swing = coin_aim_t / (COIN_AIM_TIME * game_get_speed(gamespeed_fps));
     var _pingpong = abs(1 - (_swing mod 2));   // 1 -> 0 -> 1 -> 0 ... (starts long, so an early release throws far like a tap)
-    var _len = COIN_AIM_MIN + (COIN_RANGE - COIN_AIM_MIN) * _pingpong;
-    _len = min(_len, max(0, stealth_ray_length(_x, _y, facing, COIN_RANGE) - 8));
+    var _range = perk_coin_range();     // COIN_RANGE, more with Rubber Coins (scr_run)
+    var _radius = perk_coin_radius();   // COIN_NOISE_RADIUS, more with Rubber Coins
+    var _len = COIN_AIM_MIN + (_range - COIN_AIM_MIN) * _pingpong;
+    _len = min(_len, max(0, stealth_ray_length(_x, _y, facing, _range) - 8));
     var _lx = _x + lengthdir_x(_len, facing);
     var _ly = _y + lengthdir_y(_len, facing);
     coin_aim_x = _lx;
     coin_aim_y = _ly;
     var _hear = [];
     with (o_npc25) {
-        if (stealth_npc_would_hear(_lx, _ly, COIN_NOISE_RADIUS)) array_push(_hear, id);
+        if (stealth_npc_would_hear(_lx, _ly, _radius)) array_push(_hear, id);
     }
     coin_hear = _hear;
 }
@@ -1304,7 +1309,7 @@ function coin_aim_draw() {
     draw_box(_cx, _cy + _e, _cx + _e, _cy + 6 * _e, c_white, 0.9);
 
     // The earshot ring
-    var _r_full = COIN_NOISE_RADIUS;
+    var _r_full = perk_coin_radius();   // COIN_NOISE_RADIUS, more with Rubber Coins (scr_run)
     var _segs = 48;
     var _rs = [];
     for (var _i = 0; _i <= _segs; _i++) {

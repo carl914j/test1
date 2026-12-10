@@ -32,7 +32,7 @@ if (_moving) {
 
 // Same speed on diagonals
 var _speed = move_speed;
-if (sneaking) _speed *= 0.5;
+if (sneaking) _speed *= perk_sneak_speed();   // 0.5, or 0.6 with the Soft Soles perk (scr_run)
 if (_dx != 0 && _dy != 0) _speed *= 0.7071;
 
 var _mx = _dx * _speed;

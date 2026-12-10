@@ -271,16 +271,17 @@ function safe_crack_step(_safe) {
     if (stealth_paused()) return;
     with (_safe) {
         crack_progress += 1;
-        // A soft click each time a pin is found by ear (every SAFE_CRACK_TIME seconds)
-        var _per_pin = SAFE_CRACK_TIME * game_get_speed(gamespeed_fps);
+        // A soft click each time a pin is found by ear (every SAFE_CRACK_TIME seconds, less with Safe Ears)
+        var _per_pin = perk_crack_time() * game_get_speed(gamespeed_fps);
         if (crack_progress mod _per_pin == 0) sfx(snd_pin_click, box_cx(), box_cy(), 0.6);
         if (crack_progress >= safe_crack_full(id)) lock_open(id);
     }
 }
 
-/// How many steps of holding E crack _safe by ear (SAFE_CRACK_TIME seconds per pin).
+/// How many steps of holding E crack _safe by ear (SAFE_CRACK_TIME seconds per pin, or
+/// PERK_CRACK_TIME with the Safe Ears perk: perk_crack_time in scr_run).
 function safe_crack_full(_safe) {
-    return SAFE_CRACK_TIME * _safe.pins * game_get_speed(gamespeed_fps);
+    return perk_crack_time() * _safe.pins * game_get_speed(gamespeed_fps);
 }
 
 /// "3 picks" / "1 pick"
@@ -354,7 +355,7 @@ function player_draw_use_prompt() {
         } else {
             // No picks left: crack it by ear (see safe_crack_step), with a progress bar under the prompt.
             _keys = ["E"];
-            _texts = ["Hold: crack by ear (" + string(SAFE_CRACK_TIME * use_target.pins) + " s)"];
+            _texts = ["Hold: crack by ear (" + string(perk_crack_time() * use_target.pins) + " s)"];
             _cols = [c_white];
             safe_draw_crack_bar(use_target, _mid_x, _mid_y + 18);
         }
